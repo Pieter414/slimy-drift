@@ -157,13 +157,17 @@ func set_effects(enabled: bool) -> void:
 
 
 func animate(
-	delta: float, speed_mps: float, steer: float, slip: float, acceleration: float, braking: bool
+	delta: float, speed_mps: float, steer: float, slip: float, acceleration: float, braking: bool,
+	side_mps := 0.0
 ) -> void:
 	if not _assembly:
 		return
 	# A paused tab can return with seconds of elapsed wall time.
 	var dt := clampf(delta, 0.0, 0.1)
-	var speed := clampf(absf(speed_mps) / 18.0, 0.0, 1.0)
+	# Wheels turn along the chassis, but a sideways slide still throws
+	# the passenger around and leaves tire marks at full travel speed.
+	var travel := Vector2(speed_mps, side_mps).length()
+	var speed := clampf(travel / 18.0, 0.0, 1.0)
 	# Lateral grip acts against the side slip, including while countersteering.
 	var lateral := clampf(steer * speed - slip * 0.85, -1.0, 1.0)
 	var longitudinal := -speed if braking else acceleration
@@ -182,7 +186,7 @@ func animate(
 	)
 	_jelly.animate(dt, force, speed, slip, _air_height)
 	if is_instance_valid(_effects):
-		_effects.animate(dt, speed_mps, slip, braking, _contact, _air_height > 0.0)
+		_effects.animate(dt, travel, slip, braking, _contact, _air_height > 0.0)
 
 
 func _suspension(delta: float, speed: float, load_shift: Vector4) -> void:

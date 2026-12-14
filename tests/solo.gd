@@ -17,6 +17,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_rules()
 	_ice_and_edges()
+	_rival_speed()
 	_contacts()
 	var combinations := 0
 	for track in Data.tracks:
@@ -24,7 +25,7 @@ func _run() -> void:
 			var solo := _race(track, model, 0, 1)
 			_drive_to_finish(solo)
 			var car: Dictionary = solo.cars[0]
-			_check(car.finish_ms > 0 and car.finish_ms < 80_000, "time trial %s/%s" % [track, model])
+			_check(car.finish_ms > 0 and car.finish_ms < 60_000, "time trial %s/%s" % [track, model])
 			_check(car.penalty_ms == 0 and car.progress == 1, "clean lap %s/%s" % [track, model])
 			combinations += 1
 	_grid("tide", 0)
@@ -106,12 +107,18 @@ func _ice_and_edges() -> void:
 	for i in 24:
 		Drive.step(s, Data.cars.grt, 0, 1, false, Race.STEP)
 		Drive.step(handbrake, Data.cars.grt, 0, 1, true, Race.STEP)
-	_check(_side(s) > 5.0 and _side(handbrake) > 8.0, "slippery steering and handbrake")
+	_check(_side(s) > 6.0 and _side(handbrake) > 10.0, "slippery steering and handbrake")
 	var brake := s.duplicate()
+	var counter := s.duplicate()
 	for i in 30:
 		Drive.step(s, Data.cars.grt, 0, 0, false, Race.STEP)
 		Drive.step(brake, Data.cars.grt, -1, 0, false, Race.STEP)
-	_check(_side(s) > 2 and _side(brake) < _side(s), "sideways carry and braking")
+		Drive.step(counter, Data.cars.grt, 0, -1, false, Race.STEP)
+	_check(_side(s) > 8 and _side(brake) < _side(s), "sideways carry and braking")
+	_check(_side(counter) < 1.5, "countersteering catches the slide")
+	for i in 90:
+		Drive.step(s, Data.cars.grt, 0, 0, false, Race.STEP)
+	_check(_side(s) > 3 and s.drifting > 0, "ice keeps sliding two seconds after release")
 	var race := _race("tide", "grt", 0, 0)
 	for tick in 260:
 		race.step(Vector2.DOWN, false)
@@ -141,6 +148,35 @@ func _ice_and_edges() -> void:
 
 func _side(s: Dictionary) -> float:
 	return absf(Vector2(s.vx, s.vz).dot(Vector2(cos(s.yaw), -sin(s.yaw))))
+
+
+func _rival_speed() -> void:
+	# A fast and a slow choice exercise matching in both directions.
+	var catalog := Data.cars.duplicate(true)
+	for model in ["rocket", "bison"]:
+		for level in 3:
+			var race := _race("tide", model, 7, level)
+			for tick in Race.COUNTDOWN + 1:
+				race.step(Vector2.DOWN, false)
+			if level != Pilot.WILD:
+				var straight := _race("tide", model, 7, level)
+				for tick in Race.COUNTDOWN + 120:
+					straight.step(Vector2.DOWN, false)
+				_check(straight.cars.all(func(s): return s.hits == 0), "matched grid holds its lanes")
+			for i in range(1, race.cars.size()):
+				var rival := race._models[i]
+				var player: Dictionary = catalog[model]
+				var label := "%s style %d seat %d" % [model, level, i + 1]
+				_check(rival.speed == player.speed and rival.accel == player.accel, "matched engine " + label)
+				_check(rival.grip == catalog[rival.id].grip and rival.mass == catalog[rival.id].mass, "chassis " + label)
+				_check(race._inputs[i].y == 1.0, "launch at green " + label)
+				# On the empty start straight a driver already at 97% of
+				# top speed should keep the accelerator down in every style.
+				var s := race.cars[i]
+				s.vz = -player.speed * 0.97
+				var axes := race._pilots[i - 1].input_for(s, rival, Race.STEP)
+				_check(axes.y == 1.0, "no cruise cap " + label)
+	_check(Data.cars == catalog, "solo engine matching left the multiplayer catalog intact")
 
 
 func _contacts() -> void:
@@ -175,7 +211,7 @@ func _contacts() -> void:
 
 
 func _drive_to_finish(race: Race) -> bool:
-	var pilot := Pilot.new(1, 1)
+	var pilot := Pilot.new(1, 1, race.track)
 	var model: Dictionary = Data.cars[race.players[0].car]
 	var player: Dictionary = race.cars[0]
 	var waiting := false
@@ -184,7 +220,7 @@ func _drive_to_finish(race: Race) -> bool:
 	for tick in 180 + 120 * 60:
 		var axes := Vector2.ZERO
 		if race.frame.phase == "racing" and player.finish_ms == 0:
-			axes = pilot.input_for(player, model, race.track.path, Race.STEP)
+			axes = pilot.input_for(player, model, Race.STEP)
 		race.step(axes, false)
 		if player.air > 0 and player.air <= Race.STEP and player.fall == 0:
 			jumps += 1

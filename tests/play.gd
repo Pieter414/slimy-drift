@@ -93,10 +93,10 @@ func _run() -> void:
 	_check(race._sim.frame.phase == "racing", "start")
 	race._recover()
 	_check(race._driver.penalty_ms == 2000, "recover")
-	var pilot := Pilot.new(1, 1)
+	var pilot := Pilot.new(1, 1, race._sim.track)
 	var car: Dictionary = Data.cars[_profile.model]
 	for i in 7200:
-		var axes := pilot.input_for(race._driver, car, race._sim.track.path, 1.0 / 60)
+		var axes := pilot.input_for(race._driver, car, 1.0 / 60)
 		race._sim.step(axes, false)
 		if i % 6 == 0 or race._sim.frame.phase == "results":
 			race._visuals(0.1)

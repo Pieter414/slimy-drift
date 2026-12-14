@@ -65,7 +65,7 @@ func _run() -> void:
 		await physics_frame
 		_drive(left, 0)
 		_drive(right, 1)
-		if not _reset_sent and right.frame.time_ms > 2350:
+		if not _reset_sent and _impacts[1]:
 			right.reset_car()
 			_reset_sent = true
 	if _host.snapshot != _guest.snapshot or _host.snapshot.cars.size() != 2:
@@ -110,6 +110,14 @@ func _observe(frame: Dictionary, client: int) -> void:
 		return
 	var a: Dictionary = frame.cars[0]
 	var b: Dictionary = frame.cars[1]
+	# The guest must request recovery. An accidental second fall would
+	# otherwise produce the same two-second penalty as a manual reset.
+	if b.fall > 0.0 or (b.penalty_ms > 0 and not _reset_sent):
+		_errors.append("unexpected guest recovery")
+	if a.penalty_ms > 2000 or b.penalty_ms > 2000:
+		_errors.append("extra recovery")
+	if frame.time_ms > 8000 and (a.penalty_ms == 0 or b.penalty_ms == 0):
+		_errors.append("opening recoveries did not complete")
 	if a.offroad:
 		_grass[client] = true
 	if a.fall > 0.1 and a.vy < 0:
@@ -130,23 +138,12 @@ func _drive(race: OnlineRace, i: int) -> void:
 	if not _impacts[i] and race.frame.time_ms < 2200:
 		race.step(Vector2(0.64 * side, 1.0), false)
 		return
-	if i == 0 and not _fall[0] and car.penalty_ms == 0 and race.frame.time_ms < 5000:
-		race.step(Vector2(-1, 1), false)
+	if car.penalty_ms == 0:
+		race.step(Vector2(-1, 1) if i == 0 and not _fall[0] else Vector2.ZERO, false)
 		return
-	var path: PackedVector2Array = race.track.path
-	var near := Drive.nearest(car, path)
 	var speed := Vector2(car.vx, car.vz).length()
-	var ahead: int = near.segment + 3 + floori(speed * 0.16)
-	var center := path[ahead % path.size()]
-	var tangent := (path[(ahead + 1) % path.size()] - center).normalized()
-	var target := center + Vector2(tangent.y, -tangent.x) * (side * 0.85)
-	var front := Drive.forward(car.yaw)
-	var angle := front.angle_to(target - Vector2(car.x, car.z))
-	var slip := front.angle_to(Vector2(car.vx, car.vz)) if speed > 6.0 else 0.0
-	var steer := clampf((angle - 0.60 * slip) * 2.35 - 0.14 * car.steer, -1.0, 1.0)
-	var throttle := clampf((22.0 - speed) * 0.30, -1.0, 1.0)
 	var position := Vector2(car.x, car.z)
-	race.step(Vector2(steer, throttle), false)
+	race.step(_follow_course(car, race.track.path, speed), false)
 	# A local physics step should advance the visible car between snapshots
 	# with outstanding input, before the round trip to the server completes.
 	var session: Session = _host if i == 0 else _guest
@@ -154,6 +151,28 @@ func _drive(race: OnlineRace, i: int) -> void:
 		_predicted_motion[i] = true
 	if speed > 10.0 and car.z < -20.0:
 		_moved[i] = true
+
+
+# Mirror the Go test driver so rival AI tuning cannot change the network test.
+func _follow_course(car: Dictionary, path: PackedVector2Array, speed: float) -> Vector2:
+	var near := Drive.nearest(car, path)
+	var point: float = near.segment + near.t
+	var aim := point + 2.6 + speed * 0.44
+	var k := floori(aim) % path.size()
+	var target := path[k].lerp(path[(k + 1) % path.size()], aim - floorf(aim))
+	var front := Drive.forward(car.yaw)
+	var angle := front.angle_to(target - Vector2(car.x, car.z))
+	var slip := front.angle_to(Vector2(car.vx, car.vz)) if speed > 1.0 else 0.0
+	var steer := clampf((angle - 0.65 * slip) * 2.3 - 0.12 * car.steer, -1.0, 1.0)
+	# Brake before the turn. Estimate curvature from six 2.8 m samples.
+	var a := floori(point + speed * 0.22) % path.size()
+	var b := (a + 6) % path.size()
+	var start := path[(a + 1) % path.size()] - path[a]
+	var end := path[(b + 1) % path.size()] - path[b]
+	var bend := absf(start.angle_to(end)) / 16.8
+	var target_speed := minf(20.0, sqrt(4.1 / maxf(0.001, bend)))
+	var throttle := clampf((target_speed - speed) * 0.55 + 0.1, -1.0, 1.0)
+	return Vector2(steer, throttle)
 
 
 func _until(step: String, condition: Callable) -> bool:

@@ -176,7 +176,7 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 			var power := clampf((s.vy - prev.velocity.y) / 12.0, 0.25, 1.0)
 			car.landing(power)
 			landed.emit(s.id, power)
-	car.animate(dt, -local.z, s.steer, signf(local.x) * s.drifting, acceleration, s.braking)
+	car.animate(dt, -local.z, s.steer, signf(local.x) * s.drifting, acceleration, s.braking, local.x)
 	prev.velocity = velocity
 	prev.crash = s.crash
 	prev.penalty = s.penalty_ms

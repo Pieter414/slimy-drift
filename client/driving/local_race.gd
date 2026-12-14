@@ -33,18 +33,24 @@ func _init(
 	players.append(driver)
 	var models := Data.cars.keys()
 	models.erase(driver.car)
+	var limits := Pilot.speed_plan(track) if rivals > 0 else PackedFloat32Array()
 	for i in rivals:
 		players.append({
 			"id": i + 2, "name": NAMES[i], "car": models[i % models.size()],
 			"paint": (driver.paint + i + 1) % Data.PAINTS.size(), "online": true,
 		})
-		_pilots.append(Pilot.new(i + 2, difficulty))
+		_pilots.append(Pilot.new(i + 2, difficulty, track, limits))
 	for p in players:
 		var s := Drive.grid(_path, p.id, track)
 		s.near = Drive.nearest(s, _path)
-		s.mass = Data.cars[p.car].mass
+		# Match every solo rival's engine to the player's choice. Keep its
+		# own chassis, steering, mass and tires. Never modify the catalog.
+		var model: Dictionary = Data.cars[p.car].duplicate()
+		model.speed = Data.cars[driver.car].speed
+		model.accel = Data.cars[driver.car].accel
+		s.mass = model.mass
 		_inputs.append(Vector2.ZERO)
-		_models.append(Data.cars[p.car])
+		_models.append(model)
 		cars.append(s)
 	frame.cars = cars
 
@@ -91,7 +97,7 @@ func _advance(axes: Vector2, drift: bool) -> void:
 	_inputs[0] = axes
 	for i in range(1, cars.size()):
 		if cars[i].finish_ms == 0:
-			_inputs[i] = _pilots[i - 1].input_for(cars[i], _models[i], _path, STEP, cars, track)
+			_inputs[i] = _pilots[i - 1].input_for(cars[i], _models[i], STEP, cars)
 	for i in cars.size():
 		var s := cars[i]
 		if s.finish_ms != 0:

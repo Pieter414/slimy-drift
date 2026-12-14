@@ -47,9 +47,16 @@ WSS. The [VPS guide](docs/deployment.md) covers that separate step.
 
 - Drive through the **bright ring** in order. The minimap marks the next one.
   Seven gates and the lap line make eight scored crossings each lap.
-- Turn in early, lift before a bend, tap the handbrake to swing the tail out,
-  then countersteer. The heavy Frod Bison is hard to move. The light Matsa
-  Comet picks up speed quickly. The Toyoda 86B has the loosest rear end.
+- **Brake before the turn.** On ice, lifting off barely slows the car and
+  the nose turns long before your momentum does. Steer in short taps and
+  countersteer to catch a slide. Hold the handbrake and turn for a full spin.
+- All solo rivals launch at green with your top speed and acceleration.
+  They keep their own mass, steering and grip. **Chill** leaves room,
+  **Quick** fights for a passing lane and **Wild** aims for your bumper.
+  Rivals have to brake before jumps and recover at the same rings as you.
+- Online, each car keeps its full garage specs. The heavy Frod Bison is hard
+  to move. The light Matsa Comet picks up speed quickly. The Toyoda 86B
+  has the loosest rear end.
 - There are no guardrails. Grass slows you down. Go past it and you can
   cartwheel through a palm tree or bounce off the water. Falling or choosing
   **Recover** brings you back to the last valid checkpoint with two seconds added.
@@ -93,7 +100,8 @@ runs the checks, builds the Web client and exercises a local proxy.
 The Godot client and Go server share [car tuning](server/data/cars.json)
 and [track samples](server/data/tracks.json). Rooms and reconnect tokens live
 in one server process. Restarting it ends active sessions. Settings, personal
-bests and replay data stay on each device.
+bests and replay data stay on each device. The current ice handling uses
+separate times and ghosts so pre-update runs remain on disk.
 
 ## Credits
 

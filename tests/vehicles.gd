@@ -50,6 +50,12 @@ func _jump(car: Vehicle, model: String) -> void:
 		car.animate(dt, 36.0, 0.9, -0.7, 0.2, false)
 	_check(fx._tracing and fx._cursor > 0, model + " missing drift marks")
 	_check(car._jelly._head.x < -0.25, model + " co-driver missing lateral sway")
+	var spin := car._spin
+	for frame in 6:
+		car.position.x -= 24.0 * dt
+		car.animate(dt, 0.0, 0.0, -1.0, 0.0, false, -24.0)
+	_check(fx._tracing and fx._smoke[0].emitting, model + " lost broadside skids")
+	_check(is_equal_approx(car._spin, spin), model + " sideways movement rolled the wheels")
 	var last_mark := fx._cursor
 	for frame in 45:
 		car.set_airborne(2.0)

@@ -9,11 +9,13 @@ const SLIME := preload("res://client/ui/art/mascot.svg")
 const STARS := preload("res://client/ui/art/lagoon.svg")
 const BOOT := preload("res://client/boot.png")
 const TIPS := [
-	"Tap the handbrake, then steer into the slide to catch it.",
+	"Tap the handbrake to slide. Hold it with a turn to spin.",
+	"Countersteer to catch a slide. Letting go won’t stop it.",
+	"Solo rivals match your top speed and acceleration.",
 	"Follow the bright rings. Recovering costs two seconds.",
 	"Line up straight before a jump. Momentum carries you across.",
 	"A heavy car can shove a lighter rival off the road.",
-	"Let go of the gas before a hairpin and turn in early.",
+	"Brake before the corner. On ice, lifting off barely slows you.",
 ]
 var _image: Texture2D
 var _booting := false

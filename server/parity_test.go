@@ -24,8 +24,13 @@ func TestGodotParity(t *testing.T) {
 		Steer     float64 `json:"steer"`
 		Handbrake bool    `json:"handbrake"`
 	}{
+		// Sample a steering flick on ice, including the two-second coast.
+		{110, 1, 0, false}, {24, 0, 1, false}, {30, 0, 0, false},
+		{30, 0, 0, false}, {60, 0, 0, false},
+		// Power through a full spin, then countersteer and brake into reverse.
 		{180, 1, 0, false}, {25, 1, .7, false}, {57, 1, .96, true},
-		{18, .85, -.65, false}, {64, .9, 0, false}, {140, -1, 0, false},
+		{43, 1, .96, true}, {80, 1, .96, true},
+		{18, .85, -.65, false}, {64, .9, 0, false}, {240, -1, 0, false},
 		{60, -1, -.8, false}, {60, 0, 0, false},
 	}
 	raw, err := json.Marshal(segments)
@@ -52,6 +57,8 @@ func TestGodotParity(t *testing.T) {
 		t.Fatalf("no Godot samples\n%s", out)
 	}
 
+	var checked int
+	var maxError float64
 	check := func(id string, i int, b body) {
 		t.Helper()
 		braking := 0.0
@@ -68,8 +75,11 @@ func TestGodotParity(t *testing.T) {
 		if len(samples[id]) <= i || len(samples[id][i]) != len(want) {
 			t.Fatalf("missing %s sample %d", id, i)
 		}
+		checked++
 		for j, got := range samples[id][i] {
-			if math.Abs(got-want[j]) > .0001 {
+			delta := math.Abs(got - want[j])
+			maxError = max(maxError, delta)
+			if math.IsNaN(delta) || delta > .0001 {
 				t.Errorf("%s sample %d component %d: Go %.6f Godot %.6f", id, i, j, want[j], got)
 			}
 		}
@@ -119,4 +129,5 @@ func TestGodotParity(t *testing.T) {
 	collide(&a, &b)
 	check("impact", 0, a)
 	check("impact", 1, b)
+	t.Logf("compared %d samples, largest absolute difference %.9f", checked, maxError)
 }

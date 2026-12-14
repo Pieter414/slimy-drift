@@ -42,8 +42,11 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool)
 	var angle: float = s.yaw
 	if speed > 5.0:
 		var motion_angle := atan2(-velocity.x, -velocity.y)
-		if absf(angle_difference(angle, motion_angle)) < 1.85:
-			angle = lerp_angle(angle, motion_angle, 0.66)
+		# Stay with the slide past broadside. Blend back behind the hood
+		# gradually if a spin turns into reversing.
+		var slip := absf(angle_difference(angle, motion_angle))
+		var follow_motion := 0.76 * (1.0 - smoothstep(1.9, 3.1, slip))
+		angle = lerp_angle(angle, motion_angle, follow_motion * smoothstep(5.0, 10.0, speed))
 	var snap: bool = not _started or rear != _rear or _falling or _penalty != s.penalty_ms
 	_falling = false
 	_penalty = s.penalty_ms

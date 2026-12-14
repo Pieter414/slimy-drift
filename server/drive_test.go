@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestDriveAndRecover(t *testing.T) {
+func TestForwardAndReverse(t *testing.T) {
 	for id, model := range cars {
 		t.Run(id, func(t *testing.T) {
 			b := body{}
@@ -14,18 +14,6 @@ func TestDriveAndRecover(t *testing.T) {
 			}
 			if math.Abs(-b.vel.z-model.Speed) > .2 || b.pos.x != 0 {
 				t.Fatalf("top speed %v, expected %.2f", b.vel, model.Speed)
-			}
-			for range 60 {
-				b.drive(model, controls{throttle: 1, steer: 1, handbrake: true})
-			}
-			if b.drifting < .3 || b.vel.length() < 22 || b.yaw >= 0 || b.yaw < -2.4 {
-				t.Fatalf("uncontrollable drift: %+v", b)
-			}
-			for range 60 {
-				b.drive(model, controls{throttle: 1})
-			}
-			if b.drifting > .01 || math.Abs(b.yawRate) > .05 {
-				t.Fatal("car did not regain traction on release")
 			}
 			for range 300 {
 				b.drive(model, controls{throttle: -1})
@@ -38,29 +26,77 @@ func TestDriveAndRecover(t *testing.T) {
 }
 
 func TestIceSlide(t *testing.T) {
+	side := func(car body) float64 { return math.Abs(car.vel.dot(forward(car.yaw).right())) }
 	for id, model := range cars {
+		// Start at 20 m/s, steer for 0.4 s, then compare three ways of
+		// recovering from exactly the same slide.
 		b := body{vel: vec{0, -20}}
 		handbrake := b
 		for range 24 {
 			b.drive(model, controls{steer: 1})
 			handbrake.drive(model, controls{steer: 1, handbrake: true})
 		}
-		side := func(car body) float64 { return math.Abs(car.vel.dot(forward(car.yaw).right())) }
 		atRelease := side(b)
-		braking := b
+		braking, counter := b, b
 		for range 30 {
 			b.drive(model, controls{})
 			braking.drive(model, controls{throttle: -1})
+			counter.drive(model, controls{steer: -1})
 		}
-		t.Logf("%s lateral at release %.2f, 0.5 s later %.2f, handbrake %.2f m/s", id, atRelease, side(b), side(handbrake))
-		if atRelease < 4 || side(b) < 1.5 || side(handbrake) < atRelease*1.4 || braking.vel.length() >= b.vel.length()*.7 {
-			t.Fatalf("%s slide or braking regressed", id)
+		coasting := side(b)
+		if side(counter) > coasting*.25 || braking.vel.length() > b.vel.length()-4 {
+			t.Errorf("%s failed to catch the slide, side speed %.2f, braking speed %.2f", id, side(counter), braking.vel.length())
 		}
-		for range 360 {
-			handbrake.drive(model, controls{throttle: 1, steer: 1, handbrake: true})
+		for range 90 {
+			b.drive(model, controls{})
 		}
-		if handbrake.drifting < .6 || handbrake.vel.length() > model.Speed+1 {
-			t.Fatalf("%s powerslide lost or unbounded acceleration", id)
+		t.Logf("%s lateral m/s at release %.2f, +0.5 s %.2f, +2 s %.2f, handbrake %.2f", id, atRelease, coasting, side(b), side(handbrake))
+		if atRelease < 5 || coasting < 7 || side(b) < 2 || side(handbrake) < atRelease*1.3 {
+			t.Errorf("%s lost sideways momentum", id)
+		}
+	}
+}
+
+func TestHandbrakeSpin(t *testing.T) {
+	for id, model := range cars {
+		for _, direction := range []float64{-1, 1} {
+			b := body{vel: vec{0, -model.Speed}}
+			var turn, peakDrift, backwards float64
+			for range 180 {
+				before := b.yaw
+				b.drive(model, controls{throttle: 1, steer: direction, handbrake: true})
+				turn += direction * (wrap(before-b.yaw+math.Pi, 2*math.Pi) - math.Pi)
+				peakDrift = max(peakDrift, b.drifting)
+				backwards = max(backwards, -b.vel.dot(forward(b.yaw)))
+				if speed := b.vel.length(); speed > model.Speed+1 || speed < 5 {
+					t.Fatalf("%s unstable speed %.2f during handbrake spin", id, speed)
+				}
+			}
+			// Heading can swing through reverse while the car keeps sliding
+			// faster than the 12 m/s reverse gear can drive it.
+			if turn < 2*math.Pi || backwards < 18 || peakDrift < .8 {
+				t.Errorf("%s spin %.1f°, peak reverse %.2f m/s, drift %.2f", id, turn*180/math.Pi, backwards, peakDrift)
+			}
+		}
+	}
+}
+
+func TestBroadsideScoring(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state body
+		want  float64
+	}{
+		{"sideways", body{vel: vec{15, 0}}, 1},
+		{"past sideways", body{vel: vec{-15, 4}}, 1},
+		{"straight reverse", body{vel: vec{0, 15}}, 0},
+		{"low speed", body{vel: vec{5, 0}}, 0},
+		{"stunned", body{vel: vec{15, 0}, stun: .1}, 0},
+		{"in flight", body{vel: vec{15, 0}, air: .1, drifting: 1}, 0},
+	} {
+		tc.state.drive(cars[defaultCar], controls{})
+		if tc.state.drifting != tc.want {
+			t.Errorf("%s intensity %.2f, want %.2f", tc.name, tc.state.drifting, tc.want)
 		}
 	}
 }
@@ -173,46 +209,62 @@ func TestRamming(t *testing.T) {
 	}
 }
 
-// An ordinary closed-loop driver must be able to clear every real circuit.
-// It receives no extra grip, teleports, checkpoint credit or speed boost.
+// Preview the upcoming curve and brake before turning. The target sits
+// farther down the road at speed, and steering accounts for sideways slip.
+func testDriver(d *racer, track *circuit) controls {
+	speed := d.vel.length()
+	n := len(track.segments)
+	at := d.previous * float64(n)
+	look := at + 2.6 + speed*.44
+	segment := track.segments[int(look)%n]
+	target := segment.start.add(segment.delta.mul(look - math.Floor(look))).sub(d.pos)
+	front := forward(d.yaw)
+	heading := math.Atan2(target.dot(front.right()), target.dot(front))
+	slip := 0.0
+	if speed > 1 {
+		slip = math.Atan2(d.vel.dot(front.right()), d.vel.dot(front))
+	}
+
+	// Estimate curvature from two road tangents six samples apart.
+	i := int(at + speed*.22)
+	a, b := track.segments[i%n], track.segments[(i+6)%n]
+	distance := b.start.sub(a.start).length()
+	bend := math.Abs(math.Atan2(b.tangent.dot(a.tangent.right()), b.tangent.dot(a.tangent))) / distance
+	goal := min(20, math.Sqrt(4.1/max(.001, bend)))
+	return controls{
+		steer:    clamp((heading-.65*slip)*2.3-.12*d.steer, -1, 1),
+		throttle: clamp((goal-speed)*.55+.1, -1, 1),
+	}
+}
+
+// Exercise the server's normal tick, gate, gravity and recovery code.
+// The driver only updates controls at the client's 20 Hz send rate.
 func TestCircuitsAreDrivable(t *testing.T) {
 	for name, track := range tracks {
 		for id, model := range cars {
 			t.Run(name+"/"+id, func(t *testing.T) {
-				r := race{track: track, laps: 1}
-				d := racer{body: track.grid(1)}
+				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: 120000}
+				s := seat{id: 1, owner: newPeer(), car: model}
+				d := &racer{body: track.grid(1), seat: &s}
 				d.previous = track.nearest(d.pos).progress
-				var input controls
+				r.cars[0] = d
 				jumps := 0
-				for tick := 0; tick < 60*80; tick++ {
-					if tick%3 == 0 {
-						speed := d.vel.length()
-						n := len(track.segments)
-						ahead := (int(d.previous*float64(n)) + 3 + int(speed*.16)) % n
-						target := track.segments[ahead].start.sub(d.pos)
-						front := forward(d.yaw)
-						angle := math.Atan2(target.dot(front.right()), target.dot(front))
-						slip := math.Atan2(d.vel.dot(front.right()), d.vel.dot(front))
-						input = controls{throttle: clamp((23-speed)*.3, -1, 1), steer: clamp((angle-.6*slip)*2.35-.14*d.steer, -1, 1)}
+				for tick := 0; tick < 80*60 && d.finishMS == 0; tick++ {
+					if r.tick%3 == 0 {
+						d.input, d.lastInput = testDriver(d, track), r.tick
 					}
-					d.drive(model, input)
-					near := track.project(d.pos, d.previous)
-					d.surface(track, near)
+					r.step()
 					if d.air == dt {
 						jumps++
 					}
 					if d.fall > 0 || d.penaltyMS > 0 {
-						t.Fatalf("lost the course at segment %d", near.segment)
-					}
-					if r.cross(&d, near) {
-						if jumps != len(track.Ramps) {
-							t.Fatalf("took %d/%d jumps", jumps, len(track.Ramps))
-						}
-						t.Logf("lap %.2fs", float64(tick)*dt)
-						return
+						t.Fatalf("lost the course at gate %d, tick %d", d.gates, r.tick)
 					}
 				}
-				t.Fatalf("failed to complete lap: %+v", d)
+				if d.finishMS <= 0 || d.progress != 1 || jumps != len(track.Ramps) {
+					t.Fatalf("time %d ms, progress %.3f, took %d/%d jumps", d.finishMS, d.progress, jumps, len(track.Ramps))
+				}
+				t.Logf("lap %.2fs, %d drift points", float64(d.finishMS)/1000, int(d.points))
 			})
 		}
 	}

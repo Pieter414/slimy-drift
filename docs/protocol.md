@@ -131,29 +131,48 @@ down to the start, then to the race deadline, and is zero during results.
 }
 ```
 
-### Physics and prediction
+### Ice handling and drift points
+
+The [server](../server/drive.go) and [Godot predictor](../client/driving/drive_model.gd)
+advance the same model once per 60 Hz tick. Carry velocity and orientation
+separately. A car can face backward while it continues sliding down the road.
+
+- The model smooths `steer` and computes tire slip at front and rear axles
+  1.35 m from the center. Ice scales each car's grip to 23% of its catalog
+  value. Lifting the throttle cuts forward drag to 10% of the full-power
+  value. A steering flick can leave the car sliding for several seconds.
+- Countersteer to catch a slide and brake before the corner. Opposing throttle
+  applies up to 13 m/s² of braking before drag and increases grip by 25%.
+  Powered reverse reaches 12 m/s. A car that spins around at speed can slide
+  backwards faster than this.
+- Above 4 m/s of horizontal travel, the handbrake scales the remaining front
+  grip to 68% and rear grip to 5%. It disables steering assistance so the
+  driver can hold a turn through a full rotation. `braking` indicates
+  opposing throttle or handbrake use.
+- `drifting` ranges from 0 to 1. Above 6 m/s of horizontal travel, the model
+  measures slip as `atan2(abs(lateral), max(1, abs(longitudinal)))` in radians.
+  Intensity rises linearly from zero at 0.11 radians to full at 0.56 radians.
+  This scores a broadside slide through a spin. Straight reverse, stunned
+  and airborne movement earn no drift points.
+- `drift` is the integer part of the accumulated score. Each tick adds
+  `drifting × horizontal_speed × 10 / 60` to the running total.
+
+### Motion, contacts and prediction
 
 - `x`, `y` and `z` are meters at the base of the car. `vx`, `vy` and `vz` are
   meters per second. The XZ forward vector is `(-sin(yaw), -cos(yaw))`.
   Positive `yaw` turns left and positive `pitch` raises the nose. Both are
-  radians. Add `yaw_rate` and impact `spin` for rotation in radians per second.
-- The model smooths `steer` and calculates front and rear tire slip from
-  lateral speed and yaw at axles 1.35 m from the center. Braking shifts load
-  forward and increases grip to catch a slide. Low grip lets momentum carry
-  the car sideways after releasing the wheel. A handbrake slide above 4 m/s
-  cuts rear grip to 16% and front grip to 82%.
-  `braking` indicates opposing throttle or handbrake use.
+  radians. Driver-controlled rotations use `yaw_rate`. Add `spin` from a
+  collision or fall to get the total rotation in radians per second.
 - Car contacts use 4.1 m by 2.1 m capsules and a relative `mass` multiplier.
   Cars can pass over one another when more than 1.55 m apart vertically.
   A closing speed of at least 3 m/s between unprotected cars gives the
   driver with greater incoming momentum along the collision normal a `hits`
   credit. Both receive an impact and 0.5 seconds of protection. `crash` is
   visual intensity from 0 to 1. `stun` and `protect` are seconds remaining.
-- `drifting` is current slide intensity from 0 to 1. `drift` is the integer
-  part of the accumulated score, adding `drifting × speed × 10 / 60` per tick.
 - [OnlineRace](../client/driving/online_race.gd) predicts the local car,
-  grass, launches and falls at 60 Hz. On receipt, replace prediction with authoritative
-  state, discard acknowledged inputs and replay the remaining ticks. The
+  grass, launches and falls at 60 Hz. Replace the prediction with each new
+  server state, discard acknowledged inputs and replay the remaining ticks. The
   client retains up to 24 pending ticks, caps remote extrapolation at 100 ms
   and pauses prediction after 150 ms without updates. Car contacts and
   scoring come from the server.

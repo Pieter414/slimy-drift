@@ -31,8 +31,8 @@ static func _static_init() -> void:
 		track.path = path
 		track.heights = heights
 		track.distance = distance
-		# Changing the layout invalidates old ghost paths and time records.
-		track.record_id = "%s_%08x" % [track.id, hash([track.points, track.half_width, track.get("ramps", [])])]
+		# Keep pre-ice times and ghosts on disk, separate from the new physics.
+		track.record_id = "%s_ice2_%08x" % [track.id, hash([track.points, track.half_width, track.get("ramps", [])])]
 		tracks[track.id] = track
 
 

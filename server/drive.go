@@ -11,6 +11,8 @@ const (
 	shoulder = 2.6
 	gravity  = 20.0
 	fallTime = 1.35
+	iceGrip  = .23
+	brake    = 13.0 // m/s² before drag
 )
 
 type vec struct{ x, z float64 }
@@ -82,20 +84,23 @@ func (b *body) drive(car *carSpec, in controls) {
 	longitudinal, lateral := b.vel.dot(f), b.vel.dot(f.right())
 	omega := -b.yawRate // positive when steering right
 	speed := math.Abs(longitudinal)
-	sliding := in.handbrake && longitudinal > 4
+	motion := math.Sqrt(longitudinal*longitudinal + lateral*lateral)
+	sliding := in.handbrake && motion > 4
 	opposite := in.throttle*longitudinal < 0
 	b.braking = in.handbrake || opposite
 	drive := in.throttle * car.Accel
 	if opposite {
-		drive = 28 * in.throttle
+		drive = brake * in.throttle
 	} else if in.throttle < 0 {
 		drive *= .60
 	}
-	// Sideways momentum still costs speed in a sustained powerslide.
-	dragSpeed := max(speed, .88*b.vel.length())
-	drag := car.Accel * math.Pow(dragSpeed/car.Speed, 3)
+	// Rated speed limits powered slides. Coasting preserves momentum.
+	drag := car.Accel * math.Pow(motion/car.Speed, 3) * (.1 + .9*max(0, in.throttle))
 	if longitudinal <= 0 {
-		drag = -car.Accel * .6 * math.Pow(speed/12, 3)
+		// The reverse gear limits thrust. A car spun around at speed can
+		// still slide backwards faster than its powered reverse speed.
+		reverse := min(1, math.Pow(speed/12, 3))
+		drag = -car.Accel * (.58*max(0, -in.throttle)*reverse + .02*speed/12)
 	}
 	thrust := drive - clamp(drag, -40, 40)
 	if b.offroad {
@@ -116,37 +121,41 @@ func (b *body) drive(car *carSpec, in controls) {
 	wheel := b.steer * min(.58, rack)
 	frontSlip := math.Atan2(lateral+axle*omega-wheel*longitudinal, rolling)
 	rearSlip := math.Atan2(lateral-axle*omega, rolling)
-	grip := car.Grip
+	grip := car.Grip * iceGrip
 	if b.stun > 0 {
 		grip *= .18
 	}
-	if opposite || b.offroad {
-		grip *= 1.48
+	if opposite {
+		grip *= 1.25
 	}
-	front := -grip * clamp(frontSlip*rolling, -11, 11) * (1 + transfer)
-	rear := -grip * clamp(rearSlip*rolling, -11, 11) * (1 - transfer)
+	if b.offroad {
+		grip *= 1.5
+	}
+	front := -grip * clamp(frontSlip*rolling, -9, 9) * (1 + transfer)
+	rear := -grip * clamp(rearSlip*rolling, -9, 9) * (1 - transfer)
 	target := wheel * longitudinal / (2 * axle)
-	assist := 17.0
+	assist := 1.35
 	if sliding {
-		front *= .82
-		rear *= .16
-		assist = 21
-		target *= 1.26
+		// Locked rear wheels allow full rotations even as the chassis
+		// swings past sideways and longitudinal speed changes sign.
+		front *= .68
+		rear *= .05
+		assist = 0
+		target = b.steer * car.Turn * 1.34 * min(1, motion/12)
 	}
-	// Tire torque and assisted countersteer stabilize a powered slide.
 	ratio := clamp(lateral/rolling, -1.2, 1.2)
 	counter := ratio * math.Abs(ratio) * assist
-	omega += dt * ((front-rear)*.19 + (target-omega)*10 + counter)
+	omega += dt * ((front-rear)*.19 + (target-omega)*6.8 + counter)
 	b.yawRate = -omega
 	b.yaw = wrap(b.yaw+(b.yawRate+b.spin)*dt+math.Pi, 2*math.Pi) - math.Pi
 	b.spin *= math.Exp(-5 * dt)
 	longitudinal += thrust * dt
 	losses := math.Abs(front*wheel) * .18
 	if math.Abs(in.throttle) < .01 {
-		losses += .7
+		losses += .18
 	}
 	if in.handbrake {
-		losses += 1.6
+		losses += .85
 	}
 	longitudinal -= clamp(longitudinal, -losses*dt, losses*dt)
 	sideEnergy := lateral * lateral
@@ -161,8 +170,9 @@ func (b *body) drive(car *carSpec, in controls) {
 	b.vel = f.mul(longitudinal).add(f.right().mul(lateral))
 	b.pos = b.pos.add(b.vel.mul(dt))
 	b.drifting = 0
-	if longitudinal > 6 && b.stun == 0 {
-		slip := math.Atan2(math.Abs(lateral), longitudinal)
+	// Count a broadside slide even when forward speed passes through zero.
+	if b.vel.length() > 6 && b.stun == 0 {
+		slip := math.Atan2(math.Abs(lateral), max(1, math.Abs(longitudinal)))
 		b.drifting = clamp((slip-.11)/.45, 0, 1)
 	}
 }

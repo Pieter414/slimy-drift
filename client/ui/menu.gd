@@ -90,7 +90,7 @@ func _solo() -> void:
 	_rivals = UI.arrows("", _change_rivals.bind(-1), _change_rivals.bind(1))
 	%Page.add_child(UI.labeled("Rivals", _rivals))
 	_level = UI.arrows("", _change_level.bind(-1), _change_level.bind(1))
-	%Page.add_child(UI.labeled("Pace", _level))
+	%Page.add_child(UI.labeled("Rival style", _level))
 	_best = UI.centered(UI.label("", 18, false, UI.SUBTLE))
 	%Page.add_child(_best)
 	var start := UI.button("Start race", play_solo.emit, "Primary", 63)
@@ -123,7 +123,7 @@ func _choose_course(track: String, laps: int) -> void:
 	Profile.laps = laps
 	_course.display(track, laps)
 	var record := Profile.best_time(track, laps)
-	_best.text = "Personal best   " + Data.format_time(record) if record else "Beat the pack. Bumpers allowed."
+	_best.text = "Personal best   " + Data.format_time(record) if record else "Brake early. The whole course is ice."
 	_update_rivals()
 
 

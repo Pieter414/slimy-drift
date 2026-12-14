@@ -8,6 +8,8 @@ const GATES := 8
 const SHOULDER := 2.6
 const FALL_TIME := 1.35
 const GRAVITY := 20.0
+const ICE_GRIP := 0.23
+const BRAKE := 13.0 # m/s² before drag. Slow down well before a corner.
 
 
 static func forward(yaw: float) -> Vector2:
@@ -83,17 +85,23 @@ static func step(
 	var lateral: float = -fz * s.vx + fx * s.vz
 	var omega: float = -s.yaw_rate
 	var speed := absf(longitudinal)
-	var sliding := handbrake and longitudinal > 4.0
+	var motion := sqrt(longitudinal * longitudinal + lateral * lateral)
+	var sliding := handbrake and motion > 4.0
 	var opposite := throttle * longitudinal < 0.0
 	s.braking = handbrake or opposite
 	var accel: float = car.accel
 	var top: float = car.speed
 	var drive := throttle * (accel if throttle > 0.0 else accel * 0.60)
 	if opposite:
-		drive = 28.0 * throttle
-	# Sideways momentum still costs speed in a sustained powerslide.
-	var drag_speed := maxf(speed, 0.88 * sqrt(longitudinal * longitudinal + lateral * lateral))
-	var drag := accel * pow(drag_speed / top, 3) if longitudinal > 0.0 else -accel * 0.6 * pow(speed / 12.0, 3)
+		drive = BRAKE * throttle
+	# The engine runs out of push at rated speed, even in a powerslide.
+	# Lifting on ice leaves only a small amount of rolling resistance.
+	var drag := accel * pow(motion / top, 3) * (0.10 + 0.90 * maxf(0.0, throttle))
+	if longitudinal <= 0.0:
+		# A spin can send the car backwards faster than reverse gear. The
+		# gear limit cuts reverse thrust without instantly arresting the slide.
+		var reverse := minf(1.0, pow(speed / 12.0, 3))
+		drag = -accel * (0.58 * maxf(0.0, -throttle) * reverse + 0.02 * speed / 12.0)
 	var thrust := drive - clampf(drag, -40.0, 40.0)
 	if s.offroad:
 		if not opposite:
@@ -108,26 +116,30 @@ static func step(
 	var wheel: float = s.steer * minf(0.58, rack)
 	var front_slip := atan2(lateral + AXLE * omega - wheel * longitudinal, rolling)
 	var rear_slip := atan2(lateral - AXLE * omega, rolling)
-	var grip: float = car.grip * (0.18 if stunned else 1.0)
-	# The grass scrubs speed and the brake helps catch a broad slide.
-	if opposite or s.offroad:
-		grip *= 1.48
-	var front := -grip * clampf(front_slip * rolling, -11.0, 11.0) * (1.0 + transfer)
-	var rear := -grip * clampf(rear_slip * rolling, -11.0, 11.0) * (1.0 - transfer)
+	var grip: float = car.grip * ICE_GRIP * (0.18 if stunned else 1.0)
+	if opposite:
+		grip *= 1.25
+	if s.offroad:
+		grip *= 1.5
+	var front := -grip * clampf(front_slip * rolling, -9.0, 9.0) * (1.0 + transfer)
+	var rear := -grip * clampf(rear_slip * rolling, -9.0, 9.0) * (1.0 - transfer)
 	if sliding:
-		front *= 0.82
-		rear *= 0.16
+		front *= 0.68
+		rear *= 0.05
 
-	# Axle torque plus assisted countersteer keeps a full-lock slide recoverable.
+	# Let the chassis keep rotating after a flick. The driver must catch
+	# the slide. Locking the rear wheels lets the nose rotate past sideways.
 	var target := wheel * longitudinal / (2.0 * AXLE)
+	if sliding:
+		target = s.steer * car.turn * 1.34 * minf(1.0, motion / 12.0)
 	var slip_ratio := clampf(lateral / rolling, -1.2, 1.2)
-	var assist := slip_ratio * absf(slip_ratio) * (21.0 if sliding else 17.0)
-	omega += dt * ((front - rear) * 0.19 + (target * (1.26 if sliding else 1.0) - omega) * 10.0 + assist)
+	var assist := slip_ratio * absf(slip_ratio) * (0.0 if sliding else 1.35)
+	omega += dt * ((front - rear) * 0.19 + (target - omega) * 6.8 + assist)
 	s.yaw_rate = -omega
 	s.yaw = wrapf(s.yaw + (s.yaw_rate + s.spin) * dt, -PI, PI)
 	s.spin *= exp(-5.0 * dt)
 	longitudinal += thrust * dt
-	var losses := (0.7 if absf(throttle) < 0.01 else 0.0) + (1.6 if handbrake else 0.0)
+	var losses := (0.18 if absf(throttle) < 0.01 else 0.0) + (0.85 if handbrake else 0.0)
 	longitudinal = move_toward(longitudinal, 0.0, dt * (losses + absf(front * wheel) * 0.18))
 	var side_energy := lateral * lateral
 	lateral += dt * (front + rear) * 0.5
@@ -139,9 +151,12 @@ static func step(
 	s.vz = fz * longitudinal + fx * lateral
 	s.x += dt * s.vx
 	s.z += dt * s.vz
-	var slip := atan2(absf(lateral), maxf(1.0, longitudinal))
-	s.drifting = clampf((slip - 0.11) / 0.45, 0.0, 1.0) if longitudinal > 6.0 and not stunned else 0.0
-	s._points = s.get("_points", s.drift) + s.drifting * sqrt(s.vx * s.vx + s.vz * s.vz) * 10.0 * dt
+	# Broadside slides have almost no forward speed. Use travel speed to
+	# keep the skid effects and scoring alive through a spin.
+	var travel := sqrt(s.vx * s.vx + s.vz * s.vz)
+	var slip := atan2(absf(lateral), maxf(1.0, absf(longitudinal)))
+	s.drifting = clampf((slip - 0.11) / 0.45, 0.0, 1.0) if travel > 6.0 and not stunned else 0.0
+	s._points = s.get("_points", s.drift) + s.drifting * travel * 10.0 * dt
 	s.drift = int(s._points)
 
 
