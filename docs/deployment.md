@@ -87,6 +87,22 @@ Native endpoint priority is `-- --server-url=wss://play.example.com/ws`,
 server. Native release players may explicitly select `localhost` for the bundled
 loopback address. A browser release requires HTTPS outside loopback.
 
+## Estimate room costs
+
+Before raising the limits, run the simulation benchmark on comparable hardware.
+
+```sh
+go -C server test -run '^$' -bench '^BenchmarkRaceUpdates$' -benchmem
+```
+
+Each operation advances 1, 8 or 64 full eight-driver rooms by 50 ms. It includes
+three physics steps, encoding the snapshot and queueing it for every driver.
+Compare `ns/op` with that 50,000,000 ns budget. The `payload-MB/s` column counts
+total outbound game data per simulated second across all rooms. A local run
+used roughly 0.5 MB/s for one full room. Allow extra capacity for incoming
+controls, framing, TLS, network latency and the Web download. Those costs are
+outside this benchmark. Test with real clients before setting connection limits.
+
 ## Operation and recovery
 
 - Use `docker compose ps`, `docker compose logs --tail=100 server` and
