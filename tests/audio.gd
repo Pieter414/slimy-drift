@@ -25,6 +25,12 @@ func _run() -> void:
 	_sound.begin_race("tide", "grt")
 	_traffic()
 	_horns()
+	if not _failed:
+		# Cross the loop boundary at the lowest idle pitch on the audio thread.
+		await create_timer(3.4).timeout
+		_check(_sound._motor.playing and _sound._rubber.playing, "Driving loops stopped")
+		for voice in _sound._traffic:
+			_check(voice.playing, "Rival loop stopped")
 	settings.master = 0
 	settings.changed.emit()
 	_check(_sound._motor.volume_db <= -79 and _sound._horn.volume_db <= -79, "Master mute")
@@ -57,6 +63,7 @@ func _bank() -> void:
 		clips[hash(wave)] = true
 		clips[hash(horn.data)] = true
 		_sound.preview_engine(model)
+		_check_loop(motor, model + " preview")
 		_sound._process(.6)
 		_check(_sound._motor.stream == motor and _sound._motor.pitch_scale > 1.5, model + " rev")
 		_sound._process(1.)
@@ -64,6 +71,8 @@ func _bank() -> void:
 		var top: float = Catalog.cars[model].speed
 		_check(_sound.gear_for(0., model) == 1 and _sound.gear_for(top, model) == 6, model + " gears")
 		_sound.begin_race("mesa", model)
+		_check_loop(_sound._motor.stream, model + " race")
+		_check_loop(_sound._rubber.stream, "tires")
 		for frame in 30:
 			_sound.driving(STEP, top * .27, 1., 0., 1)
 		var peak: float = _sound._motor.pitch_scale
@@ -73,6 +82,12 @@ func _bank() -> void:
 		_check(_sound._horn.stream == horn and _sound._horn.playing, model + " horn playback")
 		_sound.end_race()
 	_check(clips.size() == Catalog.cars.size() * 2, "Vehicle sounds must all be distinct")
+
+
+func _check_loop(stream: AudioStreamWAV, label: String) -> void:
+	var frames := roundi(stream.get_length() * stream.mix_rate)
+	_check(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.loop_begin == 0 and
+		stream.loop_end == frames - 1, label + " loop must end at the last valid frame")
 
 
 func _traffic() -> void:

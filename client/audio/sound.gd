@@ -91,10 +91,8 @@ func _volume() -> void:
 
 
 func _loop(player: AudioStreamPlayer, stream: AudioStream) -> void:
-	if stream is AudioStreamWAV:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
-	elif stream is AudioStreamOggVorbis:
+	# WAV imports already end at the last sample index. The frame count is one past it.
+	if stream is AudioStreamOggVorbis:
 		stream.loop = true
 	player.stream = stream
 	player.play()
