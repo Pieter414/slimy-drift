@@ -1,6 +1,7 @@
 """Build and test Slimmy Drift with the standard library, Godot and Go."""
 import argparse
 import contextlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
@@ -33,7 +35,7 @@ def godot(*args, timeout=150):
         print(output, file=sys.stderr)
         raise RuntimeError("Godot reported errors")
     for line in output.splitlines():
-        if not line.lstrip().startswith(("[ ", "Godot Engine", "[godot_ai")) and line.strip():
+        if not line.lstrip().startswith(("[ ", "Godot Engine", "[godot_ai", "ADDING:")) and line.strip():
             print(line)
 
 
@@ -103,11 +105,42 @@ def check(race):
     print("All checks passed.")
 
 
+def check_package(preset):
+    """Check packaged resources without starting a platform-specific client."""
+    out = BUILD / preset.lower()
+    if preset == "Android":
+        with zipfile.ZipFile(out / "SlimmyDrift.apk") as apk:
+            entries = (n for n in apk.namelist() if n.startswith("assets/"))
+            data = "\n".join(entries).encode() + apk.read("assets/project.binary")
+    elif preset == "macOS":
+        with zipfile.ZipFile(out / "SlimmyDrift.zip") as archive:
+            data = archive.read("Slimmy Drift.app/Contents/Resources/Slimmy Drift.pck")
+    elif preset in ("Windows", "Linux", "Web"):
+        data = (out / ("index.pck" if preset == "Web" else "SlimmyDrift.pck")).read_bytes()
+    else:
+        return  # iOS exports an Xcode project. Check the built app on the Mac.
+
+    # Packed resource paths are present in the PCK's unencrypted file index.
+    tracks = json.loads((ROOT / "server/data/tracks.json").read_text(encoding="utf-8"))
+    required = ["client/boot.png", "server/data/cars.json", "server/data/tracks.json",
+                "client/GODOT_LICENSE.txt", "client/ui/fonts/OFL.txt", "default_bus_layout.tres"]
+    required.extend(f"client/world/baked/{track['id']}.scn" for track in tracks)
+    for path in required:
+        if path.encode() not in data:
+            raise RuntimeError(f"{preset} export is missing {path}")
+    # project.binary records the editor plugin preference even when its
+    # files and the debugger's autoload are correctly stripped.
+    data = data.replace(b"res://addons/godot_ai/plugin.cfg", b"")
+    if b"addons/godot_ai/" in data or b"_mcp_game_helper" in data:
+        raise RuntimeError(f"{preset} unexpectedly includes editor tooling")
+
+
 def export(presets):
     for preset in presets:
         (BUILD / preset.lower()).mkdir(exist_ok=True)
         mode = "--export-debug" if preset == "Android" else "--export-release"
         godot(mode, preset, timeout=600)
+        check_package(preset)
         print(f"Exported {preset} to {BUILD / preset.lower()}")
 
 

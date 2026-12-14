@@ -1,10 +1,24 @@
 extends Node
 ## Music and effects are rendered from tools/compose.py. The mixer owns a
 ## fixed pool of voices so a pile-up cannot spawn unbounded player nodes.
+const EFFECTS := {
+	"select": preload("res://client/audio/select.wav"),
+	"tick": preload("res://client/audio/tick.wav"),
+	"go": preload("res://client/audio/go.wav"),
+	"spring": preload("res://client/audio/spring.wav"),
+	"landing": preload("res://client/audio/landing.wav"),
+	"crash": preload("res://client/audio/crash.wav"),
+	"splat": preload("res://client/audio/splat.wav"),
+	"drop": preload("res://client/audio/drop.wav"),
+	"ring": preload("res://client/audio/ring.wav"),
+	"lap": preload("res://client/audio/lap.wav"),
+	"finish": preload("res://client/audio/finish.wav"),
+}
 var _music: AudioStreamPlayer
 var _motor: AudioStreamPlayer
 var _rubber: AudioStreamPlayer
 var _fx: Array[AudioStreamPlayer] = []
+var _levels := PackedFloat32Array()
 var _next := 0
 var _track := ""
 var _racing := false
@@ -20,6 +34,7 @@ func _ready() -> void:
 	_rubber = _voice()
 	for i in 8:
 		_fx.append(_voice())
+		_levels.append(0)
 	Profile.changed.connect(_volume)
 	_volume()
 
@@ -41,8 +56,8 @@ func _volume() -> void:
 		_motor.volume_db = -80.0
 	if Profile.sfx * Profile.master == 0:
 		_rubber.volume_db = -80.0
-		for voice in _fx:
-			voice.volume_db = -80.0
+	for i in _fx.size():
+		_fx[i].volume_db = _db(Profile.sfx, _levels[i])
 
 
 func _loop(player: AudioStreamPlayer, filename: String) -> void:
@@ -64,11 +79,12 @@ func play_music(song: String) -> void:
 
 
 func effect(sound: String, gain := 0.65, pitch := 1.0) -> void:
-	if _muted or Profile.sfx == 0:
+	if _muted or Profile.sfx * Profile.master == 0:
 		return
 	var player := _fx[_next]
+	_levels[_next] = gain
 	_next = (_next + 1) % _fx.size()
-	player.stream = load("res://client/audio/" + sound + ".wav")
+	player.stream = EFFECTS[sound]
 	player.pitch_scale = pitch
 	player.volume_db = _db(Profile.sfx, gain)
 	player.play()

@@ -84,19 +84,44 @@ func _text(
 	draw_string(font, origin, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 
+func _draw_tags(center: Vector2, callout: Vector2, speed_box: Rect2) -> void:
+	# Leave space for notifications and the meters even when the pack is tight.
+	var reserved: Array[Rect2] = [_map_bounds, speed_box]
+	if driver.air > 0.08 or driver.drifting > 0.12:
+		reserved.append(Rect2(callout - Vector2(112, 24), Vector2(224, 48)))
+	if reconnecting or driver.finish_ms or driver.fall > 0 or wrong or _notice_time > 0:
+		reserved.append(Rect2(center - Vector2(250, 36), Vector2(500, 112)))
+	elif frame.time_ms < 850:
+		reserved.append(Rect2(center - Vector2(110, 65), Vector2(220, 130)))
+	var placed: Array[Rect2] = []
+	for tag in tags:
+		var p: Vector2 = tag.pos
+		var width: float = UI.STYLE.default_font.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 42
+		var box := Rect2(p.x - width * 0.5, p.y - 16, width, 32)
+		box.position.x = clampf(box.position.x, 6, size.x - width - 6)
+		for attempt in 3:
+			if box.position.y < 126 or reserved.any(box.intersects):
+				break
+			if placed.any(box.intersects):
+				box.position.y -= 36
+				continue
+			placed.append(box.grow(2))
+			draw_style_box(_tag, box)
+			draw_circle(box.position + Vector2(15, 16), 5, _colors[tag.id])
+			_text(tag.text, box.get_center() + Vector2(7, 0), 17, LIGHT, 0, false)
+			break
+
+
 func _draw() -> void:
 	if driver.is_empty() or frame.is_empty():
 		return
 	var portrait := size.y > size.x
 	var count: int = frame.cars.size()
 	var mid := size.x * 0.5
-	# Draw names behind the fixed instruments.
-	for tag in tags:
-		var p: Vector2 = tag.pos
-		var width: float = UI.STYLE.default_font.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 42
-		draw_style_box(_tag, Rect2(p.x - width * 0.5, p.y - 16, width, 32))
-		draw_circle(Vector2(p.x - width * 0.5 + 15, p.y), 5, _colors[tag.id])
-		_text(tag.text, p + Vector2(7, 0), 17, LIGHT, 0, false)
+	var center := Vector2(mid, size.y * 0.325)
+	var callout := Vector2(mid, 270 if portrait else 151)
+	var speed_box := _speed_box(portrait)
+	_draw_tags(center, callout, speed_box)
 	var edge := 14 if portrait else 25
 	var top := 22
 	var label_width := 135 if portrait else 178
@@ -115,9 +140,7 @@ func _draw() -> void:
 	if driver.hits > 0:
 		_text("%d BUMPS" % driver.hits, Vector2(edge + 72, top + (223 if portrait else 96)), 19, UI.HONEY, 6)
 	_draw_route()
-	_draw_speed(portrait)
-	var center := Vector2(mid, size.y * 0.325)
-	var callout := Vector2(mid, 270 if portrait else 151)
+	_draw_speed(speed_box)
 	if reconnecting:
 		_text("Reconnecting…", center, 34, UI.HONEY, 8)
 	elif frame.phase == "countdown":
@@ -181,13 +204,17 @@ func _draw_route() -> void:
 		draw_colored_polygon(corners, STROKE if radius > 10 else UI.HONEY)
 
 
-func _draw_speed(portrait: bool) -> void:
+func _speed_box(portrait: bool) -> Rect2:
 	var pos := Vector2(size.x - 120, size.y - 84)
 	if Profile.has_touch_controls():
 		pos = Vector2(size.x - 120, size.y - 304)
 	if portrait:
 		pos = Vector2(size.x - 111, 178)
-	var box := Rect2(pos - Vector2(96, 53), Vector2(192, 106))
+	return Rect2(pos - Vector2(96, 53), Vector2(192, 106))
+
+
+func _draw_speed(box: Rect2) -> void:
+	var pos := box.get_center()
 	draw_style_box(_plate, box)
 	_text(str(speed), pos + Vector2(-27, -13), 44)
 	_text("km/h", pos + Vector2(-26, 20), 16, LIGHT, 0, false)

@@ -184,9 +184,6 @@ func _tags(local: Node3D) -> void:
 		if screen.y < 98 or screen.y > %HUD.size.y - 90 or absf(screen.x - %HUD.size.x * 0.5) > %HUD.size.x * 0.5 - 45:
 			continue
 		var text: String = _roster[id].name if _roster[id].online else "Offline"
-		for tag in %HUD.tags:
-			if absf(tag.pos.y - screen.y) < 33 and absf(tag.pos.x - screen.x) < 144:
-				screen.y -= 35
 		%HUD.tags.append({"id": id, "text": text, "pos": screen})
 
 

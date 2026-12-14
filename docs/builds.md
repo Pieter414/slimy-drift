@@ -70,6 +70,9 @@ python tools/project.py export Android
 
 The client uses `com.slimmydrift.game` as the example app ID. Confirm the ID,
 versions, ownership, platform permissions and signing before store submission.
+The export helper checks desktop, Web and Android packages for the startup
+art, audio bus, baked scenes, game data and licenses. It also checks that the
+editor assistant and its debugger have been stripped.
 The GitHub workflow runs tests and provides a Web artifact for seven days.
 It has no deployment step or signing credentials.
 

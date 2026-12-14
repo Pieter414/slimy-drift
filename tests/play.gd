@@ -16,6 +16,12 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_check(
+		AudioServer.get_bus_effect_count(0) > 0
+		and AudioServer.get_bus_effect(0, 0) is AudioEffectHardLimiter
+		and AudioServer.is_bus_effect_enabled(0, 0),
+		"master limiter for simultaneous collisions"
+	)
 	_profile = root.get_node("Profile")
 	_profile.persistent = false
 	_profile.model = "grt"
