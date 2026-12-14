@@ -1,0 +1,11 @@
+# Normalize EOL for all files that Git considers text files.
+* text=auto eol=lf
+*.ttf binary
+*.otf binary
+*.png binary
+*.webp binary
+*.ogg binary
+*.wav binary
+*.glb binary
+addons/godot_ai/** -text linguist-vendored=true
+.agents/skills/** -text linguist-vendored=true

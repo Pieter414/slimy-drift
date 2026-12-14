@@ -1,0 +1,40 @@
+# Godot cache and generated exports
+.godot/
+/android/
+/build/
+/dist/
+export_credentials.cfg
+override.cfg
+
+# Server builds, test output and local environment
+/server/server
+/server/server.exe
+/server/slimmy-server*
+*.test
+*.out
+*.prof
+*.log
+.env
+.env.*
+!.env.example
+
+# Signing and deployment credentials
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.pem
+*.key
+
+# Local tools
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+/.codex/config.toml
+/.venv-godogen/
+__pycache__/
+*.pyc
+/addons/.godot_ai_update/
+/.godot_ai/
+/.godot-ai/
