@@ -1,0 +1,111 @@
+# Hosting a game night
+
+The game runs on one Go process with a WebSocket at `/ws`. A single HTTPS
+site serves the browser files and proxies that path. Native players type
+the same hostname in **Play online**. No hostname is selected in this repo.
+The examples below are a runbook for a future deployment. GitHub Actions
+and the local test commands do not connect to a VPS.
+
+## Try the stack locally
+
+```sh
+python tools/project.py export Web
+docker compose --profile web config --quiet
+docker compose --profile web up -d --build --wait
+docker compose --profile web ps
+curl -fsS http://127.0.0.1:8787/readyz
+```
+
+Open [the browser client](http://127.0.0.1:8080) in two windows. Create a
+room and join by code. The optional `web` profile serves the export with
+[Nginx](../deploy/nginx/local.conf). Its upstream uses the Compose service
+name. Both published ports bind only to 127.0.0.1. Stop this environment with
+`docker compose --profile web down`.
+
+## Public hostname and TLS
+
+1. Choose a dedicated hostname you control and obtain a trusted certificate
+   for it. Replace every `play.example.com` in a **copy** of
+   [site.conf](../deploy/nginx/site.conf). Set the actual certificate paths.
+   This example assumes one Nginx hop directly in front of the service.
+2. Choose a tested commit. Build the browser export from it. Use the same
+   revision on the server. Copy [.env.example](../.env.example) to a local
+   `.env` in the Compose directory. For the supplied host Nginx configuration
+   the relevant lines are as follows.
+
+   ```dotenv
+   HOST_PORT=8787
+   TRUST_PROXY=true
+   ALLOWED_ORIGINS=https://play.example.com
+   ```
+
+3. Validate `docker compose config --quiet` and run
+   `docker compose up -d --build --wait server` on the chosen host. Leave
+   the optional local Web profile off. The sample assumes the host can
+   connect to the service on `127.0.0.1:8787`. Check `/readyz` there.
+4. Stage the contents of `build/web/` together in a versioned directory.
+   Point `/var/www/slimmy-drift` to that release. Nginx needs read access.
+   Load the normal MIME table with a mapping of `.wasm` to
+   `application/wasm`. A mismatched JS, PCK or WASM from another release can
+   prevent startup.
+5. Place [locations.conf](../deploy/nginx/locations.conf) at
+   `/etc/nginx/slimmy-locations.conf` and enable the edited site as a separate
+   virtual host. Verify `nginx -t` before reloading. The location forwards
+   WebSocket upgrades, overwrites the real IP and protocol headers, compresses
+   static assets and revalidates stable export filenames. Only the HTTPS site
+   and optional HTTP redirect need public game traffic.
+6. Check the public page, then create and join from two separate devices. The
+   browser follows the page origin at `wss://play.example.com/ws`. Native
+   clients can use the bare hostname or the full WSS URL. Run through a
+   complete circuit and rematch before inviting a larger group.
+
+**Proxy trust matters.** With `TRUST_PROXY=true`, keep the service behind the
+private proxy that sets both headers. A direct WebSocket connection without
+them will fail. Never publish the Go listener to the public interface in this
+mode. If another CDN or proxy is added, review client address handling and
+origin checks at each hop first.
+
+## Configuration
+
+Compose reads `.env` for substitution. A directly launched Go executable
+uses process environment variables. It does not parse `.env` itself.
+
+| Name | Default | Effect |
+| --- | --- | --- |
+| `HOST_PORT` | 8787 | Compose host loopback port. Match the Nginx upstream when changing it. |
+| `WEB_PORT` | 8080 | Loopback browser preview only. |
+| `LISTEN_ADDR` | `127.0.0.1:8787` | Direct Go listener. The container uses `:8787` internally. |
+| `ROOM_CAPACITY` | 8 | Maximum drivers per room, from 2 to 8. |
+| `MAX_ROOMS` | 128 | In-memory room limit. |
+| `MAX_CONNECTIONS` | 512 | Concurrent connection limit. |
+| `ALLOWED_ORIGINS` | empty | Same-origin browser handshake by default. Set exact comma-separated HTTP(S) origins, without a path, wildcard or trailing slash. |
+| `TRUST_PROXY` | false | Accept replacement headers only from an immediate private or loopback peer. |
+
+Native endpoint priority is `-- --server-url=wss://play.example.com/ws`,
+`SLIMMY_SERVER_URL`, saved server field, then `slimmy/network/server_url` in
+`project.godot`. Only a debug build automatically falls back to the development
+server. Native release players may explicitly select `localhost` for the bundled
+loopback address. A browser release requires HTTPS outside loopback.
+
+## Operation and recovery
+
+- Use `docker compose ps`, `docker compose logs --tail=100 server` and
+  `docker compose exec server /slimmy-server healthcheck`. The Go listener
+  serves liveness at `/healthz` and readiness at `/readyz`. The public site
+  only forwards `/ws` to it.
+- The service logs aggregate room, seat, connection and rejected upgrade
+  counts every minute. Monitor memory, CPU, network egress and disconnects.
+  The Compose resource caps are starting limits. Load test the target host
+  before promising a player capacity.
+- Share codes privately. There are no user accounts or permanent identities.
+  Anyone with a code can join an open lobby up to its capacity. Tokens are
+  connection credentials. Keep them in memory and out of logs.
+- One process owns all rooms. A short network interruption reserves a seat for
+  30 seconds. **Restarting the process ends all rooms**. Avoid multiple replicas
+  behind a load balancer until room routing and shared state are designed.
+- Schedule upgrades between games. Keep the last tested source revision, Web
+  directory and environment settings. On a regression, rebuild the previous
+  server revision and switch the Web directory back as a pair. Recheck health
+  and play a short race. There is no database migration or saved race state.
+
+See [the protocol](protocol.md) for limits, recovery and version compatibility.

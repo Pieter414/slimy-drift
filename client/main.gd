@@ -1,0 +1,300 @@
+extends Node
+## Owns navigation. A dropped socket can move a driver back to the invite
+## form without a race having to own or recreate that connection.
+const Lobby := preload("res://client/ui/lobby.tscn")
+const Options := preload("res://client/ui/settings.tscn")
+const Race := preload("res://client/driving/race.tscn")
+const Preparation := preload("res://client/driving/preparation.gd")
+var _stage: Preparation
+var _lobby: Control
+var _race: Node
+var _options: Control
+var _online := false
+var _opening := false
+var _launch_id := 0
+var _loading_laps := 0
+
+
+func _ready() -> void:
+	get_tree().quit_on_go_back = false
+	get_window().size_changed.connect(_layout)
+	_layout()
+	%Loading.warm_menu()
+	$Menu.play_solo.connect(_begin.bind(false))
+	$Menu.play_online.connect(_online_menu)
+	$Menu.open_settings.connect(_settings)
+	$Menu.garage_closed.connect(_finish_garage)
+	GameSession.state_changed.connect(_connection)
+	GameSession.snapshot_received.connect(_on_frame)
+	GameSession.error_received.connect(_error)
+	Profile.changed.connect(_show_fps)
+	_show_fps()
+	Sound.play_music("menu")
+	get_tree().node_added.connect(_wire_click)
+	for button in $Menu.find_children("*", "Button", true, false):
+		_wire_click(button)
+
+
+func _wire_click(child: Node) -> void:
+	if child is Button and not child.pressed.is_connected(_click):
+		child.pressed.connect(_click)
+
+
+func _click() -> void:
+	Sound.effect("select", 0.33, randf_range(0.96, 1.06))
+
+
+func _layout() -> void:
+	var screen := get_window()
+	var portrait := screen.size.y > screen.size.x
+	var target := Vector2i(528, 1040) if portrait else Vector2i(1152, 720)
+	if screen.content_scale_size != target:
+		screen.content_scale_size = target
+
+
+func _show_fps() -> void:
+	$Overlay/FPS.visible = Profile.show_fps
+	set_process(Profile.show_fps)
+
+
+func _process(_delta: float) -> void:
+	$Overlay/FPS.text = "%d FPS" % Engine.get_frames_per_second()
+
+
+func _online_menu() -> void:
+	$Menu.hide()
+	_lobby = Lobby.instantiate()
+	add_child(_lobby)
+	_lobby.get_node("%PlayerName").text = Profile.driver_name
+	_lobby.back_requested.connect(_home)
+	_lobby.garage_requested.connect(_garage)
+	_lobby.prepare_requested.connect(_prepare)
+
+
+func _prepare() -> void:
+	if not _stage:
+		_build_stage(GameSession.track_id, GameSession.laps)
+	elif _stage.complete:
+		_loaded()
+
+
+func _build_stage(track_id: String, laps: int) -> void:
+	_loading_laps = laps
+	%Loading.begin(track_id, laps, Profile.model)
+	_stage = Preparation.new()
+	add_child(_stage)
+	_stage.progress.connect(%Loading.advance)
+	_stage.loaded.connect(_loaded, CONNECT_ONE_SHOT)
+	_stage.prepare(track_id, Profile.model, Profile.paint)
+
+
+func _loaded() -> void:
+	if _opening and not _online:
+		_enter_race()
+	elif _lobby and GameSession.state == "in_room" and GameSession.phase == "lobby":
+		%Loading.hide()
+		_lobby.preparing(false)
+		GameSession.set_ready(true)
+
+
+func _clear_stage() -> void:
+	if _stage:
+		if _stage.loaded.is_connected(_loaded):
+			_stage.loaded.disconnect(_loaded)
+		_stage.progress.disconnect(%Loading.advance)
+		_stage.queue_free()
+		_stage = null
+		if _lobby:
+			_lobby.preparing(false)
+
+
+func _garage() -> void:
+	if GameSession.state == "in_room":
+		GameSession.set_ready(false)
+	_lobby.hide()
+	$Menu.show()
+	$Menu.garage(true)
+
+
+func _finish_garage() -> void:
+	$Menu.hide()
+	$Menu._home()
+	_lobby.show()
+	GameSession.choose_car(Profile.model, Profile.paint)
+
+
+func _settings() -> void:
+	if is_instance_valid(_options):
+		return
+	_options = Options.instantiate()
+	$Overlay.add_child(_options)
+	_options.closed.connect(func(): _options = null)
+
+
+func _close_settings() -> void:
+	if is_instance_valid(_options):
+		_options.close()
+
+
+func _connection() -> void:
+	if _stage and _lobby and not _opening:
+		if GameSession.state != "in_room" or _stage.track_id != GameSession.track_id or _loading_laps != GameSession.laps:
+			_clear_stage()
+			%Loading.hide()
+	if GameSession.state == "in_room":
+		if is_instance_valid(_lobby) and _lobby.visible:
+			var display_name: String = _lobby.get_node("%PlayerName").text.strip_edges()
+			if display_name != Profile.driver_name:
+				Profile.driver_name = display_name
+				Profile.update()
+		if GameSession.phase in ["countdown", "racing", "results"] and not _race:
+			_begin(true)
+		elif GameSession.phase == "lobby" and (_race or _opening) and _online:
+			_back_to_room()
+	elif GameSession.state == "idle" and (_race or _opening) and _online:
+		_back_to_room()
+
+
+func _on_frame(_snapshot: Dictionary) -> void:
+	if not _race and not _opening and _lobby:
+		_begin(true)
+
+
+func _error(message: String) -> void:
+	if _race and _online:
+		_race.show_notice(message)
+	elif _lobby and not _lobby.visible and GameSession.state == "idle":
+		$Menu.hide()
+		$Menu._home()
+		_lobby.show()
+
+
+func _begin(is_online: bool) -> void:
+	if _opening or _race:
+		return
+	_launch_id += 1
+	_opening = true
+	_online = is_online
+	$Menu.hide()
+	if _lobby:
+		_lobby.hide()
+	if is_online:
+		%Loading.begin(GameSession.track_id, GameSession.laps, Profile.model)
+		_enter_race()
+	else:
+		_build_stage(Profile.track, Profile.laps)
+
+
+func _enter_race() -> void:
+	var launch := _launch_id
+	%Loading.advance("Lining up the cars", 0.89)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# A reconnect can deliver the finish and the next lobby in one poll.
+	if not _opening or launch != _launch_id:
+		return
+	if _online and (GameSession.state != "in_room" or GameSession.phase == "lobby"):
+		_back_to_room()
+		return
+	_race = Race.instantiate()
+	_race.online = _online
+	if _stage:
+		if not _online or _stage.track_id == GameSession.track_id:
+			_race.circuit = _stage.take_track()
+		_clear_stage()
+	_race.quit_race.connect(_quit_race)
+	_race.retry.connect(_restart)
+	_race.settings_requested.connect(_settings)
+	_race.results_started.connect(_close_settings)
+	add_child(_race)
+	var starting := _race
+	_race.set_physics_process(false)
+	_race.get_node("%Controls").enable(false)
+	%Loading.advance("On the grid", 1.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _race != starting or not is_instance_valid(starting):
+		return
+	_race.set_physics_process(true)
+	_race.get_node("%Controls").enable(true)
+	%Loading.hide()
+	_opening = false
+
+
+func _discard_race() -> void:
+	_opening = false
+	_clear_stage()
+	%Loading.hide()
+	_close_settings()
+	if _race:
+		var old := _race
+		_race = null
+		remove_child(old)
+		old.queue_free()
+	_online = false
+	Sound.end_race()
+
+
+func _restart() -> void:
+	if _online:
+		GameSession.rematch()
+	else:
+		_discard_race()
+		_begin(false)
+
+
+func _back_to_room() -> void:
+	_discard_race()
+	_lobby.show()
+	_lobby._refresh()
+
+
+func _quit_race() -> void:
+	var was_online := _online
+	_discard_race()
+	if was_online:
+		_lobby.show()
+		GameSession.leave_room()
+	else:
+		$Menu.show()
+		$Menu._solo()
+
+
+func _home() -> void:
+	_clear_stage()
+	if _lobby:
+		_lobby.queue_free()
+		_lobby = null
+	$Menu.show()
+	$Menu._home()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") or (
+		event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed
+	):
+		get_viewport().set_input_as_handled()
+		_back()
+
+
+func _back() -> void:
+	if %Loading.visible:
+		if not _opening:
+			_clear_stage()
+			%Loading.hide()
+		return
+	if is_instance_valid(_options):
+		_options.close()
+	elif _race:
+		_race.toggle_pause()
+	elif $Menu.visible:
+		$Menu.back()
+	elif _lobby:
+		_lobby.back()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		_back()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _race and not _online and not _opening:
+		_race.pause_on_focus_loss()

@@ -1,0 +1,116 @@
+extends RefCounted
+
+const Data := preload("res://client/game/catalog.gd")
+const VERSION := 1
+const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+const MAX_PLAYERS := 8
+const ERROR_MESSAGES := {
+	"invalid_name": "Use a name with 1 to 16 characters.",
+	"invalid_code": "Enter the six letters or numbers in the room code.",
+	"room_not_found": "Room not found. Check the code and try again.",
+	"room_full": "That room is full.",
+	"session_expired": "Your spot expired. Join the room again.",
+	"session_replaced": "This session continued on another connection.",
+	"server_full": "The server is full. Try again in a moment.",
+	"rate_limited": "Too many requests. Wait a moment and try again.",
+	"version_mismatch": "Update the game to connect to this server.",
+	"invalid_message": "The game and server could not communicate.",
+	"invalid_endpoint": "No valid game server configured. Check the server URL.",
+	"insecure_page": "Open the game over HTTPS to play online.",
+	"connection_failed": "Could not reach the server. Check your connection and try again.",
+	"connection_lost": "Connection lost. Join the room again.",
+	"race_active": "This room is racing. Join after the finish.",
+	"invalid_car": "Choose another car or paint.",
+	"invalid_track": "Choose a different circuit.",
+	"settings_changed": "Race settings changed. Check the circuit and ready up again.",
+	"host_only": "Only the host can do that.",
+	"players_needed": "Invite at least one other driver.",
+	"not_ready": "Wait until everyone is ready.",
+	"wrong_phase": "This action is unavailable right now.",
+}
+
+
+static func valid_code(code: String) -> bool:
+	if code.length() != 6:
+		return false
+	for character in code:
+		if character not in CODE_ALPHABET:
+			return false
+	return true
+
+
+static func valid_id(value: Variant) -> bool:
+	# Godot parses JSON numbers as floats even when the server sends integers.
+	return (
+		(value is float or value is int)
+		and value >= 1 and value <= MAX_PLAYERS and value == int(value)
+	)
+
+
+static func valid_room(message: Dictionary, local_id: int) -> bool:
+	if (
+		message.get("code") is not String or not valid_code(message.code)
+		or not valid_id(message.get("capacity")) or message.capacity < 2
+		or message.get("players") is not Array
+		or message.players.size() > message.capacity
+		or not valid_id(message.get("host"))
+		or message.get("phase") not in ["lobby", "countdown", "racing", "results"]
+		or not Data.tracks.has(message.get("track"))
+		or not valid_id(message.get("laps")) or message.laps > 5
+	):
+		return false
+
+	var occupied := {}
+	for player in message.players:
+		if (
+			player is not Dictionary or not valid_id(player.get("id"))
+			or player.id > message.capacity or int(player.id) in occupied
+			or player.get("name") is not String
+			or player.name.is_empty() or player.name.length() > 16
+			or player.get("ready") is not bool or player.get("online") is not bool
+			or not Data.cars.has(player.get("car"))
+			or not _whole(player.get("paint"), 0, 7)
+		):
+			return false
+		player.id = int(player.id)
+		player.paint = int(player.paint)
+		occupied[player.id] = player.online
+	return occupied.get(local_id, false) and occupied.has(int(message.host))
+
+
+static func _whole(value: Variant, low: int, high: int) -> bool:
+	return (value is float or value is int) and value >= low and value <= high and value == int(value)
+
+
+static func valid_snapshot(frame: Dictionary) -> bool:
+	if (
+		frame.get("phase") not in ["countdown", "racing", "results"]
+		or not _whole(frame.get("tick"), 0, 2147483647)
+		or not _whole(frame.get("time_ms"), -5000, 3600000)
+		or not _whole(frame.get("remaining_ms"), 0, 3600000)
+		or frame.get("cars") is not Array or frame.cars.is_empty() or frame.cars.size() > MAX_PLAYERS
+	):
+		return false
+	var occupied := {}
+	for car in frame.cars:
+		if (
+			car is not Dictionary or not valid_id(car.get("id")) or int(car.id) in occupied
+			or car.get("braking") is not bool or car.get("offroad") is not bool
+			or not _whole(car.get("lap"), 1, 5) or not _whole(car.get("gate"), 0, 7)
+			or not _whole(car.get("checkpoint"), 0, 7) or not valid_id(car.get("place"))
+		):
+			return false
+		for key in [
+			"x", "y", "z", "yaw", "pitch", "vx", "vy", "vz", "air", "fall", "steer", "seq", "yaw_rate", "spin", "stun",
+			"protect", "crash", "drifting", "progress", "checkpoint", "drift", "hits",
+			"finish_ms", "penalty_ms", "mass",
+		]:
+			var n: Variant = car.get(key)
+			if not (n is float or n is int) or not is_finite(n) or absf(n) > 2147483647:
+				return false
+		if car.mass <= 0 or car.air < 0 or car.fall < 0:
+			return false
+		car.id = int(car.id)
+		car.gate = int(car.gate)
+		occupied[car.id] = true
+	return true

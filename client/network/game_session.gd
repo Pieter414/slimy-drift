@@ -1,0 +1,382 @@
+extends Node
+## One connection survives the menu, the race, and the rematch.
+
+signal state_changed
+signal error_received(message: String)
+signal wave_received(player_id: int)
+signal snapshot_received(frame: Dictionary)
+
+const Protocol := preload("res://client/network/lobby_protocol.gd")
+const Endpoint := preload("res://client/network/server_endpoint.gd")
+const CONNECT_TIMEOUT_MS := 8_000
+const SNAPSHOT_TIMEOUT_MS := 4_000
+const RESUME_WINDOW_MS := 25_000
+
+var state := "idle" # idle, connecting, in_room, reconnecting
+var player_id := 0
+var room_code := ""
+var capacity := 0
+var players: Array[Dictionary] = []
+var host_id := 0
+var phase := "lobby"
+var track_id := "tide"
+var laps := 3
+var snapshot := {}
+var sequence := 0
+
+var _socket: WebSocketPeer
+var _url := ""
+var _opening_message := {}
+var _pending_car := {}
+var _welcomed := false
+var _token := ""
+var _connect_deadline := 0
+var _snapshot_deadline := 0
+var _resume_deadline := 0
+var _retry_at := 0
+var _retry_delay := 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func create_room(player_name: String, car := "grt", paint := 0) -> void:
+	_begin({"type": "create", "name": player_name.strip_edges(), "car": car, "paint": paint})
+
+
+func join_room(player_name: String, code: String, car := "grt", paint := 0) -> void:
+	_begin({
+		"type": "join",
+		"name": player_name.strip_edges(),
+		"code": code.strip_edges().to_upper(),
+		"car": car,
+		"paint": paint,
+	})
+
+
+func is_host() -> bool:
+	return player_id != 0 and player_id == host_id
+
+
+func choose_car(model: String, paint: int) -> void:
+	if phase != "lobby" or state not in ["in_room", "reconnecting"]:
+		return
+	# Keep only the latest choice until the server confirms it in the roster.
+	_pending_car = {"type": "car", "car": model, "paint": paint}
+	if state == "in_room":
+		_send(_pending_car)
+
+
+func _sync_car(resumed: bool) -> void:
+	if _pending_car.is_empty():
+		return
+	if phase != "lobby":
+		_pending_car = {}
+		return
+	for player in players:
+		if player.id == player_id:
+			if player.car == _pending_car.car and player.paint == _pending_car.paint:
+				_pending_car = {}
+			elif resumed:
+				_send(_pending_car)
+			return
+
+
+func set_circuit(track: String, count: int) -> void:
+	if state == "in_room" and is_host() and phase == "lobby":
+		_send({"type": "settings", "track": track, "laps": count})
+
+
+func start_race() -> void:
+	if state == "in_room" and is_host() and phase == "lobby":
+		_send({"type": "start"})
+
+
+func rematch() -> void:
+	if state == "in_room" and is_host() and phase == "results":
+		_send({"type": "rematch"})
+
+
+func drive(throttle: float, steer: float, handbrake: bool) -> int:
+	if state != "in_room" or phase != "racing":
+		return 0
+	sequence += 1
+	_send({
+		"type": "input", "seq": sequence, "handbrake": handbrake,
+		"throttle": snappedf(clampf(throttle, -1, 1), 0.001),
+		"steer": snappedf(clampf(steer, -1, 1), 0.001),
+	})
+	return sequence
+
+
+func reset_car() -> void:
+	if state == "in_room" and phase == "racing":
+		_send({"type": "reset"})
+
+
+func set_ready(is_ready: bool) -> void:
+	if state == "in_room" and phase == "lobby":
+		var message := {"type": "ready", "ready": is_ready}
+		if is_ready:
+			message.track = track_id
+			message.laps = laps
+		_send(message)
+
+
+func wave() -> void:
+	if state == "in_room":
+		_send({"type": "wave"})
+
+
+func leave_room() -> void:
+	if state == "idle":
+		return
+	if _socket and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_send({"type": "leave"})
+	_reset()
+
+
+func _begin(request: Dictionary) -> void:
+	if state != "idle":
+		return
+	if request.name.is_empty() or request.name.length() > 16:
+		error_received.emit(Protocol.ERROR_MESSAGES.invalid_name)
+		return
+	if request.has("code") and not Protocol.valid_code(request.code):
+		error_received.emit(Protocol.ERROR_MESSAGES.invalid_code)
+		return
+	_url = Endpoint.resolve()
+	if _url.is_empty():
+		var reason := "insecure_page" if OS.has_feature("web") else "invalid_endpoint"
+		error_received.emit(Protocol.ERROR_MESSAGES[reason])
+		return
+	state = "connecting"
+	_connect_socket(request)
+	if state == "connecting":
+		state_changed.emit()
+
+
+func _connect_socket(request: Dictionary) -> void:
+	_opening_message = request
+	_welcomed = false
+	_connect_deadline = Time.get_ticks_msec() + CONNECT_TIMEOUT_MS
+	_socket = WebSocketPeer.new()
+	# Brief browser stalls can queue several seconds of race snapshots.
+	# Keep the memory bounded even if a tab stays in the background.
+	_socket.inbound_buffer_size = 1048576
+	_socket.max_queued_packets = 256
+	if not OS.has_feature("web"):
+		_socket.heartbeat_interval = 8.0
+	if _socket.connect_to_url(_url) != OK:
+		_disconnected()
+
+
+func _process(_delta: float) -> void:
+	if state == "idle":
+		# Keep polling briefly after an explicit leave for a clean close handshake.
+		if _socket:
+			_socket.poll()
+			var closed := _socket.get_ready_state() == WebSocketPeer.STATE_CLOSED
+			if closed or Time.get_ticks_msec() >= _connect_deadline:
+				_socket = null
+		return
+
+	var now := Time.get_ticks_msec()
+	if state == "reconnecting" and now >= _resume_deadline:
+		_fail("connection_lost")
+		return
+	if not _socket:
+		if now >= _retry_at:
+			_connect_socket({"type": "resume", "token": _token})
+		return
+
+	_socket.poll()
+	match _socket.get_ready_state():
+		WebSocketPeer.STATE_CLOSED:
+			# Godot can discard queued packets when the close frame arrives with
+			# the final message. The server repeats its error in the close reason.
+			if _socket.get_close_code() in [1008, 4001]:
+				_fail(_socket.get_close_reason())
+			else:
+				_disconnected()
+		WebSocketPeer.STATE_OPEN:
+			_read_messages()
+
+	# Poll first. A suspended app may already have fresh frames waiting.
+	_check_deadlines(now)
+
+
+func _check_deadlines(now: int) -> void:
+	if state == "in_room" and _snapshot_deadline > 0 and now >= _snapshot_deadline:
+		_disconnected()
+	elif _socket and state in ["connecting", "reconnecting"] and now >= _connect_deadline:
+		_disconnected()
+
+
+func _read_messages() -> void:
+	var peer := _socket
+	if not _opening_message.is_empty():
+		var request := _opening_message
+		_opening_message = {}
+		_send(request)
+	# Consecutive race frames supersede each other. Preserve the order of
+	# all room transitions and commands, even when the network gets behind.
+	var latest: Variant = null
+	while _socket == peer and peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		if peer.get_available_packet_count() == 0:
+			break
+		var packet := peer.get_packet()
+		if not peer.was_string_packet():
+			_fail("invalid_message")
+			return
+		var message: Variant = JSON.parse_string(packet.get_string_from_utf8())
+		if message is Dictionary and message.get("type") == "race":
+			latest = message
+			continue
+		if latest != null:
+			_receive(latest)
+			latest = null
+			if _socket != peer or peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
+				return
+		_receive(message)
+	if latest != null and _socket == peer:
+		_receive(latest)
+
+
+func _send(message: Dictionary) -> void:
+	message.v = Protocol.VERSION
+	if _socket.send_text(JSON.stringify(message)) != OK and message.type != "leave":
+		_disconnected()
+
+
+func _receive(message: Variant) -> void:
+	if message is not Dictionary or message.get("type") is not String:
+		_fail("invalid_message")
+		return
+	var version: Variant = message.get("v")
+	if not (version is int or version is float) or version != Protocol.VERSION:
+		_fail("version_mismatch")
+		return
+	match message.type:
+		"error":
+			_fail(str(message.get("code", "")))
+		"welcome":
+			if (
+				_welcomed or not Protocol.valid_id(message.get("id"))
+				or (player_id != 0 and player_id != int(message.id))
+				or message.get("token") is not String or message.token.is_empty()
+			):
+				_fail("invalid_message")
+				return
+			_welcomed = true
+			player_id = int(message.id)
+			_token = message.token
+		"room":
+			if (
+				not _welcomed or not Protocol.valid_room(message, player_id)
+				or (not room_code.is_empty() and room_code != message.code)
+			):
+				_fail("invalid_message")
+				return
+			room_code = message.code
+			capacity = int(message.capacity)
+			players.assign(message.players)
+			host_id = int(message.host)
+			track_id = message.track
+			laps = int(message.laps)
+			phase = message.phase
+			if phase == "lobby":
+				snapshot = {}
+				sequence = 0
+			# A room announcement precedes the first race frame, including
+			# results. Roster changes alone must not keep a stalled race alive.
+			if phase == "lobby" or (phase == "results" and snapshot.get("phase") == "results"):
+				_snapshot_deadline = 0
+				_resume_deadline = 0
+			elif _snapshot_deadline == 0:
+				_snapshot_deadline = Time.get_ticks_msec() + SNAPSHOT_TIMEOUT_MS
+				if _resume_deadline > 0:
+					_snapshot_deadline = mini(_snapshot_deadline, _resume_deadline)
+			var resumed := state == "reconnecting"
+			state = "in_room"
+			_sync_car(resumed)
+			if state == "in_room":
+				state_changed.emit()
+		"race":
+			if state != "in_room" or not Protocol.valid_snapshot(message) or not _matches_roster(message):
+				_fail("invalid_message")
+				return
+			snapshot = message
+			phase = message.phase
+			_snapshot_deadline = 0 if phase == "results" else Time.get_ticks_msec() + SNAPSHOT_TIMEOUT_MS
+			_resume_deadline = 0
+			snapshot_received.emit(message)
+		"notice":
+			if message.get("code") == "invalid_car":
+				_pending_car = {}
+			error_received.emit(Protocol.ERROR_MESSAGES.get(str(message.get("code", "")), "Try again."))
+		"wave":
+			if state != "in_room" or not Protocol.valid_id(message.get("id")):
+				_fail("invalid_message")
+				return
+			wave_received.emit(int(message.id))
+		_:
+			_fail("invalid_message")
+
+
+func _matches_roster(frame: Dictionary) -> bool:
+	if frame.cars.size() != players.size():
+		return false
+	for player in players:
+		if not frame.cars.any(func(s): return s.id == player.id):
+			return false
+	return true
+
+
+func _disconnected() -> void:
+	if _socket:
+		_socket.close()
+	_socket = null
+	_snapshot_deadline = 0
+	if _token.is_empty():
+		_fail("connection_failed")
+		return
+	# Preserve the last snapshot during a short outage. Limit retries even if
+	# every handshake succeeds and then drops before sending a new snapshot.
+	var now := Time.get_ticks_msec()
+	if _resume_deadline == 0:
+		_resume_deadline = now + RESUME_WINDOW_MS
+		_retry_delay = 500
+	_retry_at = now + _retry_delay + randi_range(0, 250)
+	_retry_delay = mini(4_000, _retry_delay * 2)
+	if state != "reconnecting":
+		state = "reconnecting"
+		state_changed.emit()
+
+
+func _fail(code: String) -> void:
+	_reset()
+	error_received.emit(Protocol.ERROR_MESSAGES.get(code, Protocol.ERROR_MESSAGES.invalid_message))
+
+
+func _reset() -> void:
+	if _socket:
+		_socket.close()
+		_connect_deadline = Time.get_ticks_msec() + 1_000
+	_opening_message = {}
+	_pending_car = {}
+	_snapshot_deadline = 0
+	_resume_deadline = 0
+	_token = ""
+	_welcomed = false
+	player_id = 0
+	room_code = ""
+	capacity = 0
+	host_id = 0
+	phase = "lobby"
+	snapshot = {}
+	sequence = 0
+	players.clear()
+	state = "idle"
+	state_changed.emit()

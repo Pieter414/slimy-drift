@@ -1,0 +1,61 @@
+# Slimmy Drift
+
+A Godot 4.7.2 game and a single authoritative Go room server. Friends race
+through checkpoint rings on narrow, icy circuits. They can hit one another,
+launch off ramps and tumble off the road. Keep the bright miniature cars and
+floppy slime co-drivers original. There are no guardrails.
+
+## Work by ownership
+
+- Open `project.godot` at the repository root in standard Godot 4.7.2.
+  Keep GL Compatibility and single-thread Web support.
+- `client/main.gd` owns transitions between menus, loading, driving and results.
+  Keep the loader visible before doing expensive work. Warm the track and car
+  meshes before sending Ready. Test cancel, host changes, rematch and reconnect.
+- `client/ui/` owns presentation. Check small portrait screens, wide windows,
+  keyboard, controller and multiple fingers. `client/game/profile.gd` owns local
+  preferences. Never store network credentials or tokens in the profile.
+- `client/network/` owns the GameSession autoload, endpoint selection, reconnection
+  and validation. Update both endpoints, tests and [the protocol](docs/protocol.md)
+  together. Preserve compatibility or bump the protocol version.
+- `server/` owns membership, identity, readiness, the 60 Hz simulation and race
+  results. Accept input only from the owning seat. Keep broadcasts within a
+  room, network I/O outside room locks and all per-peer queues bounded.
+- Match physics in `server/drive.go` and `client/driving/drive_model.gd`.
+  The parity test compares sample states. Keep visual suspension, camera,
+  effects and slime reactions independent of the authoritative simulation.
+- Both sides read `server/data/`. Edit the plans in `tools/generate_tracks.py`
+  and run it to rebuild the track JSON. Rendering lives in `client/world/`.
+  Re-bake after changing scenery. Keep procedural fallback working.
+- `client/vehicles/` builds meshes. `tools/compose.py` renders the audio library.
+  Preserve licenses for fonts and third-party code. Treat `addons/godot_ai/`
+  and `.agents/skills/` as pinned upstream files.
+
+## Verification
+
+From the repository root, set `GODOT_BIN` to the Godot console executable if
+`godot` is missing from PATH. Use Go 1.26+ and Python 3.10+.
+
+```sh
+python tools/project.py prepare
+python tools/project.py check
+python tools/project.py export Web
+docker compose --profile web config --quiet
+```
+
+The check command imports assets, bakes tracks, checks Go formatting, runs vet,
+tests simulation parity and drives the scenes against an isolated local server.
+Use `check --race` with a supported Go race detector toolchain for concurrency
+changes. Look for Godot script errors even when an editor command exits 0.
+Run `gofmt` on changed Go files. For a UI or graphics change also inspect an
+actual rendered build. For proxy changes test the containers locally.
+
+## Repository boundaries
+
+- Commit Godot `.uid` and `.import` sidecars with source files. Keep `.godot/`,
+  baked scenes, exports, private endpoints, credentials and signing files out of Git.
+- Public clients use WSS. Keep resume tokens in memory and out of logs.
+- Local play and tests must work without a live VPS. Do not access a VPS, change
+  DNS or deploy from this project without separate explicit instructions.
+- Keep deployment changes in sync with [the example environment](.env.example)
+  and [the deployment guide](docs/deployment.md).

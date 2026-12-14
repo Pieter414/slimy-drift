@@ -1,0 +1,88 @@
+shader_type spatial;
+render_mode specular_disabled;
+
+// U is lateral distance from the racing line, V follows the lap. Painting
+// directly on the road avoids depth fighting over crests and bends.
+uniform float half_width;
+uniform float lap_length;
+uniform vec3 asphalt : source_color;
+uniform vec3 curb : source_color;
+uniform bool desert;
+uniform bool night;
+varying vec2 ground_position;
+
+float grain(vec2 id) {
+	vec3 p = fract(vec3(id.xyx) * .1031);
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+void vertex() {
+	ground_position = VERTEX.xz;
+}
+
+// Low-contrast frozen streaks, a grazing reflection, and occasional ice crystals.
+vec3 frost(vec3 paint, float fade, vec2 uv, float facing) {
+	vec2 swept = vec2(uv.x + sin(uv.y * .083) * .36, uv.y);
+	float sheet = sin(swept.x * 2.7 + swept.y * .13);
+	float streak = smoothstep(.62, .99, sheet) * grain(floor(swept * vec2(9., .085)));
+	float reflection = pow(1. - clamp(facing, 0., 1.), 3.);
+	float sheen = .14 + .096 * sheet + .22 * reflection + streak * .15;
+	vec2 cell = uv / 1.45;
+	float seed = grain(floor(cell));
+	vec2 offset = abs(fract(cell) - vec2(.35, .5) - vec2(.35 * fract(seed * 44.), .27 * sin(seed * 78.)));
+	float fleck = max(0., 1. - min(offset.x + offset.y * 5., offset.y + offset.x * 5.) * 6.);
+	fleck *= step(.74, seed) * smoothstep(.55, 1., sin(seed * 320. + TIME * 2.6));
+	vec3 cool = night ? vec3(.40, .65, .88) : vec3(.56, .85, .96);
+	return mix(paint, cool, sheen) + fleck * fade * vec3(.56, .72, .89);
+}
+
+void fragment() {
+	float edge = half_width - abs(UV.x);
+	float pixel = clamp(fwidth(UV.x), .015, .2);
+	float along_pixel = max(fwidth(UV.y), .018);
+	float fade = 1.0 - smoothstep(11., 50., length(ground_position - CAMERA_POSITION_WORLD.xz));
+	float fine = grain(floor(ground_position * 19.));
+	float coarse = grain(floor(ground_position * 1.85));
+	vec3 paint = asphalt;
+	bool launch = UV2.y >= 0.;
+	if (launch) {
+		// Wide arrows point up the six-segment ramp. The lip is always bright.
+		float arrow = fract(UV2.y * .5 + abs(UV.x) * .137);
+		paint = mix(vec3(.25, .24, .51), vec3(1., .38, .09), step(.51, arrow));
+		if (edge < .86 || UV2.y > 5.75) {
+			paint = vec3(1., .91, .35);
+		}
+	} else if (UV2.y > -1.5) {
+		float board = floor(UV.y);
+		// A narrow plank joint becomes subpixel well before the next bend.
+		float joint = abs(fract(UV.y + .5) - .5);
+		float seam = 1.0 - smoothstep(.0, .025 + along_pixel * .65, joint);
+		seam *= min(1.0, .058 / along_pixel);
+		paint = vec3(.65, .438, .348) * (.94 + .10 * grain(vec2(board, 1.0)) - .35 * seam * fade);
+		paint = mix(paint, frost(paint, fade, UV, dot(VIEW, NORMAL)), .48);
+	} else {
+		paint = frost(paint, fade, UV, dot(VIEW, NORMAL));
+		float rubber = abs(abs(UV.x + UV2.x * 2.3 - sin(UV.y * .075)) - .86);
+		float wear = smoothstep(.16, .27, abs(UV2.x));
+		paint *= 1.0 - wear * .22 * (1. - smoothstep(.08, .18 + pixel, rubber));
+	}
+	paint *= 1.0 - .23 * (1.0 - smoothstep(.7, 2.6, edge));
+	if (night) {
+		float side = UV.x > 0.0 ? 0.0 : 11.2;
+		float along = mod(UV.y + side + 11.2, 22.4) - 11.2;
+		paint += vec3(.45, .19, .01) * (1.0 - smoothstep(0., 5., length(vec2(along, edge))));
+	}
+	if (!launch && UV.y > 4.0 && UV.y < lap_length - 24.0 && mod(UV.y, 8.0) < 3.25) {
+		float x = desert ? abs(abs(UV.x) - .19) : abs(UV.x);
+		vec3 center = desert ? vec3(1., .76, .15) : vec3(.88, .88, .91);
+		paint = mix(paint, center, 1.0 - smoothstep(.115 - pixel, .115 + pixel, x));
+	}
+	vec3 white = vec3(.96, .94, .89);
+	paint = mix(paint, white, 1. - smoothstep(.08 - pixel, .08 + pixel, abs(edge - .78)));
+	vec3 block = mod(UV.y, 4.) < 2. ? curb : white;
+	paint = mix(paint, block, 1. - smoothstep(.54 - pixel, .54 + pixel, edge));
+	paint += ((fine - .5) * .031 + (coarse - .5) * .012) * fade;
+	ALBEDO = paint;
+	ROUGHNESS = 1.0;
+}

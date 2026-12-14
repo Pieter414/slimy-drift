@@ -1,0 +1,136 @@
+"""Build and test Slimmy Drift with the standard library, Godot and Go."""
+import argparse
+import contextlib
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
+OFFLINE = ("network", "vehicles", "solo", "play")
+ONLINE = ("multiplayer", "lobby", "room_play", "online_race")
+
+
+def run(*args, timeout=180, capture=False):
+    print("+", *args, flush=True)
+    return subprocess.run(args, cwd=ROOT, check=True, timeout=timeout,
+                          capture_output=capture, encoding="utf-8", errors="replace")
+
+
+def godot(*args, timeout=150):
+    # Some import, script and export errors leave the editor exit status at zero.
+    result = run(os.environ["GODOT_BIN"], "--headless", "--path", ".", *args,
+                 capture=True, timeout=timeout)
+    output = result.stdout + result.stderr
+    if "ERROR:" in output:
+        print(output, file=sys.stderr)
+        raise RuntimeError("Godot reported errors")
+    for line in output.splitlines():
+        if not line.lstrip().startswith(("[ ", "Godot Engine", "[godot_ai")) and line.strip():
+            print(line)
+
+
+def prepare():
+    engine = shutil.which(os.environ.get("GODOT_BIN", "godot"))
+    if not engine:
+        raise RuntimeError("Put Godot 4.7.2 on PATH or set GODOT_BIN to its executable")
+    os.environ["GODOT_BIN"] = str(Path(engine).resolve())
+    os.environ["GODOT_AI_DISABLE_TELEMETRY"] = "1"
+    BUILD.mkdir(exist_ok=True)
+    (BUILD / ".gdignore").touch()
+    godot("--import", timeout=300)
+    godot("--script", "res://tools/bake_tracks.gd")
+
+
+@contextlib.contextmanager
+def room_server():
+    # A new loopback server keeps tests away from configured games and real players.
+    with tempfile.TemporaryDirectory(prefix="slimmy-server-") as temp:
+        binary = Path(temp) / ("server.exe" if os.name == "nt" else "server")
+        run("go", "-C", "server", "build", "-o", str(binary), ".")
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            addr = "127.0.0.1:" + str(probe.getsockname()[1])
+        env = dict(os.environ, LISTEN_ADDR=addr, TRUST_PROXY="false", ALLOWED_ORIGINS="",
+                   MAX_CONNECTIONS="32", MAX_ROOMS="8", ROOM_CAPACITY="8")
+        os.environ["SLIMMY_SERVER_URL"] = f"ws://{addr}/ws"
+        process = subprocess.Popen([str(binary)], cwd=ROOT, env=env)
+        try:
+            deadline = time.monotonic() + 12
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            while True:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("Test server did not become ready")
+                try:
+                    with direct.open(f"http://{addr}/readyz", timeout=1) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    pass
+                time.sleep(0.1)
+            yield
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def check(race):
+    files = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "server").rglob("*.go"))
+    pending = run("gofmt", "-l", *files, capture=True).stdout
+    if pending:
+        raise RuntimeError(f"Run gofmt on\n{pending}")
+    run("go", "-C", "server", "mod", "verify")
+    run("go", "-C", "server", "vet", "./...")
+    flags = ["-race"] if race else []
+    run("go", "-C", "server", "test", "-count=1", "-cover", *flags, "./...", timeout=300)
+    godot("--quit-after", "5")
+    for name in OFFLINE:
+        godot("--script", f"res://tests/{name}.gd")
+    with room_server():
+        for name in ONLINE:
+            godot("--script", f"res://tests/{name}.gd")
+    print("All checks passed.")
+
+
+def export(presets):
+    for preset in presets:
+        (BUILD / preset.lower()).mkdir(exist_ok=True)
+        mode = "--export-debug" if preset == "Android" else "--export-release"
+        godot(mode, preset, timeout=600)
+        print(f"Exported {preset} to {BUILD / preset.lower()}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    tasks = parser.add_subparsers(dest="command", required=True)
+    tasks.add_parser("prepare", help="Import resources and bake circuit scenes")
+    checks = tasks.add_parser("check", help="Verify the server, scenes and a full multiplayer race")
+    checks.add_argument("--race", action="store_true", help="Enable Go's data race detector")
+    builds = tasks.add_parser("export", help="Build using installed Godot export templates")
+    builds.add_argument("presets", nargs="+", choices=PRESETS)
+    args = parser.parse_args()
+    prepare()
+    if args.command == "check":
+        check(args.race)
+    if args.command == "export":
+        export(args.presets)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            print(error.stdout or "", error.stderr or "", file=sys.stderr)
+        sys.exit(str(error))

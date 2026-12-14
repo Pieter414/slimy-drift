@@ -1,0 +1,104 @@
+extends RefCounted
+
+const Scenery := preload("res://client/world/scenery.gd")
+const Geometry := preload("res://client/world/geometry.gd")
+const Terrain := preload("res://client/world/terrain.gd")
+const SKY := preload("res://client/world/horizon.gdshader")
+const SURF := preload("res://client/world/lagoon.gdshader")
+
+# Zenith, horizon, glow, disc, cloud top and base, air, ambient fill, key light.
+const TONES := {
+	"tide": ["7659ce", "ffbb94", "ff9650", "fff7bd", "ffdfbd", "ffa8af", "efacbb", "ffeaf8", "ffe3b3"],
+	"mesa": ["2280da", "9beefd", "ffed90", "fffbd7", "fff9e9", "c8edff", "edd4ba", "eeeafe", "ffedd0"],
+	"grove": ["1b154a", "887bcd", "91c1ff", "fffce6", "9d94da", "7568b4", "6e67b4", "afcaff", "cbdfff"],
+}
+
+var light := DirectionalLight3D.new()
+var clouds := Node3D.new()
+
+
+func build(scene: Scenery) -> void:
+	var id := scene.path.id
+	var tones: Array = TONES[id]
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = SKY
+	sky_material.set_shader_parameter("zenith", Color(tones[0]))
+	sky_material.set_shader_parameter("horizon", Color(tones[1]))
+	sky_material.set_shader_parameter("glow", Color(tones[2]))
+	sky_material.set_shader_parameter("disc", Color(tones[3]))
+	sky_material.set_shader_parameter("night", id == "grove")
+	var direction := Vector3(-0.64, 0.217, -1.0)
+	if id == "mesa":
+		direction = Vector3(0.25, 0.33, -1.0)
+	if id == "grove":
+		direction = Vector3(0.06, 0.342, -1.0)
+	sky_material.set_shader_parameter("direction", direction.normalized())
+
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = Sky.new()
+	environment.sky.sky_material = sky_material
+	environment.sky.radiance_size = Sky.RADIANCE_SIZE_64
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(tones[7])
+	environment.ambient_light_energy = 0.52
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	environment.fog_enabled = true
+	environment.fog_mode = Environment.FOG_MODE_DEPTH
+	environment.fog_depth_begin = 15
+	environment.fog_depth_end = 500
+	environment.fog_depth_curve = 1.18
+	environment.fog_sky_affect = 0
+	environment.fog_light_color = Color(tones[6])
+	var sky_node := WorldEnvironment.new()
+	sky_node.name = "Sky"
+	sky_node.environment = environment
+	scene.root.add_child(sky_node)
+
+	light.name = "KeyLight"
+	light.light_color = Color(tones[8])
+	light.light_energy = 0.60 if id == "grove" else 0.72
+	light.basis = Basis.looking_at(Vector3(0.7, -0.85, 0.42), Vector3.UP)
+	light.shadow_normal_bias = 0.85
+	light.shadow_bias = 0.035
+	light.directional_shadow_blend_splits = true
+	scene.root.add_child(light)
+	_clouds(scene, Color(tones[4]), Color(tones[5]))
+	if id == "tide":
+		_water(scene)
+
+
+func _water(scene: Scenery) -> void:
+	var water := MeshInstance3D.new()
+	water.name = "Lagoon"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1300, 1300)
+	var surf := ShaderMaterial.new()
+	surf.shader = SURF
+	plane.material = surf
+	water.mesh = plane
+	water.position = scene.path.center + Vector3.UP * Terrain.WATER_Y
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.root.add_child(water)
+
+
+func _clouds(scene: Scenery, top: Color, base: Color) -> void:
+	clouds.name = "Clouds"
+	clouds.position = scene.path.center
+	scene.root.add_child(clouds)
+	var shapes := Geometry.new()
+	var rng := scene.random
+	for i in 19:
+		var angle := TAU * i / 19
+		var axis := Vector3(sin(angle), 0, cos(angle))
+		var center := axis * rng.randf_range(314, 390) + Vector3.UP * rng.randf_range(65, 149)
+		var stretch := Vector3(1.5, 1.0, 1.15)
+		for j in range(-2, 3):
+			var p := center + Vector3.UP.cross(axis) * j * 13.0
+			var radius := rng.randf_range(9.5, 16.5) * (1.0 - absf(j) * .14)
+			shapes.column(p, radius * .35, radius * .8, radius, base, 7, Vector3.ZERO, stretch)
+			p.y += radius * .35
+			shapes.column(p, radius * rng.randf_range(.38, 1.1), radius, radius * .5, top, 7, Vector3.ZERO, stretch)
+	var layer := shapes.attach(clouds, "Skyline", false, true)
+	var paint: StandardMaterial3D = layer.mesh.surface_get_material(0)
+	paint.disable_fog = true

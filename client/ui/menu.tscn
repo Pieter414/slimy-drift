@@ -1,0 +1,73 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://client/ui/menu.gd" id="1_menu"]
+[ext_resource type="Theme" path="res://client/ui/lobby_theme.tres" id="2_theme"]
+[ext_resource type="Texture2D" path="res://client/ui/art/lagoon.svg" id="3_lagoon"]
+[ext_resource type="Script" path="res://client/ui/showroom.gd" id="4_show"]
+[ext_resource type="Script" path="res://client/ui/logo.gd" id="5_logo"]
+
+[node name="Menu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_menu")
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+texture = ExtResource("3_lagoon")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Stage" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Layout" type="BoxContainer" parent="Stage"]
+unique_name_in_owner = true
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 52
+
+[node name="Hero" type="VBoxContainer" parent="Stage/Layout"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+theme_override_constants/separation = -32
+alignment = 1
+
+[node name="Logo" type="Control" parent="Stage/Layout/Hero"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(540, 275)
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("5_logo")
+
+[node name="Car" type="SubViewportContainer" parent="Stage/Layout/Hero"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(540, 350)
+layout_mode = 2
+stretch = true
+script = ExtResource("4_show")
+
+[node name="Card" type="PanelContainer" parent="Stage/Layout"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(456, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+
+[node name="Page" type="VBoxContainer" parent="Stage/Layout/Card"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 16

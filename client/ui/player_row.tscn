@@ -1,0 +1,47 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://client/ui/player_row.gd" id="1_row"]
+[ext_resource type="Texture2D" path="res://client/ui/art/avatar.svg" id="2_avatar"]
+[ext_resource type="Texture2D" path="res://client/ui/art/wave.svg" id="3_wave"]
+
+[node name="PlayerRow" type="HBoxContainer"]
+custom_minimum_size = Vector2(0, 38)
+theme_override_constants/separation = 9
+script = ExtResource("1_row")
+
+[node name="Avatar" type="TextureRect" parent="."]
+custom_minimum_size = Vector2(38, 30)
+layout_mode = 2
+size_flags_vertical = 4
+pivot_offset = Vector2(19, 26)
+texture = ExtResource("2_avatar")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="PlayerName" type="Label" parent="."]
+layout_mode = 2
+size_flags_horizontal = 3
+auto_translate_mode = 2
+text = "Player"
+text_overrun_behavior = 3
+
+[node name="You" type="Label" parent="."]
+layout_mode = 2
+theme_type_variation = &"Caption"
+theme_override_colors/font_color = Color(0.40, 0.25, 0.8, 1)
+text = "You"
+
+[node name="Wave" type="TextureRect" parent="."]
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+pivot_offset = Vector2(13, 23)
+texture = ExtResource("3_wave")
+accessibility_name = "Waving"
+
+[node name="Presence" type="Label" parent="."]
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "Waiting"
+horizontal_alignment = 2

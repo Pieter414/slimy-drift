@@ -1,0 +1,187 @@
+extends RefCounted
+
+const Geometry := preload("res://client/world/geometry.gd")
+const Path := preload("res://client/world/circuit_path.gd")
+const Scenery := preload("res://client/world/scenery.gd")
+const FONT := preload("res://client/ui/fonts/Nunito.ttf")
+const ROAD := preload("res://client/world/road.gdshader")
+
+const RING := preload("res://client/world/checkpoints.gdshader")
+
+const INK := Color("#252441")
+const WHITE := Color("#fff9ed")
+const YELLOW := Color("#ffdc39")
+const MINT := Color("#57f4c6")
+
+var _path: Path
+var _road := Geometry.new()
+var _paint := Geometry.new()
+var _asphalt: Color
+var _stripe: Color
+var _grass: Color
+
+
+func build(scene: Scenery) -> ShaderMaterial:
+	_path = scene.path
+	match _path.id:
+		"tide":
+			_asphalt = Color("#484e68")
+			_stripe = Color("#ff4672")
+			_grass = Color("#65a95c")
+		"mesa":
+			_asphalt = Color("#554f64")
+			_stripe = Color("#ef4647")
+			_grass = Color("#c79049")
+		"grove":
+			_asphalt = Color("#3f425e")
+			_stripe = Color("#17e1c1")
+			_grass = Color("#2a856e")
+	_props(scene)
+	_surface(scene)
+	for i in _path.count:
+		for side in [-1, 1]:
+			_edge(scene, i, side)
+	_start(scene)
+	_road.attach(scene.root, "Road", false)
+	_paint.attach(scene.root, "Paint", false, true)
+	return _gates(scene)
+
+
+func _surface(scene: Scenery) -> void:
+	var material := ShaderMaterial.new()
+	material.shader = ROAD
+	material.set_shader_parameter("half_width", _path.half_width)
+	material.set_shader_parameter("lap_length", _path.count * 2.8)
+	material.set_shader_parameter("asphalt", _asphalt)
+	material.set_shader_parameter("curb", _stripe)
+	material.set_shader_parameter("desert", _path.id == "mesa")
+	material.set_shader_parameter("night", _path.id == "grove")
+	var vertices := SurfaceTool.new()
+	vertices.begin(Mesh.PRIMITIVE_TRIANGLES)
+	vertices.set_material(material)
+	for i in _path.count:
+		var step := _path.ramp_step(i)
+		var surface := -1.0 if _path.is_pier(i) else -2.0
+		# Divide the width at the centerline so the mesh follows the car's height.
+		for half: int in [-1, 0]:
+			for corner: int in [0, 1, 3, 3, 2, 0]:
+				var edge := i + corner % 2
+				var x := (half + (corner >> 1)) * _path.half_width
+				vertices.set_uv(Vector2(x, edge * 2.8))
+				var coat := float(step + corner % 2) if step >= 0 else surface
+				vertices.set_uv2(Vector2(_path.bend(edge), coat))
+				vertices.add_vertex(_path.at(edge, x))
+	vertices.generate_normals()
+	var road := MeshInstance3D.new()
+	road.name = "Surface"
+	road.mesh = vertices.commit()
+	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.root.add_child(road)
+
+
+func _edge(scene: Scenery, i: int, side: int) -> void:
+	var w := _path.half_width
+	var inner := w if side > 0 else -w - Path.SHOULDER
+	var outer := inner + Path.SHOULDER
+	var color := _grass.darkened(.075 if (i % 4) < 2 else 0.0)
+	var a := _path.at(i, inner)
+	var b := _path.at(i + 1, inner)
+	var c := _path.at(i + 1, outer)
+	var d := _path.at(i, outer)
+	_road.tri(a, b, c, color)
+	_road.tri(c, d, a, color.darkened(.033))
+	# The driveable shoulder is unobstructed. Signs stand outside the drop.
+	if _path.bend(i) * side < -.17 and i % 5 == 0:
+		var back := -_path.forward(i) - _path.right[i] * side * .68
+		var key := &"RightTurn" if side < 0 else &"LeftTurn"
+		var p := _path.at(i, (w + Path.SHOULDER + 2.2) * side)
+		scene.place(key, p, 1, atan2(back.x, back.z))
+		var brace := _path.at(i, (w + Path.SHOULDER - .4) * side, -.43)
+		_road.beam(p + Vector3.DOWN, brace, .23, .23, INK)
+
+
+func _gates(scene: Scenery) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = RING
+	material.resource_local_to_scene = true
+	var vertices := SurfaceTool.new()
+	vertices.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# The ring center and radius are also used by the checkpoint simulation.
+	var radius := _path.half_width + .5
+	for gate in Path.GATES:
+		var index := _path.gate(gate)
+		var origin := _path.at(index, 0, 2.1)
+		vertices.set_normal(-_path.forward(index))
+		vertices.set_uv2(Vector2(gate, 0))
+		for arc in 80:
+			for corner: int in [0, 1, 3, 3, 2, 0]:
+				var u := (arc + corner % 2) / 80.0
+				var v := -1.0 if corner < 2 else 1.0
+				var radial := _path.right[index] * cos(TAU * u) + Vector3.UP * sin(TAU * u)
+				vertices.set_uv(Vector2(u, v))
+				vertices.add_vertex(origin + radial * (radius + v * .94))
+	vertices.index()
+	var rings := MeshInstance3D.new()
+	rings.name = "CheckpointRings"
+	rings.mesh = vertices.commit()
+	rings.material_override = material
+	rings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.root.add_child(rings)
+	return material
+
+
+func _props(scene: Scenery) -> void:
+	for side in [-1, 1]:
+		var sign_board := Geometry.new()
+		sign_board.box(Vector3(0, .35, 0), Vector3(.22, 2.8, .22), INK)
+		sign_board.box(Vector3(0, 2.26, 0), Vector3(3.3, 1.84, .18), INK)
+		for x in [-.73, .73]:
+			var mid := Vector3(x + .55 * side, 2.26, .1)
+			for y in [-.71, .71]:
+				var tip := mid + Vector3(-.72 * side, y, 0)
+				var span := Vector3(-.44 * side, 0, 0)
+				if side * y > 0:
+					sign_board.quad(mid, mid + span, tip + span, tip, YELLOW)
+				else:
+					sign_board.quad(mid, tip, tip + span, mid + span, YELLOW)
+		scene.model(&"RightTurn" if side > 0 else &"LeftTurn", sign_board, false, true)
+
+
+func _start(scene: Scenery) -> void:
+	var gantry := Geometry.new()
+	var w := _path.half_width + Path.SHOULDER + 2.0
+	var cell := _path.half_width * 2 / 26
+	for column in 26:
+		for row in 3:
+			var color := WHITE if (column + row) % 2 == 0 else INK
+			var pos := Vector3((column - 12.5) * cell, .024, (row - 1) * cell)
+			_road.panel(pos, Vector3.RIGHT * cell * .5, Vector3.FORWARD * cell * .5, color)
+	for side in [-1, 1]:
+		for row in 4:
+			var z := 5 + row * 6
+			_road.panel(Vector3(2.1 * side, .02, z - 2.2), Vector3(1.3, 0, 0), Vector3(0, 0, -.09), WHITE)
+			for x in [-1.22, 1.22]:
+				_road.panel(Vector3(2.1 * side + x, .02, z - 1.55), Vector3(.08, 0, 0), Vector3(0, 0, -.6), WHITE)
+		gantry.box(Vector3(w * side, 0, 0), Vector3(1.14, 21, 1.12), INK)
+		gantry.box(Vector3(w * side, .9, 0), Vector3(1.65, 1.8, 1.65), _stripe)
+		_paint.box(Vector3(w * side, 5.35, .57), Vector3(.46, 6.45, .06), MINT)
+		for i in 6:
+			for j in 3:
+				var p := Vector3((w - .86 - i * .52) * side, 9.98 + j * .52, .56)
+				_paint.panel(p, Vector3(.26, 0, 0), Vector3(0, .26, 0), WHITE if (i + j) % 2 else INK)
+	gantry.box(Vector3(0, 10.5, 0), Vector3(2 * w + 1.4, 2.26, 1.1), INK)
+	_paint.box(Vector3(0, 9.43, 0), Vector3(2 * w + 1.6, .19, 1.2), MINT)
+	_paint.box(Vector3(0, 11.62, 0), Vector3(2 * w + 1.6, .19, 1.2), _stripe)
+	gantry.attach(scene.root, "StartGantry")
+	var logo := Label3D.new()
+	logo.name = "Finish"
+	logo.font = FontVariation.new()
+	logo.font.base_font = FONT
+	logo.font.variation_opentype = {"weight": 1000}
+	logo.font_size = 160
+	logo.pixel_size = .009
+	logo.outline_size = 0
+	logo.text = "SLIMMY DRIFT"
+	logo.position = Vector3(0, 10.5, .6)
+	logo.modulate = WHITE
+	scene.root.add_child(logo)

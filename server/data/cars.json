@@ -1,0 +1,8 @@
+[
+  {"id":"grt", "name":"Nassin GRT", "speed":34.0, "accel":12.2, "turn":2.20, "grip":2.35, "mass":1.10, "paint":0},
+  {"id":"sprint", "name":"Henda Sprint", "speed":31.5, "accel":13.0, "turn":2.40, "grip":2.70, "mass":0.83, "paint":1},
+  {"id":"tofu", "name":"Toyoda 86B", "speed":32.5, "accel":11.8, "turn":2.40, "grip":2.00, "mass":0.92, "paint":6},
+  {"id":"comet", "name":"Matsa Comet", "speed":32.0, "accel":13.4, "turn":2.60, "grip":2.22, "mass":0.75, "paint":3},
+  {"id":"bison", "name":"Frod Bison", "speed":30.5, "accel":10.3, "turn":1.93, "grip":2.43, "mass":1.40, "paint":4},
+  {"id":"rocket", "name":"Porsh 119", "speed":37.5, "accel":11.7, "turn":2.24, "grip":2.50, "mass":1.00, "paint":2}
+]

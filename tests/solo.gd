@@ -1,0 +1,221 @@
+extends SceneTree
+## Pure simulation. No rendered frames, network connections or save-file writes.
+const Race := preload("res://client/driving/local_race.gd")
+const Pilot := preload("res://client/driving/pilot.gd")
+const Drive := preload("res://client/driving/drive_model.gd")
+const Data := preload("res://client/game/catalog.gd")
+
+var _failures := 0
+
+
+func _initialize() -> void:
+	# Abort cleanly if a script error interrupts the test routine.
+	create_timer(45.0).timeout.connect(func(): quit(1))
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_rules()
+	_ice_and_edges()
+	_contacts()
+	var combinations := 0
+	for track in Data.tracks:
+		for model in Data.cars:
+			var solo := _race(track, model, 0, 1)
+			_drive_to_finish(solo)
+			var car: Dictionary = solo.cars[0]
+			_check(car.finish_ms > 0 and car.finish_ms < 80_000, "time trial %s/%s" % [track, model])
+			_check(car.penalty_ms == 0 and car.progress == 1, "clean lap %s/%s" % [track, model])
+			combinations += 1
+	_grid("tide", 0)
+	_grid("mesa", 1)
+	_grid("grove", 2)
+	if _failures == 0:
+		print("Solo passed. %d car/track combinations and all three eight-driver grids." % combinations)
+	quit(0 if _failures == 0 else 1)
+
+
+func _check(ok: bool, description: String) -> void:
+	if not ok:
+		push_error("Solo check failed at " + description)
+		_failures += 1
+
+
+func _race(track: String, car: String, rivals: int, level: int) -> Race:
+	var player := {"id": 1, "name": "Driver", "car": car, "paint": 0, "online": true}
+	return Race.new(Data.tracks[track], 1, player, rivals, level)
+
+
+func _rules() -> void:
+	var track: Dictionary = Data.tracks.tide
+	var path: PackedVector2Array = track.path
+	var s := Drive.grid(path, 1, track)
+	for i in 10:
+		_visit(s, track, 0)
+		_visit(s, track, path.size() - 1)
+	_check(s._gates == 1 and s.checkpoint == 0, "repeated reverse finish crossings")
+	_visit(s, track, 80)
+	_check(s._gates == 1, "skipping gates")
+	s = Drive.grid(path, 1, track)
+	for i in 2 * path.size() + 1:
+		var finished := _visit(s, track, i % path.size())
+		if i == path.size():
+			_check(s.lap == 2 and not finished, "first lap")
+		if i == 2 * path.size():
+			_check(finished and s.progress == 2, "second lap")
+	var race := _race("tide", "grt", 1, 1)
+	race.reset_car()
+	for tick in 180:
+		race.step(Vector2.DOWN, false)
+	_check(race.cars[0].z == 5 and race.cars[0].penalty_ms == 0, "countdown lock")
+	race.reset_car()
+	race.reset_car()
+	_check(race.cars[0].x == 0 and race.cars[0].penalty_ms == 2000, "reset and cooldown")
+	# Put both drivers just short of the final line with all seven other
+	# checkpoints cleared. A reset penalty must break the simultaneous finish.
+	for car in race.cars:
+		car._gates = Drive.GATES
+		car._previous = 0.9999
+		car.x = -2.5 if car.id == 1 else 2.5
+		car.z = 0.05
+		car.vz = -10
+		car.near = Drive.nearest(car, path)
+	race.step(Vector2.ZERO, false)
+	_check(race.frame.phase == "results", "simultaneous finish")
+	_check(race.cars[0].place == 2 and race.cars[1].place == 1, "adjusted placement")
+	_check(race.cars[0].finish_ms == race.cars[1].finish_ms + 2000, "penalty applied once")
+	var parked := _race("tide", "grt", 0, 0)
+	for tick in 180 + 120 * 60:
+		parked.step(Vector2.ZERO, false)
+	_check(parked.frame.phase == "results" and parked.cars[0].finish_ms == -1, "timeout")
+
+
+func _visit(s: Dictionary, track: Dictionary, index: int) -> bool:
+	s._last_pos = Vector2(s.x, s.z)
+	s._last_y = s.y
+	s.x = track.path[index].x
+	s.z = track.path[index].y
+	s.y = track.heights[index]
+	return Drive.update_progress(s, track, {"segment": index, "t": 0.0}, 2)
+
+
+func _ice_and_edges() -> void:
+	var s := Drive.spawn(Vector2.ZERO, 0)
+	s.vz = -20
+	var handbrake := s.duplicate()
+	for i in 24:
+		Drive.step(s, Data.cars.grt, 0, 1, false, Race.STEP)
+		Drive.step(handbrake, Data.cars.grt, 0, 1, true, Race.STEP)
+	_check(_side(s) > 5.0 and _side(handbrake) > 8.0, "slippery steering and handbrake")
+	var brake := s.duplicate()
+	for i in 30:
+		Drive.step(s, Data.cars.grt, 0, 0, false, Race.STEP)
+		Drive.step(brake, Data.cars.grt, -1, 0, false, Race.STEP)
+	_check(_side(s) > 2 and _side(brake) < _side(s), "sideways carry and braking")
+	var race := _race("tide", "grt", 0, 0)
+	for tick in 260:
+		race.step(Vector2.DOWN, false)
+	s = race.cars[0]
+	_check(s.gate == 1, "start gate")
+	s.x = race.track.half_width + 1.0
+	s.vx = 14
+	race.step(Vector2.ZERO, false)
+	_check(s.offroad and s.fall == 0 and s.vx > 0, "grass shoulder")
+	for tick in 55:
+		race.step(Vector2.ZERO, false)
+	_check(s.fall > 0 and s.y < -2 and s.gate == 1, "unimpeded fall")
+	for tick in 50:
+		race.step(Vector2.ZERO, false)
+	_check(s.penalty_ms == 2000 and s.fall == 0 and s.gate == 1, "last valid ring")
+	_check(Vector2(s.x, s.z).is_zero_approx() and s.protect > 0, "protected recovery")
+	# Approach outside the ring. No recovery until actually crossing its plane.
+	var missed := Drive.grid(race.track.path, 1, race.track)
+	missed.x = race.track.half_width + 1
+	for z in [0.25, -0.25]:
+		missed._last_pos = Vector2(missed.x, missed.z)
+		missed.z = z
+		var near := Drive.nearest(missed, race.track.path)
+		Drive.update_progress(missed, race.track, near, 1)
+		_check(missed.penalty_ms == (0 if z > 0 else 2000) and missed.gate == 0, "ring miss timing")
+
+
+func _side(s: Dictionary) -> float:
+	return absf(Vector2(s.vx, s.vz).dot(Vector2(cos(s.yaw), -sin(s.yaw))))
+
+
+func _contacts() -> void:
+	for level in [0, 2]:
+		var race := _race("tide", "grt", 1, level)
+		var impact := false
+		for tick in 180 + 135:
+			race.step(Vector2(0, 1), false)
+			if race.cars[1].hits > 0 and race.cars[0].crash > 0:
+				impact = true
+		_check(impact == (level == 2), "opening shoulder check at level %d" % level)
+		_check(race.cars[1].hits <= 1, "repeated impact protection")
+	# A player who's slow off the line on Chill shouldn't be immediately stunned.
+	var delayed := _race("tide", "grt", 7, 0)
+	var peak := 0.0
+	for tick in 180 + 240:
+		delayed.step(Vector2.ZERO, false)
+		peak = maxf(peak, delayed.cars[0].crash)
+	_check(peak == 0.0, "Chill opening pileup")
+	# Give a Wild rival a clear closing run at the player's rear bumper.
+	var chase := _race("tide", "grt", 1, 2)
+	for tick in 180 + 10:
+		chase.step(Vector2.ZERO, false)
+	for car in chase.cars:
+		car.x = 1.0
+		car.z = -25.0 if car.id == 1 else -18.0
+		car.vz = -14.0 if car.id == 1 else -26.0
+		car.near = Drive.nearest(car, chase.track.path)
+	for tick in 25:
+		chase.step(Vector2.ZERO, false)
+	_check(chase.cars[1].hits == 1 and chase.cars[0].crash > 0, "rear hit")
+
+
+func _drive_to_finish(race: Race) -> bool:
+	var pilot := Pilot.new(1, 1)
+	var model: Dictionary = Data.cars[race.players[0].car]
+	var player: Dictionary = race.cars[0]
+	var waiting := false
+	var finish := 0
+	var jumps := 0
+	for tick in 180 + 120 * 60:
+		var axes := Vector2.ZERO
+		if race.frame.phase == "racing" and player.finish_ms == 0:
+			axes = pilot.input_for(player, model, race.track.path, Race.STEP)
+		race.step(axes, false)
+		if player.air > 0 and player.air <= Race.STEP and player.fall == 0:
+			jumps += 1
+		if race.frame.resolving:
+			if not waiting:
+				waiting = true
+				finish = player.finish_ms
+			_check(player.finish_ms == finish and finish > 0, "player time changed")
+		if race.frame.phase == "results":
+			if race.cars.size() == 1:
+				_check(jumps == race.track.ramps.size(), "ramp launches on " + race.track.id)
+			return waiting
+	_check(false, "missing results")
+	return waiting
+
+
+func _grid(track: String, level: int) -> void:
+	var race := _race(track, "grt", 7, level)
+	var waited := _drive_to_finish(race)
+	var ordered := race.cars.duplicate()
+	ordered.sort_custom(func(a, b): return a.place < b.place)
+	var times: Array[int] = []
+	var hits := 0
+	for i in ordered.size():
+		var car: Dictionary = ordered[i]
+		_check(car.place == i + 1, "unique places on " + track)
+		_check(car.finish_ms > 0, "driver %d failed to finish %s" % [car.id, track])
+		if i > 0:
+			_check(car.finish_ms >= ordered[i - 1].finish_ms, "adjusted standings on " + track)
+		times.append(car.finish_ms)
+		hits += int(car.hits)
+	if level == 0:
+		_check(waited, "wait for trailing Chill drivers")
+	print("Grid %s, level %d, hits %d, times %s" % [track, level, hits, times])

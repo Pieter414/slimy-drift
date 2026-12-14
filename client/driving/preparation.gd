@@ -1,0 +1,102 @@
+extends Node3D
+## Draw the grid behind the loader before the solo clock or online Ready.
+## Each group gets a separate render so first-use shader work is spread out.
+const Circuit := preload("res://client/world/circuit.gd")
+const Vehicle := preload("res://client/vehicles/vehicle.gd")
+const Data := preload("res://client/game/catalog.gd")
+
+signal loaded
+signal progress(label: String, fraction: float)
+
+var track_id := ""
+var complete := false
+var _circuit: Circuit
+
+
+func prepare(id: String, model: String, paint: int) -> void:
+	track_id = id
+	# Present the loading state even when a procedural fallback is needed.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var started := Time.get_ticks_msec()
+	_circuit = Circuit.new()
+	add_child(_circuit)
+	_circuit.build(Data.tracks[id], Profile.quality)
+	var built := Time.get_ticks_msec()
+	var groups := _group_scenery()
+	var spawn_y: float = Data.tracks[id].heights[0]
+	progress.emit("Painting the sky", 0.2)
+	await get_tree().process_frame
+	var camera := Camera3D.new()
+	add_child(camera)
+	camera.position = Vector3(0.0, spawn_y + 4.0, 12.0)
+	camera.rotation.x = -0.23
+	camera.current = true
+	for i in groups.size():
+		# Yield after changing the status and again after the first draw.
+		var label: String = ["Building the hills", "Icing the road", "Planting the scenery", "Lighting the rings"][i]
+		progress.emit(label, 0.29 + i * 0.09)
+		await get_tree().process_frame
+		for piece: GeometryInstance3D in groups[i]:
+			piece.show()
+		await get_tree().process_frame
+
+	# A small cache covers the entire garage. A driver may change cars or
+	# join the room right up to the start without delaying the countdown.
+	var cars := Data.cars.keys()
+	for i in cars.size():
+		Vehicle.prepare_meshes(cars[i])
+		progress.emit("Fitting the wheels", 0.57 + 0.14 * (i + 1) / cars.size())
+		if i % 2 == 1:
+			await get_tree().process_frame
+	var vehicle := Vehicle.new()
+	add_child(vehicle)
+	vehicle.set_effects(Profile.effects)
+	vehicle.setup(model, Data.PAINTS[paint])
+	vehicle.position = Vector3(0, spawn_y, 5)
+	progress.emit("Waking the co-driver", 0.75)
+	await get_tree().process_frame
+	if Profile.effects:
+		progress.emit("Testing the tires", 0.81)
+		await get_tree().process_frame
+		for i in 3:
+			vehicle.position.z -= 0.35
+			vehicle.animate(1.0 / 60.0, 18, 0.3, 1, 0, true)
+		await get_tree().process_frame
+		vehicle.crash(0.7)
+	progress.emit("Drawing the starting grid", 0.86)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	camera.free()
+	vehicle.free()
+	hide()
+	complete = true
+	if OS.is_debug_build():
+		print("Grid loaded in %d ms (track %d ms)" % [Time.get_ticks_msec() - started, built - started])
+	loaded.emit()
+
+
+func _group_scenery() -> Array:
+	var groups := [[], [], [], []]
+	for piece: GeometryInstance3D in _circuit.find_children("*", "GeometryInstance3D", true, false):
+		if not piece.is_visible_in_tree():
+			continue
+		var index := 0
+		if piece is MultiMeshInstance3D:
+			index = 2
+		elif piece is Label3D or piece.name == &"CheckpointRings":
+			index = 3
+		elif piece.name in [&"Surface", &"Lagoon"]:
+			index = 1
+		piece.hide()
+		groups[index].append(piece)
+	return groups
+
+
+func take_track() -> Circuit:
+	if not complete:
+		return null
+	var result := _circuit
+	remove_child(result)
+	_circuit = null
+	return result

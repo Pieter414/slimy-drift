@@ -1,0 +1,144 @@
+extends SceneTree
+## Drive the actual scenes. CI uses the headless display, which keeps the
+## player's own settings and records out of the run.
+const Data := preload("res://client/game/catalog.gd")
+const Pilot := preload("res://client/driving/pilot.gd")
+const Ghost := preload("res://client/driving/ghost.gd")
+
+var _errors := 0
+var _game: Node
+var _profile: Node
+
+
+func _initialize() -> void:
+	create_timer(40.0).timeout.connect(func(): quit(1))
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_profile = root.get_node("Profile")
+	_profile.persistent = false
+	_profile.model = "grt"
+	_profile.touch = 1
+	_profile.laps = 1
+	_profile.rivals = 0
+	_profile.track = "tide"
+	_game = load("res://client/main.tscn").instantiate()
+	root.add_child(_game)
+	await process_frame
+	var menu: Control = _game.get_node("Menu")
+	menu.garage()
+	menu._cycle(1)
+	menu._repaint(4)
+	menu._choose()
+	_check(_profile.model == "sprint" and _profile.paint == 4, "garage")
+	_game._settings()
+	var settings: Control = _game._options
+	for i in 4:
+		settings._select(i)
+		_check(settings.get_node("%Controls").get_child_count() >= 4, "settings tab")
+	settings._select(2)
+	settings._listen("gas")
+	var key := InputEventKey.new()
+	key.keycode = KEY_P
+	key.pressed = true
+	root.push_input(key, true)
+	_check(_profile.keys.gas == KEY_P, "rebind")
+	settings._reset_keys()
+	_game._back()
+	_check(not _game._options and _profile.keys.gas == KEY_W, "settings close")
+	menu.find_child("Solo", true, false).pressed.emit()
+	menu.find_child("Start", true, false).pressed.emit()
+	_check(_game.get_node("%Loading").visible, "loading screen appears immediately")
+	while _game._opening:
+		await process_frame
+	var race: Node = _game._race
+	race.set_physics_process(false)
+	_check(not menu.visible and race._driver.id == 1, "solo")
+	_game._back()
+	race._physics_process(1.0 / 60)
+	_check(race._sim.frame.tick == 0, "pause stops the solo clock")
+	_game._back()
+	var controls: Control = race.get_node("%Controls")
+	controls._pointer(0, controls._areas.left.get_center(), true)
+	controls._pointer(1, controls._areas.gas.get_center(), true)
+	controls._pointer(2, controls._areas.drift.get_center(), true)
+	controls.poll()
+	_check(controls.axes.x < 0 and controls.axes.y == 1 and controls.drifting, "three independent touches")
+	race._cycle()
+	controls.poll()
+	_check(controls.axes.x < 0 and controls.axes.y == 1, "camera keeps held inputs")
+	_profile.auto_gas = true
+	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	controls.poll()
+	_check(controls.axes == Vector2.ZERO and not controls.drifting, "neutral when backgrounded")
+	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_profile.auto_gas = false
+	for i in 180:
+		race._sim.step(Vector2.ZERO, false)
+	_check(race._sim.frame.phase == "racing", "start")
+	race._recover()
+	_check(race._driver.penalty_ms == 2000, "recover")
+	var pilot := Pilot.new(1, 1)
+	var car: Dictionary = Data.cars[_profile.model]
+	for i in 7200:
+		var axes := pilot.input_for(race._driver, car, race._sim.track.path, 1.0 / 60)
+		race._sim.step(axes, false)
+		if i % 6 == 0 or race._sim.frame.phase == "results":
+			race._visuals(0.1)
+			race._events()
+		if race._sim.frame.phase == "results":
+			break
+	race._physics_process(1.0 / 60)
+	_check(race._results and race._record and race._driver.finish_ms > 0, "finish")
+	_check(race.get_node("%Panel").visible and not race.get_node("%HUD").visible, "scoreboard")
+	race.get_node("%Panel").retry.emit()
+	while _game._opening:
+		await process_frame
+	_check(_game._race and _game._race._sim.frame.tick <= 3, "retry")
+	_game._race.quit_race.emit()
+	_check(not _game._race and menu.visible, "quit")
+	_game._back()
+	_game._online_menu()
+	_check(_game._lobby.visible, "invite form")
+	_game._back()
+	_check(not _game._lobby and menu.visible, "main menu")
+	_replay()
+	await process_frame
+	if _errors == 0:
+		print("Scene and playback tests passed")
+	quit(1 if _errors else 0)
+
+
+func _replay() -> void:
+	var ghost := Ghost.new("tide", 1)
+	var file := "user://test-ghost-%d.bin" % OS.get_process_id()
+	ghost._filename = file
+	var s := {"x": 1.0, "z": 0.0, "yaw": PI - 0.1, "penalty_ms": 0, "finish_ms": 0,
+		"y": 0.0, "pitch": 0.0, "air": 0.0, "fall": 0.0}
+	ghost.record(s, 0)
+	s.x = 5
+	s.y = 1.0
+	s.air = 0.1
+	s.yaw = -PI + 0.1
+	ghost.record(s, 100)
+	s.penalty_ms = 2000
+	s.x = 50
+	ghost.record(s, 200)
+	ghost.write("grt")
+	_check(ghost.read(), "load ghost")
+	var pose := ghost.at(50)
+	_check(is_equal_approx(pose.y, 0.5) and is_equal_approx(pose.air, 0.05), "airborne ghost")
+	_check(is_equal_approx(pose.x, 3) and absf(absf(pose.yaw) - PI) < 0.01, "pose interpolation")
+	_check(ghost.at(500).x == 5.0, "no interpolation across a teleport")
+	var broken := FileAccess.open(file, FileAccess.WRITE)
+	broken.store_string("incomplete ghost")
+	broken.close()
+	_check(not ghost.read(), "reject corrupt replay")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+
+
+func _check(condition: bool, description: String) -> void:
+	if not condition:
+		push_error("Play check failed at " + description)
+		_errors += 1

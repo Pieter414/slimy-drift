@@ -3,6 +3,7 @@
 /android/
 /build/
 /dist/
+/client/world/baked/
 export_credentials.cfg
 override.cfg
 

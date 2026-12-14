@@ -1,0 +1,142 @@
+extends RefCounted
+## Local circuit simulation. A zero-rival grid is a time trial.
+const Drive := preload("res://client/driving/drive_model.gd")
+const Data := preload("res://client/game/catalog.gd")
+const Pilot := preload("res://client/driving/pilot.gd")
+const STEP := 1.0 / 60.0
+const COUNTDOWN := 180
+const FINISH_BUDGET_US := 8500 # About half a 60 Hz tick once controls are disabled.
+const NAMES := ["Mochi", "Bloop", "Pudding", "Fizz", "Juju", "Taffy", "Boba"]
+
+var players: Array[Dictionary] = []
+var cars: Array[Dictionary] = []
+var frame := {
+	"phase": "countdown", "time_ms": -3000, "remaining_ms": 3000, "tick": 0,
+	"resolving": false,
+}
+var track: Dictionary
+var laps: int
+var _pilots: Array[Pilot] = []
+var _inputs: Array[Vector2] = []
+var _models: Array[Dictionary] = []
+var _path: PackedVector2Array
+var _frame_limit: int
+
+
+func _init(
+	circuit: Dictionary, count: int, driver: Dictionary, rivals: int, difficulty: int
+) -> void:
+	track = circuit
+	laps = count
+	_path = track.path
+	_frame_limit = COUNTDOWN + laps * 120 * 60
+	players.append(driver)
+	var models := Data.cars.keys()
+	models.erase(driver.car)
+	for i in rivals:
+		players.append({
+			"id": i + 2, "name": NAMES[i], "car": models[i % models.size()],
+			"paint": (driver.paint + i + 1) % Data.PAINTS.size(), "online": true,
+		})
+		_pilots.append(Pilot.new(i + 2, difficulty))
+	for p in players:
+		var s := Drive.grid(_path, p.id, track)
+		s.near = Drive.nearest(s, _path)
+		s.mass = Data.cars[p.car].mass
+		_inputs.append(Vector2.ZERO)
+		_models.append(Data.cars[p.car])
+		cars.append(s)
+	frame.cars = cars
+
+
+func reset_car() -> void:
+	if frame.phase == "racing":
+		Drive.reset_car(cars[0], track)
+
+
+func step(axes: Vector2, drift: bool) -> void:
+	if frame.phase == "results":
+		return
+	if frame.tick < COUNTDOWN:
+		_tick_clock()
+		if frame.tick == COUNTDOWN:
+			frame.phase = "racing"
+		return
+	# After the player finishes, keep computing real AI lap times at the same
+	# fixed timestep. On slower devices, yield to rendering between batches.
+	var steps := 8 + 8 * laps if frame.resolving else 1
+	var deadline := Time.get_ticks_usec() + FINISH_BUDGET_US if steps > 1 else 0
+	for tick in steps:
+		_tick_clock()
+		_advance(axes, drift)
+		if frame.phase == "results" or (steps > 1 and Time.get_ticks_usec() >= deadline):
+			break
+	var ranked := cars.duplicate()
+	ranked.sort_custom(_ahead)
+	for i in ranked.size():
+		ranked[i].place = i + 1
+
+
+func _tick_clock() -> void:
+	frame.tick += 1
+	frame.time_ms = roundi((frame.tick - COUNTDOWN) * 1000.0 / 60.0)
+	if frame.tick < COUNTDOWN:
+		frame.remaining_ms = -frame.time_ms
+	else:
+		frame.remaining_ms = roundi((_frame_limit - frame.tick) * 1000.0 / 60.0)
+
+
+func _advance(axes: Vector2, drift: bool) -> void:
+	# Let all drivers choose their line before any car moves this tick.
+	_inputs[0] = axes
+	for i in range(1, cars.size()):
+		if cars[i].finish_ms == 0:
+			_inputs[i] = _pilots[i - 1].input_for(cars[i], _models[i], _path, STEP, cars, track)
+	for i in cars.size():
+		var s := cars[i]
+		if s.finish_ms != 0:
+			continue
+		Drive.step(s, _models[i], _inputs[i].y, _inputs[i].x, i == 0 and drift, STEP)
+	for i in cars.size():
+		if cars[i].finish_ms != 0:
+			continue
+		for j in range(i + 1, cars.size()):
+			if cars[j].finish_ms == 0:
+				Drive.collide(cars[i], cars[j])
+	var active := 0
+	for s in cars:
+		if s.finish_ms != 0:
+			continue
+		s.near = Drive.nearest(s, _path, s.near.segment)
+		Drive.surface(s, track, s.near, STEP)
+		if s.fall >= Drive.FALL_TIME:
+			Drive.reset_car(s, track, true)
+		if s.fall == 0.0 and Drive.update_progress(s, track, s.near, laps):
+			_finish(s, frame.time_ms + s.penalty_ms)
+		elif frame.tick >= _frame_limit:
+			_finish(s, -1)
+		else:
+			active += 1
+	frame.resolving = active > 0 and cars[0].finish_ms > 0
+	if active == 0:
+		frame.phase = "results"
+		frame.remaining_ms = 0
+
+
+static func _finish(s: Dictionary, time_ms: int) -> void:
+	s.finish_ms = time_ms
+	s.braking = false
+	for key in ["vx", "vz", "vy", "steer", "yaw_rate", "drifting", "spin", "stun", "crash", "protect"]:
+		s[key] = 0.0
+
+
+static func _ahead(a: Dictionary, b: Dictionary) -> bool:
+	if a.finish_ms > 0 or b.finish_ms > 0:
+		if a.finish_ms == b.finish_ms:
+			return a.id < b.id
+		if a.finish_ms > 0 and b.finish_ms > 0:
+			return a.finish_ms < b.finish_ms
+		return a.finish_ms > 0
+	if a.progress == b.progress:
+		return a.id < b.id
+	return a.progress > b.progress

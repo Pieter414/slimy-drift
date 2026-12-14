@@ -1,0 +1,372 @@
+extends RefCounted
+## Fixed-step XZ handling shared with server/drive.go. Yaw is Godot rotation.y.
+## Use 1/60 s steps. Inputs are intentions, and the server owns race outcomes.
+
+const AXLE := 1.35 # Distance from the center of mass to either axle, in meters.
+const RADIUS := 1.05
+const GATES := 8
+const SHOULDER := 2.6
+const FALL_TIME := 1.35
+const GRAVITY := 20.0
+
+
+static func forward(yaw: float) -> Vector2:
+	return Vector2(-sin(yaw), -cos(yaw))
+
+
+static func _right(direction: Vector2) -> Vector2:
+	return Vector2(-direction.y, direction.x)
+
+
+static func spawn(position: Vector2, yaw: float) -> Dictionary:
+	return {
+		"x": position.x, "z": position.y, "yaw": yaw,
+		"y": 0.0, "vy": 0.0, "pitch": 0.0, "air": 0.0, "fall": 0.0, "offroad": false,
+		"_last_pos": position, "_last_y": 0.0,
+		"vx": 0.0, "vz": 0.0, "steer": 0.0, "yaw_rate": 0.0,
+		"spin": 0.0, "stun": 0.0, "protect": 0.0, "crash": 0.0,
+		"drifting": 0.0, "braking": false, "hits": 0, "mass": 1.0,
+		"drift": 0, "lap": 1, "checkpoint": 0, "gate": 0, "progress": 0.0,
+		"penalty_ms": 0, "finish_ms": 0, "place": 1,
+		"_gates": 0, "_previous": 0.99, "_points": 0.0, "_reset_wait": 0.0,
+	}
+
+
+static func grid(path: PackedVector2Array, id: int, track: Dictionary = {}) -> Dictionary:
+	var tangent := (path[1] - path[0]).normalized()
+	var row := floori((id - 1) * 0.5)
+	var origin := path[0] - tangent * (5.0 + 6.0 * row)
+	var pos := origin + _right(tangent) * (2.1 if id % 2 == 0 else -2.1)
+	var state := spawn(pos, atan2(-tangent.x, -tangent.y))
+	state.id = id
+	state.place = id
+	var near := nearest(state, path)
+	state._previous = progress(path, near)
+	if not track.is_empty():
+		state.y = _elevation(track, near)
+	return state
+
+
+static func step(
+	s: Dictionary, car: Dictionary, throttle: float, steer: float, handbrake: bool, dt: float
+) -> void:
+	s.mass = car.mass
+	s._last_pos = Vector2(s.x, s.z)
+	s._last_y = s.y
+	s.protect = maxf(0.0, s.protect - dt)
+	s.stun = maxf(0.0, s.stun - dt)
+	s._reset_wait = maxf(0.0, s.get("_reset_wait", 0.0) - dt)
+	if s.protect < 0.2:
+		s.crash = maxf(0.0, s.crash - 3.5 * dt)
+	if s.air > 0.0:
+		# A small amount of midair attitude control, but no tire forces.
+		var air_steer := 0.0 if s.fall > 0.0 else steer * 0.45
+		s.yaw_rate = lerpf(s.yaw_rate, -air_steer, 1.0 - exp(-4.0 * dt))
+		s.yaw = wrapf(s.yaw + (s.yaw_rate + s.spin) * dt, -PI, PI)
+		s.x += dt * s.vx
+		s.z += dt * s.vz
+		s.drifting = 0.0
+		s.braking = false
+		return
+	var stunned: bool = s.stun > 0.0
+	if stunned:
+		throttle *= 0.2
+		steer *= 0.2
+		handbrake = false
+	var response := 19.0 if absf(steer) < 0.01 else 13.0
+	s.steer += (clampf(steer, -1.0, 1.0) - s.steer) * (1.0 - exp(-response * dt))
+
+	# Car coordinates. The rightward yaw convention here is inverted on output.
+	var fx := -sin(s.yaw)
+	var fz := -cos(s.yaw)
+	var longitudinal: float = fx * s.vx + fz * s.vz
+	var lateral: float = -fz * s.vx + fx * s.vz
+	var omega: float = -s.yaw_rate
+	var speed := absf(longitudinal)
+	var sliding := handbrake and longitudinal > 4.0
+	var opposite := throttle * longitudinal < 0.0
+	s.braking = handbrake or opposite
+	var accel: float = car.accel
+	var top: float = car.speed
+	var drive := throttle * (accel if throttle > 0.0 else accel * 0.60)
+	if opposite:
+		drive = 28.0 * throttle
+	# Sideways momentum still costs speed in a sustained powerslide.
+	var drag_speed := maxf(speed, 0.88 * sqrt(longitudinal * longitudinal + lateral * lateral))
+	var drag := accel * pow(drag_speed / top, 3) if longitudinal > 0.0 else -accel * 0.6 * pow(speed / 12.0, 3)
+	var thrust := drive - clampf(drag, -40.0, 40.0)
+	if s.offroad:
+		if not opposite:
+			thrust -= drive * 0.45
+		thrust -= longitudinal * 0.43
+	var transfer := clampf(-thrust * signf(longitudinal) * 0.0018, -0.035, 0.055)
+
+	# Single-track tire model. Front and rear contact velocities include yaw.
+	# Braking shifts load forward. The handbrake cuts rear cornering grip.
+	var rolling := maxf(5.0, speed)
+	var rack: float = car.turn * 2.0 * AXLE / maxf(8.0, speed) / (1.0 + 0.40 * pow(speed / top, 2))
+	var wheel: float = s.steer * minf(0.58, rack)
+	var front_slip := atan2(lateral + AXLE * omega - wheel * longitudinal, rolling)
+	var rear_slip := atan2(lateral - AXLE * omega, rolling)
+	var grip: float = car.grip * (0.18 if stunned else 1.0)
+	# The grass scrubs speed and the brake helps catch a broad slide.
+	if opposite or s.offroad:
+		grip *= 1.48
+	var front := -grip * clampf(front_slip * rolling, -11.0, 11.0) * (1.0 + transfer)
+	var rear := -grip * clampf(rear_slip * rolling, -11.0, 11.0) * (1.0 - transfer)
+	if sliding:
+		front *= 0.82
+		rear *= 0.16
+
+	# Axle torque plus assisted countersteer keeps a full-lock slide recoverable.
+	var target := wheel * longitudinal / (2.0 * AXLE)
+	var slip_ratio := clampf(lateral / rolling, -1.2, 1.2)
+	var assist := slip_ratio * absf(slip_ratio) * (21.0 if sliding else 17.0)
+	omega += dt * ((front - rear) * 0.19 + (target * (1.26 if sliding else 1.0) - omega) * 10.0 + assist)
+	s.yaw_rate = -omega
+	s.yaw = wrapf(s.yaw + (s.yaw_rate + s.spin) * dt, -PI, PI)
+	s.spin *= exp(-5.0 * dt)
+	longitudinal += thrust * dt
+	var losses := (0.7 if absf(throttle) < 0.01 else 0.0) + (1.6 if handbrake else 0.0)
+	longitudinal = move_toward(longitudinal, 0.0, dt * (losses + absf(front * wheel) * 0.18))
+	var side_energy := lateral * lateral
+	lateral += dt * (front + rear) * 0.5
+	if throttle > 0.0 and longitudinal > 0.0 and not s.offroad:
+		# Keep a powered drift alive without creating energy from a slide.
+		var retained := 0.72 if sliding else 0.45
+		longitudinal = sqrt(longitudinal * longitudinal + retained * maxf(0.0, side_energy - lateral * lateral))
+	s.vx = fx * longitudinal - fz * lateral
+	s.vz = fz * longitudinal + fx * lateral
+	s.x += dt * s.vx
+	s.z += dt * s.vz
+	var slip := atan2(absf(lateral), maxf(1.0, longitudinal))
+	s.drifting = clampf((slip - 0.11) / 0.45, 0.0, 1.0) if longitudinal > 6.0 and not stunned else 0.0
+	s._points = s.get("_points", s.drift) + s.drifting * sqrt(s.vx * s.vx + s.vz * s.vz) * 10.0 * dt
+	s.drift = int(s._points)
+
+
+static func nearest(s: Dictionary, path: PackedVector2Array, hint: int = -1) -> Dictionary:
+	var pos := Vector2(s.x, s.z)
+	var best := INF
+	var index := 0
+	var t := 0.0
+	var point := Vector2.ZERO
+	var tangent := Vector2.ZERO
+	var local := hint >= 0 and hint < path.size()
+	var edge := false
+	for j in (9 if local else path.size()):
+		var i := posmod(hint + j - 4, path.size()) if local else j
+		var a := path[i]
+		var line := path[(i + 1) % path.size()] - a
+		var u := clampf((pos - a).dot(line) / line.length_squared(), 0.0, 1.0)
+		var sample := a + line * u
+		var distance := pos.distance_squared_to(sample)
+		if distance < best:
+			best = distance
+			edge = j == 0 or j == 8
+			index = i
+			t = u
+			point = sample
+			tangent = line.normalized()
+	if local and (edge or best > 144.0):
+		return nearest(s, path)
+	return {
+		"segment": index, "point": point, "tangent": tangent, "t": t,
+		"offset": (pos - point).dot(_right(tangent)),
+	}
+
+
+static func progress(path: PackedVector2Array, near: Dictionary) -> float:
+	return fposmod((near.segment + near.t) / float(path.size()), 1.0)
+
+
+static func _elevation(track: Dictionary, near: Dictionary) -> float:
+	var heights: PackedFloat32Array = track.heights
+	return lerpf(heights[near.segment], heights[(near.segment + 1) % heights.size()], near.t)
+
+
+static func update_progress(s: Dictionary, track: Dictionary, near: Dictionary, laps: int) -> bool:
+	# First cross the start line, then visit each gate in order and moving forward.
+	var path: PackedVector2Array = track.path
+	var raw := progress(path, near)
+	var previous: float = s._previous
+	var delta := wrapf(raw - previous, -0.5, 0.5)
+	var next: float = float(s._gates % GATES) / GATES
+	if absf(delta) < 0.05 and absf(wrapf(raw - next, -0.5, 0.5)) < 0.01:
+		# Use the same plane as the visible hoop. Interpolate through it to
+		# distinguish a near miss on the grass from an actual crossing.
+		var i := roundi(next * path.size())
+		var normal := (path[(i + 1) % path.size()] - path[i - 1]).normalized()
+		var begin: Vector2 = s._last_pos - path[i]
+		var end := Vector2(s.x, s.z) - path[i]
+		var a := begin.dot(normal)
+		var b := end.dot(normal)
+		if a < 0.0 and b >= 0.0:
+			var t := -a / (b - a)
+			var side := begin.lerp(end, t).dot(_right(normal))
+			# Car center is 0.9 m above its wheels. Ring center is 2.1 m up.
+			var y: float = lerpf(s._last_y, s.y, t) - track.heights[i] - 1.2
+			var radius: float = track.half_width + 0.5
+			if side * side + y * y > radius * radius:
+				reset_car(s, track, true)
+				return false
+			s._gates += 1
+			s.gate = s._gates % GATES
+	s._previous = raw
+	var cleared := maxi(0, s._gates - 1)
+	s.lap = mini(laps, 1 + floori(float(cleared) / GATES))
+	s.checkpoint = cleared % GATES
+	var offset := wrapf(raw - float(s.checkpoint) / GATES, -0.5, 0.5)
+	var fraction := clampf(offset, 0.0, 1.0 / GATES) if s._gates > 0 else 0.0
+	s.progress = minf(laps, float(cleared) / GATES + fraction)
+	return cleared >= laps * GATES
+
+
+static func reset_car(s: Dictionary, track: Dictionary, automatic := false) -> void:
+	if (s.get("_reset_wait", 0.0) > 0.0 and not automatic) or s.finish_ms != 0:
+		return
+	var path: PackedVector2Array = track.path
+	var cleared := maxi(0, s._gates - 1)
+	var point := path[(cleared % GATES) * (path.size() / GATES)]
+	if s._gates == 0:
+		point -= (path[1] - path[0]).normalized() * 5.0
+	s.x = point.x
+	s.z = point.y
+	var near := nearest(s, path)
+	s.near = near
+	s.y = _elevation(track, near)
+	s._last_pos = point
+	s._last_y = s.y
+	s.yaw = atan2(-near.tangent.x, -near.tangent.y)
+	for key in ["vx", "vz", "vy", "air", "fall", "pitch", "steer", "yaw_rate", "spin", "stun", "crash", "drifting"]:
+		s[key] = 0.0
+	s.offroad = false
+	s.braking = false
+	s.progress = float(cleared) / GATES
+	s.protect = 1.25
+	s.penalty_ms += 2000
+	s._reset_wait = 2.0
+	s._previous = progress(path, near)
+
+
+static func _impact(s: Dictionary, power: float, spin: float, stun: float) -> void:
+	s.crash = power
+	s.spin = spin
+	s.stun = stun
+	s.protect = 0.50
+
+
+static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: float) -> void:
+	var path: PackedVector2Array = track.path
+	var heights: PackedFloat32Array = track.heights
+	var height := _elevation(track, near)
+	var i: int = near.segment
+	var j := (i + 1) % path.size()
+	var slope := (heights[j] - heights[i]) / path[i].distance_to(path[j])
+	var velocity := Vector2(s.vx, s.vz)
+	var along := velocity.dot(near.tangent)
+	var offset := absf(near.offset)
+	if s.air > 0.0:
+		s.air += dt
+		s.vy -= GRAVITY * dt
+		s.y += s.vy * dt
+		if s.fall > 0.0:
+			s.fall += dt
+			s.pitch = wrapf(s.pitch - 5.5 * dt, -PI, PI)
+			return
+		if s.y > height:
+			s.pitch = atan2(s.vy, maxf(8.0, velocity.length()))
+			return
+	# No barriers. Once the wheels lose the last strip of grass, the car
+	# tumbles until the authoritative race restores its last validated gate.
+	if offset > track.half_width + SHOULDER:
+		s.air = maxf(s.air, dt)
+		s.fall = dt
+		s.offroad = false
+		s.crash = 1.0
+		s.spin = 7.5 * signf(near.offset)
+		s.vy = minf(2.5, s.vy)
+		return
+	s.air = 0.0
+	s.y = height
+	s.vy = along * slope
+	s.pitch = atan(slope * forward(s.yaw).dot(near.tangent))
+	s.offroad = offset > track.half_width
+	if s.offroad or along < 8.0:
+		return
+	# Launch only while crossing a lip in the forward direction.
+	for lip in track.get("ramps", []):
+		var k := int(lip)
+		if k != i and k != j:
+			continue
+		var tangent := (path[(k + 1) % path.size()] - path[k - 1]).normalized()
+		var pos := Vector2(s.x, s.z)
+		var before: Vector2 = s.get("_last_pos", pos - velocity * dt)
+		if (before - path[k]).dot(tangent) < 0.0 and (pos - path[k]).dot(tangent) >= 0.0:
+			s.air = dt
+			s.y = heights[k]
+			s.vy = clampf(along * 0.28, 5.5, 9.0)
+			s.pitch = atan2(s.vy, along)
+			return
+
+
+static func collide(a: Dictionary, b: Dictionary) -> float:
+	if a.fall > 0.0 or b.fall > 0.0 or a.protect > 0.5 or b.protect > 0.5 or absf(a.y - b.y) > 1.55:
+		return 0.0
+	# Capsule spines extend one meter from each center, with a rounded bumper.
+	var delta := Vector2(b.x - a.x, b.z - a.z)
+	if delta.length_squared() > 17.0:
+		return 0.0
+	var fa := forward(a.yaw)
+	var fb := forward(b.yaw)
+	var closest := delta
+	for end in [-1.0, 1.0]:
+		var offset: Vector2 = delta - fa * end
+		var candidate := offset - fb * clampf(fb.dot(offset), -1.0, 1.0)
+		if candidate.length_squared() < closest.length_squared():
+			closest = candidate
+		offset = delta + fb * end
+		candidate = offset - fa * clampf(fa.dot(offset), -1.0, 1.0)
+		if candidate.length_squared() < closest.length_squared():
+			closest = candidate
+	var overlap := 2.0 * RADIUS - closest.length()
+	if overlap <= 0.0:
+		return 0.0
+	var normal := closest.normalized() if closest.length_squared() > 0.000001 else delta.normalized()
+	if normal.is_zero_approx():
+		normal = Vector2.RIGHT
+	var share: float = b.mass / (a.mass + b.mass)
+	a.x -= normal.x * overlap * share
+	a.z -= normal.y * overlap * share
+	b.x += normal.x * overlap * (1.0 - share)
+	b.z += normal.y * overlap * (1.0 - share)
+	var approach_a := Vector2(a.vx, a.vz).dot(normal)
+	var approach_b := -Vector2(b.vx, b.vz).dot(normal)
+	var closing := approach_a + approach_b
+	if closing <= 0.0:
+		return 0.0
+	var hard: bool = closing >= 3.0 and a.protect <= 0.0 and b.protect <= 0.0
+	var power := clampf((closing - 1.5) / 13.5, 0.18, 1.0) if hard else 0.0
+	var impulse := closing * (1.17 + 0.74 * power)
+	a.vx -= normal.x * impulse * share
+	a.vz -= normal.y * impulse * share
+	b.vx += normal.x * impulse * (1.0 - share)
+	b.vz += normal.y * impulse * (1.0 - share)
+	if hard:
+		if approach_a * a.mass >= approach_b * b.mass:
+			_ram(a, b, normal, power)
+		else:
+			_ram(b, a, -normal, power)
+	return power
+
+
+static func _ram(attacker: Dictionary, victim: Dictionary, normal: Vector2, power: float) -> void:
+	var side := _right(forward(victim.yaw)).dot(normal)
+	var direction := -1.0 if side > 0.0 else 1.0
+	var shove := clampf(attacker.mass / victim.mass, 0.65, 1.65) * power
+	var kick := _right(normal) * (direction * 4.5 * shove)
+	victim.vx += kick.x
+	victim.vz += kick.y
+	attacker.hits += 1
+	_impact(attacker, 0.65 * power, -direction * power, 0.045 + 0.055 * power)
+	_impact(victim, power, direction * minf(8.2, 1.1 + 4.8 * shove), 0.12 + 0.22 * power)

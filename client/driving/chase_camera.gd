@@ -1,0 +1,89 @@
+extends Camera3D
+## The camera follows the direction of travel partway into a slide.
+const Drive := preload("res://client/driving/drive_model.gd")
+var _yaw := 0.0
+var _shake := 0.0
+var _started := false
+var _rear := false
+var _falling := false
+var _focus := Vector3.ZERO
+var _penalty := 0
+var _grade := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	near = 0.12
+	far = 800
+	_rng.seed = 924
+
+
+func hit(power: float) -> void:
+	_shake = maxf(power, _shake)
+
+
+func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool) -> void:
+	if s.fall > 0.0 and _started:
+		# Watch the car tumble away from the edge without tumbling with it.
+		_falling = true
+		_focus = _focus.lerp(car + Vector3.UP, 1.0 - exp(-7.0 * delta))
+		if global_position.distance_squared_to(_focus) > 0.05:
+			look_at(_focus)
+		return
+	var velocity := Vector2(s.vx, s.vz)
+	var speed := velocity.length()
+	var angle: float = s.yaw
+	if speed > 5.0:
+		var motion_angle := atan2(-velocity.x, -velocity.y)
+		if absf(angle_difference(angle, motion_angle)) < 1.85:
+			angle = lerp_angle(angle, motion_angle, 0.66)
+	var snap: bool = not _started or rear != _rear or _falling or _penalty != s.penalty_ms
+	_falling = false
+	_penalty = s.penalty_ms
+	_yaw = angle if snap else lerp_angle(_yaw, angle, 1.0 - exp(-8.8 * delta))
+	_rear = rear
+	_started = true
+	var direction := Vector3(-sin(_yaw), 0, -cos(_yaw)) * (-1.0 if rear else 1.0)
+	var distance: float = [6.6, 4.95, 8.3][Profile.camera]
+	var height: float = [3.35, 2.55, 4.6][Profile.camera]
+	var pace := clampf(speed / 37.5, 0.0, 1.0)
+	var goal := clampf(grade, -0.4, 0.4) * (-1.0 if rear else 1.0)
+	_grade = goal if snap else lerpf(_grade, goal, 1.0 - exp(-8.0 * delta))
+	var position_goal := car - direction * (distance + pace * 0.62)
+	position_goal.y += height - clampf(_grade * distance * 0.63, -1.4, 1.4)
+	var aim := car + direction * 5.3 + Vector3.UP * (0.84 + _grade * 3.5)
+	if s.air > 0.0:
+		aim.y -= minf(1.4, s.air * 2.0)
+	if get_viewport().size.x < get_viewport().size.y:
+		position_goal += Vector3.UP * 1.7 - direction * 2.2
+		aim.y += 0.65
+	if not snap:
+		position_goal.y = lerpf(global_position.y, position_goal.y, 1 - exp(-14 * delta))
+	_shake = move_toward(_shake, 0, delta * 2.8)
+	if Profile.shake and _shake > 0:
+		position_goal.x += _rng.randf_range(-0.2, 0.2) * _shake
+		position_goal.y += _rng.randf_range(-0.13, 0.13) * _shake
+	global_position = position_goal
+	look_at(aim)
+	_focus = car + Vector3.UP
+	if snap:
+		reset_physics_interpolation()
+	fov = lerpf(fov, 62 + pace * 10, 1.0 - exp(-4 * delta)) if not snap else 62.0
+
+
+func limit_to_road(track: Dictionary, hint: int) -> void:
+	if _falling:
+		return
+	# Keep the lens clear of roadside scenery and the back of steep crests.
+	var p := global_position
+	var surface := Drive.nearest({"x": p.x, "z": p.z}, track.path, hint)
+	var overlap: float = absf(surface.offset) - track.half_width - 1.6
+	var aim := p - global_basis.z * 10.0
+	if overlap > 0:
+		var side := Vector3(-surface.tangent.y, 0.0, surface.tangent.x)
+		global_position -= side * signf(surface.offset) * overlap
+	var i: int = surface.segment
+	var floor_y := lerpf(track.heights[i], track.heights[(i + 1) % track.path.size()], surface.t)
+	global_position.y = maxf(global_position.y, floor_y + 1.3)
+	if global_position != p:
+		look_at(aim)

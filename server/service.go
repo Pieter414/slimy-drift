@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"golang.org/x/time/rate"
+)
+
+type ipBudget struct {
+	joins  *rate.Limiter
+	active int
+	last   time.Time
+}
+
+type service struct {
+	cfg      config
+	lobby    *lobby
+	stopping chan struct{}
+	drained  chan struct{}
+
+	mu       sync.Mutex
+	budgets  map[netip.Addr]*ipBudget
+	active   int
+	rejected uint64
+}
+
+func newService(c config) *service {
+	return &service{
+		cfg: c, lobby: newLobby(c.maxRooms, c.capacity),
+		stopping: make(chan struct{}), drained: make(chan struct{}),
+		budgets: make(map[netip.Addr]*ipBudget),
+	}
+}
+
+func (s *service) draining() bool {
+	select {
+	case <-s.stopping:
+		return true
+	default:
+		return false
+	}
+}
+
+// HTTP shutdown does not wait for upgraded sockets. Close admission before
+// signaling the writers, then wait until each connection releases its slot.
+func (s *service) shutdown() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	close(s.stopping)
+	if s.active == 0 {
+		close(s.drained)
+	}
+}
+
+func (s *service) reserve(ip netip.Addr, now time.Time) (*ipBudget, int) {
+	if ip.Is6() {
+		ip = netip.PrefixFrom(ip, 64).Masked().Addr()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.draining() || s.active >= s.cfg.maxConnections {
+		s.rejected++
+		return nil, http.StatusServiceUnavailable
+	}
+	b := s.budgets[ip]
+	if b == nil {
+		if len(s.budgets) >= max(256, s.cfg.maxConnections*4) {
+			s.rejected++
+			return nil, http.StatusServiceUnavailable
+		}
+		b = &ipBudget{joins: rate.NewLimiter(1, 16)}
+		s.budgets[ip] = b
+	}
+	b.last = now
+	if b.active >= 32 || !b.joins.AllowN(now, 1) {
+		s.rejected++
+		return nil, http.StatusTooManyRequests
+	}
+	b.active++
+	s.active++
+	return b, 0
+}
+
+func (s *service) release(b *ipBudget) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b.active--
+	s.active--
+	if s.active == 0 && s.draining() {
+		close(s.drained)
+	}
+}
+
+func (s *service) sweep(now time.Time) {
+	s.lobby.expire(now)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ip, b := range s.budgets {
+		if b.active == 0 && now.Sub(b.last) > time.Minute {
+			delete(s.budgets, ip)
+		}
+	}
+}
+
+func (s *service) logStats() {
+	s.mu.Lock()
+	active, rejected := s.active, s.rejected
+	s.mu.Unlock()
+	s.lobby.mu.Lock()
+	rooms, seats := len(s.lobby.rooms), len(s.lobby.sessions)
+	s.lobby.mu.Unlock()
+	slog.Info("lobby status", "connections", active, "rooms", rooms, "seats", seats,
+		"rejected_upgrades_total", rejected)
+}
+
+func (s *service) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws", s.upgrade)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if s.draining() {
+			http.Error(w, "draining", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ready\n"))
+	})
+	return mux
+}
+
+func (s *service) upgrade(w http.ResponseWriter, r *http.Request) {
+	ip, ok := s.cfg.client(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	budget, status := s.reserve(ip, time.Now())
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	defer s.release(budget)
+	// config.client already enforced the exact allowlist including scheme.
+	// The library's pattern matching would also allow the request host.
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	conn.SetReadLimit(1024)
+	p := newPeer()
+	done := make(chan struct{})
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		reason := s.read(conn, p)
+		s.lobby.detach(p, time.Now())
+		p.disconnect(reason)
+	})
+	workers.Go(func() { heartbeat(conn, done) })
+	s.write(conn, p)
+	close(done)
+	conn.CloseNow()
+	workers.Wait()
+}
+
+func (s *service) read(conn *websocket.Conn, p *peer) string {
+	limit := rate.NewLimiter(8, 16)
+	driveLimit := rate.NewLimiter(35, 35)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		kind, data, err := conn.Read(ctx)
+		if err != nil {
+			return ""
+		}
+		ctx = context.Background()
+		if !driveLimit.Allow() {
+			return "rate_limited"
+		}
+		if kind != websocket.MessageText {
+			return "invalid_message"
+		}
+		cmd, reason := decode(data)
+		if reason != "" {
+			return reason
+		}
+		if cmd.Type != "input" && !limit.Allow() {
+			return "rate_limited"
+		}
+		if reason = s.lobby.handle(p, cmd, time.Now()); reason != "" {
+			return reason
+		}
+		if cmd.Type == "leave" {
+			return ""
+		}
+	}
+}
+
+func writeText(conn *websocket.Conn, data []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return conn.Write(ctx, websocket.MessageText, data)
+}
+
+func (s *service) write(conn *websocket.Conn, p *peer) {
+	for {
+		select {
+		case <-s.stopping:
+			conn.Close(websocket.StatusServiceRestart, "server_restart")
+			return
+		case reason := <-p.stop:
+			switch reason {
+			case "":
+				conn.Close(websocket.StatusNormalClosure, "")
+			case "session_replaced":
+				conn.Close(4001, reason)
+			case "slow_consumer":
+				conn.Close(websocket.StatusTryAgainLater, reason)
+			default:
+				// Godot can discard pending text when the CLOSE frame arrives
+				// in the same poll. Include the stable code in both frames.
+				writeText(conn, event{Type: "error", Code: reason}.encode())
+				conn.Close(websocket.StatusPolicyViolation, reason)
+			}
+			return
+		case data := <-p.out:
+			if writeText(conn, data) != nil {
+				return
+			}
+		}
+	}
+}
+
+// Ping waits for a pong. Keep that round trip off the event writer so a
+// high-latency mobile connection can still receive updates immediately.
+func heartbeat(conn *websocket.Conn, done <-chan struct{}) {
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ping.C:
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			err := conn.Ping(ctx)
+			cancel()
+			if err != nil {
+				conn.CloseNow()
+				return
+			}
+		}
+	}
+}

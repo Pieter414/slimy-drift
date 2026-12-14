@@ -1,0 +1,56 @@
+extends RefCounted
+## The same definitions are compiled into the room server.
+const PAINTS := [
+	Color("2487f3"), Color("ffdc42"), Color("ef4358"), Color("15ce9d"),
+	Color("ff8038"), Color("9c65ef"), Color("fff5e2"), Color("ff70af"),
+]
+const PAINT_NAMES := ["Lagoon", "Lemon", "Cherry", "Mint", "Mango", "Ube", "Milk", "Guava"]
+const TYPES := {
+	"grt": "All-rounder", "sprint": "Hot hatch", "tofu": "Drift coupe",
+	"comet": "Roadster", "bison": "Heavyweight", "rocket": "Speedster",
+}
+const ROUTES := {
+	"tide": "Coastal sprint", "mesa": "Desert sweepers", "grove": "Mountain hairpins",
+}
+static var cars: Dictionary = {}
+static var tracks: Dictionary = {}
+
+
+static func _static_init() -> void:
+	for car in _definitions("cars"):
+		cars[car.id] = car
+	for track in _definitions("tracks"):
+		var path := PackedVector2Array()
+		var heights := PackedFloat32Array()
+		for p in track.points:
+			path.append(Vector2(p[0], p[2]))
+			heights.append(p[1])
+		var distance := 0.0
+		for i in path.size():
+			distance += path[i].distance_to(path[i - 1])
+		track.path = path
+		track.heights = heights
+		track.distance = distance
+		# Changing the layout invalidates old ghost paths and time records.
+		track.record_id = "%s_%08x" % [track.id, hash([track.points, track.half_width, track.get("ramps", [])])]
+		tracks[track.id] = track
+
+
+static func _definitions(kind: String) -> Array:
+	var filename := "res://server/data/%s.json" % kind
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(filename))
+	if data is Array and data.size() > 0:
+		return data
+	push_error("Missing game definitions in " + filename)
+	return []
+
+
+static func format_time(ms: int) -> String:
+	if ms < 0:
+		return "DNF"
+	return "%d:%02d.%03d" % [floori(ms / 60000.0), floori(ms / 1000.0) % 60, ms % 1000]
+
+
+static func next_key(collection: Dictionary, key: String, direction: int) -> String:
+	var keys := collection.keys()
+	return keys[posmod(keys.find(key) + direction, keys.size())]

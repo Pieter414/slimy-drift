@@ -1,0 +1,155 @@
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"math"
+)
+
+// Godot imports these same files. A server binary includes its exact race data.
+//
+//go:embed data/*.json
+var data embed.FS
+
+const (
+	defaultCar   = "grt"
+	defaultTrack = "tide"
+	defaultLaps  = 3
+)
+
+type carSpec struct {
+	ID                             string
+	Speed, Accel, Turn, Grip, Mass float64
+	Paint                          int
+}
+
+type segment struct {
+	start, delta, tangent vec
+	lengthSquared         float64
+	height, rise, slope   float64
+}
+
+type circuit struct {
+	ID        string
+	HalfWidth float64 `json:"half_width"`
+	Points    [][3]float64
+	Ramps     []int
+	segments  []segment
+}
+
+type projection struct {
+	point, tangent   vec
+	offset, progress float64
+	height, slope    float64
+	segment          int
+}
+
+var cars, tracks = readCatalog()
+
+func readCatalog() (map[string]*carSpec, map[string]*circuit) {
+	read := func(name string, target any) {
+		raw, err := data.ReadFile("data/" + name + ".json")
+		if err != nil {
+			panic(err)
+		}
+		if err := json.Unmarshal(raw, target); err != nil {
+			panic(err)
+		}
+	}
+	var models []carSpec
+	var paths []circuit
+	read("cars", &models)
+	read("tracks", &paths)
+	cars := make(map[string]*carSpec)
+	tracks := make(map[string]*circuit)
+	for i := range models {
+		m := &models[i]
+		if m.ID == "" || cars[m.ID] != nil || m.Accel <= 0 || m.Turn <= 0 || m.Speed <= 0 ||
+			m.Grip <= 0 || m.Mass <= 0 || m.Paint < 0 || m.Paint > 7 {
+			panic(fmt.Sprintf("invalid or duplicate car %q", m.ID))
+		}
+		cars[m.ID] = m
+	}
+	for i := range paths {
+		path := &paths[i]
+		if path.ID == "" || tracks[path.ID] != nil || path.HalfWidth < 4 ||
+			len(path.Points) < gateCount || len(path.Points)%gateCount != 0 {
+			panic(fmt.Sprintf("invalid or duplicate track %q", path.ID))
+		}
+		for _, lip := range path.Ramps {
+			if lip < 1 || lip >= len(path.Points)-1 {
+				panic(fmt.Sprintf("invalid ramp index %d on %s", lip, path.ID))
+			}
+		}
+		for j, p := range path.Points {
+			q := path.Points[(j+1)%len(path.Points)]
+			start := vec{p[0], p[2]}
+			delta := vec{q[0], q[2]}.sub(start)
+			length := delta.length()
+			if length < 0.001 {
+				panic(fmt.Sprintf("zero length segment %d on %s", j, path.ID))
+			}
+			path.segments = append(path.segments, segment{
+				start: start, delta: delta, tangent: delta.mul(1 / length), lengthSquared: delta.dot(delta),
+				height: p[1], rise: q[1] - p[1], slope: (q[1] - p[1]) / length,
+			})
+		}
+		tracks[path.ID] = path
+	}
+	if cars[defaultCar] == nil || tracks[defaultTrack] == nil {
+		panic("catalog has no default car or circuit")
+	}
+	return cars, tracks
+}
+
+func (c *circuit) grid(id int) body {
+	start := c.segments[0]
+	side := -2.1
+	if id%2 == 0 {
+		side = 2.1
+	}
+	row := (id - 1) / 2
+	pos := start.start.sub(start.tangent.mul(float64(5 + 6*row))).add(start.tangent.right().mul(side))
+	return body{pos: pos, y: c.nearest(pos).height, yaw: math.Atan2(-start.tangent.x, -start.tangent.z)}
+}
+
+func (c *circuit) nearest(pos vec) projection {
+	return c.project(pos, -1)
+}
+
+// A car moves much less than four samples per tick. Reuse the previous
+// neighborhood, and search the full circuit at spawns or after a large jump.
+func (c *circuit) project(pos vec, previous float64) projection {
+	best := math.Inf(1)
+	var near projection
+	n := len(c.segments)
+	start, count := 0, n
+	if previous >= 0 {
+		start, count = int(previous*float64(n))+n-4, 9
+	}
+	edge := false
+	for j := range count {
+		i := (start + j) % n
+		s := c.segments[i]
+		t := clamp(pos.sub(s.start).dot(s.delta)/s.lengthSquared, 0, 1)
+		sample := s.start.add(s.delta.mul(t))
+		delta := pos.sub(sample)
+		if distance := delta.dot(delta); distance < best {
+			best = distance
+			edge = j == 0 || j == count-1
+			near = projection{
+				point: sample, tangent: s.tangent, offset: delta.dot(s.tangent.right()),
+				progress: (float64(i) + t) / float64(len(c.segments)),
+				height:   s.height + s.rise*t, slope: s.slope, segment: i,
+			}
+		}
+	}
+	if previous >= 0 && (edge || best > 144) {
+		return c.nearest(pos)
+	}
+	if near.progress >= 1 {
+		near.progress = 0
+	}
+	return near
+}

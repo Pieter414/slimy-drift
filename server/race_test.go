@@ -1,0 +1,364 @@
+package main
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+func TestRaceInputValidation(t *testing.T) {
+	valid := `{"v":1,"type":"input","seq":1,"steer":-0.35,"throttle":1,"handbrake":false}`
+	if _, code := decode([]byte(valid)); code != "" {
+		t.Fatal(code)
+	}
+	for _, invalid := range []string{
+		`{"v":1,"type":"input","seq":0,"steer":0,"throttle":0,"handbrake":false}`,
+		`{"v":1,"type":"input","seq":1,"steer":0,"throttle":-2,"handbrake":false}`,
+		`{"v":1,"type":"input","seq":1,"steer":1.1,"throttle":0,"handbrake":false}`,
+		`{"v":1,"type":"input","seq":1,"steer":0,"throttle":1,"handbrake":false,"x":50}`,
+		`{"v":1,"type":"input","seq":1,"steer":0,"throttle":1}`,
+		`{"v":1,"type":"start","car":"grt"}`,
+		`{"v":1,"type":"reset","id":2}`,
+	} {
+		if _, code := decode([]byte(invalid)); code != "invalid_message" {
+			t.Errorf("accepted %s", invalid)
+		}
+	}
+}
+
+func TestOrderedGates(t *testing.T) {
+	r := race{track: tracks[defaultTrack], laps: 2}
+	d := racer{previous: .99, body: r.track.grid(1)}
+	cross := func(raw float64) bool {
+		at := raw * float64(len(r.track.segments))
+		part := r.track.segments[int(at)]
+		d.lastPos, d.lastY = d.pos, d.y
+		d.pos = part.start.add(part.delta.mul(at - float64(int(at))))
+		d.y = part.height
+		return r.cross(&d, projection{progress: raw})
+	}
+	cross(.001)
+	for range 10 {
+		cross(.998)
+		cross(.001)
+	}
+	if d.gates != 1 || d.progress > .01 {
+		t.Fatal("repeated start crossing counted as lap")
+	}
+	cross(.2)
+	cross(.251)
+	if d.gates != 1 {
+		t.Fatal("skipped a checkpoint")
+	}
+	d.previous = .001
+	for step := 1; step <= 2000; step++ {
+		finished := cross(float64(step%1000) / 1000)
+		if finished != (step == 2000) {
+			t.Fatalf("bad finish on sample %d", step)
+		}
+	}
+	if d.progress != 2 {
+		t.Fatal("incorrect final distance")
+	}
+}
+
+func TestGateRecovery(t *testing.T) {
+	for id, track := range tracks {
+		t.Run(id, func(t *testing.T) {
+			r := race{track: track, laps: 2, phase: "racing"}
+			d := racer{previous: .999, body: track.grid(1)}
+			r.reset(&d)
+			if d.gates != 0 || d.pos.z != 5 || d.penaltyMS != 2000 {
+				t.Fatal("recovery skipped the start")
+			}
+			steps := len(track.segments) / gateCount
+			for gate := 0; gate < gateCount; gate++ {
+				target := track.segments[gate*steps]
+				raw := float64(gate) / gateCount
+				crossing := projection{progress: raw + .0001}
+				d.previous = wrap(raw-.0001, 1)
+				d.y = target.height
+				d.lastY = target.height
+				d.lastPos = target.start.sub(target.tangent.mul(.5))
+				d.pos = target.start.add(target.tangent.mul(.5))
+				r.cross(&d, crossing)
+				if d.gates != gate+1 {
+					t.Fatalf("did not accept gate %d", gate)
+				}
+				for _, mode := range []string{"wide", "above", "manual"} {
+					next := track.segments[((gate+1)%gateCount)*steps]
+					rawNext := float64((gate+1)%gateCount) / gateCount
+					d.previous = wrap(rawNext-.0001, 1)
+					d.penaltyMS = 0
+					d.pos = next.start.add(next.tangent.mul(.5))
+					d.lastPos = next.start.sub(next.tangent.mul(.5))
+					d.y, d.lastY = next.height, next.height
+					switch mode {
+					case "wide":
+						wide := next.tangent.right().mul(track.HalfWidth + 1)
+						d.pos = d.pos.add(wide)
+						d.lastPos = d.lastPos.add(wide)
+						r.cross(&d, projection{progress: rawNext + .0001})
+					case "above":
+						d.y += 10
+						d.lastY += 10
+						r.cross(&d, projection{progress: rawNext + .0001})
+					case "manual":
+						r.tick += 120
+						r.reset(&d)
+					}
+					if d.gates != gate+1 || d.pos != target.start || d.y != target.height ||
+						d.vel != (vec{}) || d.progress != raw || d.protect != 1.25 || d.penaltyMS != 2000 {
+						t.Fatalf("%s recovery expected gate %d, got %+v", mode, gate, d)
+					}
+				}
+			}
+		})
+	}
+}
+
+func readQueued(t *testing.T, p *peer) event {
+	t.Helper()
+	select {
+	case raw := <-p.out:
+		var msg event
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	default:
+		t.Fatal("missing queued message")
+		return event{}
+	}
+}
+
+func TestRaceLifecycle(t *testing.T) {
+	now := time.Now()
+	l := newLobby(1, 4)
+	a, b := newPeer(), newPeer()
+	request := func(p *peer, fields string) {
+		t.Helper()
+		cmd, code := decode([]byte(`{"v":1,` + fields + `}`))
+		if code != "" {
+			t.Fatal(code)
+		}
+		if code = l.handle(p, cmd, now); code != "" {
+			t.Fatal(code)
+		}
+	}
+	rejected := func(p *peer, fields, reason string) {
+		t.Helper()
+		for len(p.out) > 0 {
+			<-p.out
+		}
+		request(p, fields)
+		if msg := readQueued(t, p); msg.Type != "notice" || msg.Code != reason {
+			t.Fatalf("expected %s, received %s %s", reason, msg.Type, msg.Code)
+		}
+	}
+	request(a, `"type":"create","name":"Host","car":"bison","paint":6`)
+	r := a.seat.room
+	rejected(a, `"type":"start"`, "players_needed")
+	join := command{Type: "join", Name: "Rival", Code: r.code}
+	if code := l.handle(b, join, now); code != "" {
+		t.Fatal(code)
+	}
+	if r.host != 1 || a.seat.paint != 6 || a.seat.car.ID != "bison" || b.seat.car.ID != defaultCar {
+		t.Fatal("invalid initial setup")
+	}
+	rejected(b, `"type":"settings","track":"grove","laps":1`, "host_only")
+	rejected(a, `"type":"settings","track":"grove","laps":0`, "invalid_track")
+	rejected(a, `"type":"settings","track":"missing","laps":1`, "invalid_track")
+	rejected(b, `"type":"car","car":"sprint","paint":8`, "invalid_car")
+	rejected(b, `"type":"car","car":"missing","paint":0`, "invalid_car")
+	rejected(a, `"type":"start"`, "not_ready")
+	const oldReady = `"type":"ready","ready":true,"track":"tide","laps":3`
+	request(a, oldReady)
+	request(a, `"type":"settings","track":"grove","laps":1`)
+	if a.seat.ready || r.track != "grove" || r.laps != 1 {
+		t.Fatal("settings must reset ready flags")
+	}
+	rejected(a, oldReady, "settings_changed")
+	rejected(b, `"type":"ready","ready":true,"track":"grove","laps":3`, "settings_changed")
+	rejected(b, `"type":"ready","ready":true,"track":"tide","laps":1`, "settings_changed")
+	rejected(b, `"type":"ready","ready":true`, "settings_changed")
+	if a.seat.ready || b.seat.ready {
+		t.Fatal("outdated readiness applied")
+	}
+	const ready = `"type":"ready","ready":true,"track":"grove","laps":1`
+	request(a, ready)
+	request(a, `"type":"ready","ready":false`)
+	if a.seat.ready {
+		t.Fatal("withdrawing readiness must remain unconditional")
+	}
+	request(a, ready)
+	request(b, ready)
+	request(b, `"type":"car","car":"comet","paint":0`)
+	if !a.seat.ready || b.seat.ready || b.seat.paint != 0 {
+		t.Fatal("car change affected wrong seat")
+	}
+	request(b, ready)
+	rejected(b, `"type":"start"`, "host_only")
+	request(a, `"type":"start"`)
+	if msg := readQueued(t, b); msg.Type != "room" || msg.Phase != "countdown" {
+		t.Fatal("missing countdown")
+	}
+	if msg := readQueued(t, b); msg.Type != "race" || msg.TimeMS != -3000 || len(msg.Cars) != 2 || msg.Cars[1].Mass != .75 {
+		t.Fatal("bad grid")
+	}
+	if got := l.handle(newPeer(), join, now); got != "race_active" {
+		t.Fatal("late join admitted")
+	}
+	rejected(a, `"type":"rematch"`, "wrong_phase")
+	rejected(b, `"type":"car","car":"grt"`, "wrong_phase")
+
+	// Observe one whole countdown. The room switches phase on tick 180.
+	for tick := 1; tick <= countdownTicks; tick++ {
+		l.advance()
+		for len(a.out) > 0 {
+			<-a.out
+		}
+		if tick == countdownTicks {
+			if msg := readQueued(t, b); msg.Type != "room" || msg.Phase != "racing" {
+				t.Fatal("start not announced")
+			}
+		}
+		if tick%3 == 0 {
+			msg := readQueued(t, b)
+			if msg.Type != "race" || msg.Tick != tick || msg.Cars[0].Z != 5 {
+				t.Fatalf("bad frame at tick %d", tick)
+			}
+		} else if len(b.out) > 0 {
+			t.Fatal("snapshot rate exceeded 20 Hz")
+		}
+	}
+
+	request(a, `"type":"input","seq":2,"steer":0,"throttle":1,"handbrake":false`)
+	request(a, `"type":"input","seq":1,"steer":1,"throttle":-1,"handbrake":false`)
+	for range inputLifetime + 1 {
+		l.advance()
+	}
+	d := r.race.cars[0]
+	if d.seq != 2 || d.vel.z >= 0 || d.vel.x != 0 || d.input.throttle != 0 {
+		t.Fatal("stale controls applied")
+	}
+	request(a, `"type":"reset"`)
+	request(a, `"type":"reset"`)
+	if d.penaltyMS != 2000 || d.vel.length() != 0 || d.pos.x != 0 {
+		t.Fatal("incorrect reset penalty or cooldown")
+	}
+
+	l.detach(a, now)
+	if r.host != 2 {
+		t.Fatal("host failed to migrate")
+	}
+	back := newPeer()
+	if code := l.handle(back, command{Type: "resume", Token: a.seat.token}, now); code != "" {
+		t.Fatal(code)
+	}
+	if d.seq != 0 || d.penaltyMS != 2000 || r.host != 2 || r.race.cars[0] != d {
+		t.Fatal("reconnection lost race state or stole host")
+	}
+	for _, kind := range []string{"welcome", "room", "race"} {
+		if got := readQueued(t, back).Type; got != kind {
+			t.Fatalf("on resume expected %s, got %s", kind, got)
+		}
+	}
+
+	// Give both cars the final gate at the same tick. The reset penalty
+	// determines placement even though the penalized car has a lower ID.
+	for _, driver := range r.race.cars[:2] {
+		driver.gates, driver.previous = gateCount, .9999
+		driver.pos = vec{float64(driver.seat.id*5 - 7), .05}
+		driver.vel = vec{0, -12}
+	}
+	l.advance()
+	results := r.race.snapshot()
+	if results.Phase != "results" || results.Cars[0].Place != 2 || results.Cars[1].Place != 1 ||
+		results.Cars[0].FinishMS-results.Cars[1].FinishMS != 2000 {
+		t.Fatal("finish time or penalty ignored")
+	}
+	rejected(back, `"type":"rematch"`, "host_only")
+	request(b, `"type":"rematch"`)
+	if r.race != nil || back.seat.ready || b.seat.ready || r.host != 2 {
+		t.Fatal("bad rematch")
+	}
+}
+
+func TestRaceTimeout(t *testing.T) {
+	r := race{track: tracks[defaultTrack], phase: "racing", tick: countdownTicks + 60*120 - 1, deadlineMS: 120000, laps: 1}
+	s := seat{id: 1, owner: newPeer(), car: cars[defaultCar]}
+	r.cars[0] = &racer{body: r.track.grid(1), seat: &s, previous: .99}
+	r.step()
+	if r.phase != "results" || r.cars[0].finishMS != -1 || r.snapshot().RemainingMS != 0 {
+		t.Fatal("race did not time out")
+	}
+}
+
+func TestRaceDeparture(t *testing.T) {
+	for _, mode := range []string{"leave", "expiry"} {
+		t.Run(mode, func(t *testing.T) {
+			now := time.Now()
+			l := newLobby(1, 2)
+			host, guest := newPeer(), newPeer()
+			l.handle(host, command{Type: "create", Name: "Starter", Car: "bison"}, now)
+			r := host.seat.room
+			l.handle(guest, command{Type: "join", Name: "Returner", Code: r.code}, now)
+			host.seat.ready, guest.seat.ready = true, true
+			if code := r.start(); code != "" {
+				t.Fatal(code)
+			}
+			r.race.tick = countdownTicks
+			r.race.phase = "racing"
+			driver := r.race.cars[0]
+			driver.vel = vec{1, -30}
+			driver.progress = .7
+			token := host.seat.token
+			if mode == "expiry" {
+				l.detach(host, now)
+				if driver.finishMS != 0 {
+					t.Fatal("retired before grace expired")
+				}
+				now = now.Add(reconnectGrace)
+				l.expire(now)
+			} else {
+				l.handle(host, command{Type: "leave"}, now)
+			}
+			if r.host != 2 || r.seats[0] != nil || l.sessions[token] != nil || driver.vel != (vec{}) {
+				t.Fatal("retirement retained a live seat or its credentials")
+			}
+			l.detach(guest, now)
+			back := newPeer()
+			if code := l.handle(back, command{Type: "resume", Token: guest.seat.token}, now); code != "" {
+				t.Fatal(code)
+			}
+			readQueued(t, back) // private welcome
+			roster := readQueued(t, back)
+			if roster.Host != 2 || len(roster.Players) != 2 || roster.Players[0].Online ||
+				roster.Players[0].Name != "Starter" || roster.Players[0].Car != "bison" ||
+				roster.Players[0].Paint != cars["bison"].Paint {
+				t.Fatal("reconnect lost the retired player's identity")
+			}
+			frame := readQueued(t, back)
+			if len(frame.Cars) != 2 || frame.Cars[0].FinishMS != -1 || frame.Cars[0].Place != 2 || frame.Cars[1].Place != 1 {
+				t.Fatal("retired entrant ranked ahead of an active driver")
+			}
+			if mode == "expiry" {
+				r.race.cars[1].finish(9000)
+				l.advance()
+				l.handle(back, command{Type: "rematch"}, now)
+				var last event
+				for len(back.out) > 0 {
+					last = readQueued(t, back)
+				}
+				if last.Phase != "lobby" || len(last.Players) != 1 || last.Host != 2 {
+					t.Fatal("retired player returned to lobby")
+				}
+			}
+			l.handle(back, command{Type: "leave"}, now)
+			if len(l.rooms) != 0 || len(l.sessions) != 0 {
+				t.Fatal("retirement prevented cleanup")
+			}
+		})
+	}
+}

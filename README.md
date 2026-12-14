@@ -1,0 +1,100 @@
+# Slimmy Drift
+
+A pocket-sized circuit racer for **2–8 friends**. Pick a miniature car, invite
+your friends and try to hold an icy racing line while they try to shove you off it.
+
+![A slime co-driver bouncing over the first jump at Tidepool Bay](docs/media/tidepool.png)
+
+## Start playing
+
+**Solo** — Open `project.godot` in Godot 4.7.2 and press **F5**. Pick a car
+in **Garage**, then **Solo race**. Choose 1–5 laps and up to seven rivals.
+Set **Rivals** to **Time trial** to chase a local best-time ghost. No server is
+needed. A fresh checkout can generate the scenery on first use.
+
+**Two players on this computer** — Run the following from the repository root
+with Go 1.26 or later. Open two game windows using the editor or exported client.
+
+```sh
+go -C server run .
+```
+
+1. Open **Play online**. Use `localhost` in the server field for native builds.
+   The editor already defaults to this address.
+2. Enter a name and **Create room**. The other driver enters the six-character
+   room code and chooses **Join**.
+3. The host chooses the circuit and laps. Everyone presses **Ready**. Each
+   device loads the circuit and cars before it signals readiness.
+4. The host presses **Start race**. After results, the host can take the
+   group back to the lobby for another race.
+
+**Browser preview** — With the matching Godot export templates, Python 3.10+
+and Docker Compose installed, run these commands and open
+[localhost:8080](http://localhost:8080) in two windows.
+
+```sh
+python tools/project.py export Web
+docker compose --profile web up --build -d --wait
+```
+
+The preview also runs the Go server. Stop a standalone server first if it
+already uses port 8787. Shut down the preview with
+`docker compose --profile web down`. The preview binds to loopback.
+Friends on different networks need the same public hostname with HTTPS and
+WSS. The [VPS guide](docs/deployment.md) covers that separate step.
+
+## Race rules
+
+- Drive through the **bright ring** in order. The minimap marks the next one.
+  Seven gates and the lap line make eight scored crossings each lap.
+- Turn in early, lift before a bend, tap the handbrake to swing the tail out,
+  then countersteer. The heavy Frod Bison is hard to move. The light Matsa
+  Comet picks up speed quickly. The Toyoda 86B has the loosest rear end.
+- There are no guardrails. Grass slows you down. Go past it and you tumble
+  off the road. Falling or choosing **Recover** brings you back to the last
+  valid checkpoint with two seconds added.
+- Fastest adjusted time wins. Bumps and drift points are for bragging rights.
+  Online, the first finisher leaves up to 30 seconds for the rest of the field.
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Accelerate / brake and reverse | W / S or ↑ / ↓ | RT / LT |
+| Steer | A / D or ← / → | Left stick |
+| Handbrake | Space | A |
+| Recover | R | Y |
+| Change camera / look back | C / Q | X / RB |
+| Race menu | Esc | Start |
+
+Touch buttons support steering, throttle and drifting together. **Settings**
+includes auto-accelerate, steering sensitivity, rebinding, three cameras, FPS
+limits, 3D resolution, effects and separate volume controls. The race menu
+pauses solo play. An online race continues while the menu is open.
+
+![Track preview and race loading progress](docs/media/loading.png)
+
+## Development
+
+- [Setup, exports and tests](docs/builds.md) for Windows, Linux, macOS, Web,
+  Android and iOS. On Windows set `GODOT_BIN` to the Godot console executable
+  if it is outside your PATH.
+- [Godot AI and Godogen](docs/tooling.md) for optional local editor tools.
+- [Multiplayer protocol](docs/protocol.md) for room ownership, driving input,
+  prediction, reconnects, checkpoints and results.
+- [AGENTS.md](AGENTS.md) for ownership boundaries and checks.
+
+Run `python tools/project.py check` for the full local test suite. It imports
+the client, builds the track cache, compares Godot and Go physics, checks all
+six cars on three circuits and runs an isolated two-client race. GitHub Actions
+runs the checks, builds the Web client and exercises a local proxy.
+
+The Godot client and Go server share [car tuning](server/data/cars.json)
+and [track samples](server/data/tracks.json). Rooms and reconnect tokens live
+in one server process. Restarting it ends active sessions. Settings, personal
+bests and replay data stay on each device.
+
+## Credits
+
+The project generates the car bodies, slime characters, scenery and music
+from its own source. [Godot](client/GODOT_LICENSE.txt) powers the client.
+[Nunito](client/ui/fonts/OFL.txt) is distributed under the SIL Open Font License.
+See [tooling](docs/tooling.md) for the editor dependencies and their licenses.

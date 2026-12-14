@@ -1,0 +1,139 @@
+extends Node3D
+## The simulation runs on the circuit's horizontal projection. Sample the
+## surface under each car for pitch, wheel travel and the chase camera.
+signal hit(id: int, power: float)
+signal landed(id: int, power: float)
+const Vehicle := preload("res://client/vehicles/vehicle.gd")
+const Drive := preload("res://client/driving/drive_model.gd")
+const Data := preload("res://client/game/catalog.gd")
+const CORNERS := [Vector2(-.86, -1.35), Vector2(.86, -1.35), Vector2(-.86, 1.35), Vector2(.86, 1.35)]
+
+var vehicles := {}
+var road := {}
+var _path: PackedVector2Array
+var _heights: PackedFloat32Array
+var _width := 0.0
+var _motion := {}
+var _ghost: Vehicle
+
+
+func setup(track: Dictionary, players: Array[Dictionary]) -> void:
+	_path = track.path
+	_heights = track.heights
+	_width = track.half_width
+	for p in players:
+		var car := Vehicle.new()
+		car.name = "Car%d" % p.id
+		add_child(car)
+		car.set_effects(Profile.effects)
+		car.setup(p.car, Data.PAINTS[p.paint])
+		vehicles[p.id] = car
+		_motion[p.id] = {"velocity": Vector3.ZERO, "crash": 0.0, "penalty": 0, "air": 0.0}
+	Profile.changed.connect(_effects)
+
+
+func _effects() -> void:
+	for car in vehicles.values():
+		car.set_effects(Profile.effects)
+
+
+func add_ghost(model: String) -> void:
+	_ghost = Vehicle.new()
+	_ghost.name = "PersonalBest"
+	add_child(_ghost)
+	_ghost.setup(model, Color.WHITE, true)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.34, 1.0, 0.83, 0.30)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for piece in _ghost.find_children("*", "GeometryInstance3D", true, false):
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if piece.name == "ContactShadow":
+			piece.hide()
+		else:
+			piece.material_override = mat
+	_ghost.hide()
+
+
+func move_ghost(pose: Dictionary, driver: Dictionary) -> void:
+	if not _ghost:
+		return
+	_ghost.visible = Profile.show_ghost and not pose.is_empty() and Vector2(
+		pose.x - driver.x, pose.z - driver.z
+	).length_squared() > 2.5
+	if _ghost.visible:
+		_ghost.transform = _project(0, pose)
+
+
+func _project(id: int, s: Dictionary) -> Transform3D:
+	var hint: int = road[id].segment if id in road else -1
+	var near := Drive.nearest(s, _path, hint)
+	var i: int = near.segment
+	var j: int = (i + 1) % _path.size()
+	var height := lerpf(_heights[i], _heights[j], near.t)
+	var slope := (_heights[j] - _heights[i]) / _path[i].distance_to(_path[j])
+	var normal := Vector3(-near.tangent.x * slope, 1, -near.tangent.y * slope).normalized()
+	var heading := Drive.forward(s.yaw)
+	var forward := Vector3(heading.x, 0, heading.y).slide(normal).normalized()
+	near.grade = slope * heading.dot(near.tangent)
+	near.height = height
+	road[id] = near
+	var pose := Basis(forward.cross(normal), normal, -forward)
+	if s.air > 0:
+		# A spinning body can rotate through a complete forward somersault.
+		pose = Basis.from_euler(Vector3(s.pitch, s.yaw, s.fall * 6.0))
+		height = s.y
+	return Transform3D(pose, Vector3(s.x, height + 0.022, s.z))
+
+
+func _contacts(transform_on_road: Transform3D, near: Dictionary) -> Vector4:
+	var heights := Vector4.ZERO
+	# The outer 88 cm of each side are striped rumble strips.
+	if absf(near.offset) < _width - 2.7 and absf(near.grade) < 0.003:
+		return heights
+	for k in 4:
+		var corner: Vector2 = CORNERS[k]
+		var p := transform_on_road * Vector3(corner.x, 0, corner.y)
+		var part := Drive.nearest({"x": p.x, "z": p.z}, _path, near.segment)
+		var i: int = part.segment
+		var h := lerpf(_heights[i], _heights[(i + 1) % _path.size()], part.t)
+		if absf(part.offset) > _width - 0.88:
+			h += 0.035 + 0.03 * sin(part.t * TAU * 3.0)
+		heights[k] = clampf(h + 0.022 - p.y, -0.13, 0.13)
+	return heights
+
+
+func move_car(s: Dictionary, dt: float, is_local := true) -> void:
+	var car: Vehicle = vehicles[s.id]
+	# The server takes finished cars out of collisions at the line.
+	# A parked rival there would hide the final ring from following drivers.
+	car.visible = is_local or s.finish_ms == 0
+	if not car.visible:
+		return
+	var prev: Dictionary = _motion[s.id]
+	var first: bool = s.id not in road
+	car.transform = _project(s.id, s)
+	var reset: bool = first or s.penalty_ms != prev.penalty
+	if reset:
+		car.reset_physics_interpolation()
+	var velocity := Vector3(s.vx, s.vy, s.vz)
+	var local := car.basis.inverse() * velocity
+	var change: Vector3 = car.basis.inverse() * (velocity - prev.velocity)
+	var acceleration := clampf(-change.z / (dt * 18.0), -1, 1)
+	if s.crash > prev.crash + 0.08:
+		car.crash(s.crash, change)
+		hit.emit(s.id, s.crash)
+	if s.air > 0:
+		car.set_airborne(maxf(0.08, absf(s.y - road[s.id].height)))
+	else:
+		car.set_airborne(0.0)
+		car.set_wheel_heights(_contacts(car.transform, road[s.id]))
+		if prev.air > 0.05 and not reset:
+			var power := clampf((s.vy - prev.velocity.y) / 12.0, 0.25, 1.0)
+			car.landing(power)
+			landed.emit(s.id, power)
+	car.animate(dt, -local.z, s.steer, signf(local.x) * s.drifting, acceleration, s.braking)
+	prev.velocity = velocity
+	prev.crash = s.crash
+	prev.penalty = s.penalty_ms
+	prev.air = s.air

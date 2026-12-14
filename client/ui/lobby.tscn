@@ -1,0 +1,328 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://client/ui/lobby.gd" id="1_lobby"]
+[ext_resource type="Theme" path="res://client/ui/lobby_theme.tres" id="2_theme"]
+[ext_resource type="Texture2D" path="res://client/ui/art/lagoon.svg" id="3_sky"]
+[ext_resource type="Script" path="res://client/ui/hero.gd" id="4_hero"]
+[ext_resource type="Texture2D" path="res://client/ui/art/ripples.svg" id="5_splash"]
+[ext_resource type="Texture2D" path="res://client/ui/art/mascot.svg" id="6_mascot"]
+[ext_resource type="Texture2D" path="res://client/ui/art/arrow.svg" id="8_arrow"]
+[ext_resource type="Texture2D" path="res://client/ui/art/copy.svg" id="9_copy"]
+[ext_resource type="Texture2D" path="res://client/ui/art/wave.svg" id="10_wave"]
+[ext_resource type="Texture2D" path="res://client/ui/art/check.svg" id="11_check"]
+
+[node name="Lobby" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_lobby")
+
+[node name="Lagoon" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("3_sky")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Stage" type="CenterContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Layout" type="BoxContainer" parent="Stage"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 52
+alignment = 1
+
+[node name="Hero" type="Control" parent="Stage/Layout"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 530)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+mouse_filter = 2
+accessibility_name = "Slimmy Drift"
+script = ExtResource("4_hero")
+
+[node name="Art" type="Node2D" parent="Stage/Layout/Hero"]
+
+[node name="Ripples" type="Sprite2D" parent="Stage/Layout/Hero/Art"]
+position = Vector2(0, 340)
+scale = Vector2(0.5, 0.5)
+texture = ExtResource("5_splash")
+centered = false
+
+[node name="Mascot" type="Sprite2D" parent="Stage/Layout/Hero/Art"]
+position = Vector2(45, 228)
+scale = Vector2(0.5, 0.5)
+texture = ExtResource("6_mascot")
+centered = false
+
+[node name="Setup" type="PanelContainer" parent="Stage/Layout"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(456, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+
+[node name="Options" type="VBoxContainer" parent="Stage/Layout/Setup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="CourseHeader" type="Label" parent="Stage/Layout/Setup/Options"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 32
+text = "Race setup"
+
+[node name="Card" type="PanelContainer" parent="Stage/Layout"]
+custom_minimum_size = Vector2(456, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+
+[node name="Body" type="VBoxContainer" parent="Stage/Layout/Card"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Entry" type="VBoxContainer" parent="Stage/Layout/Card/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 19
+
+[node name="Heading" type="Label" parent="Stage/Layout/Card/Body/Entry"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+text = "Play together"
+horizontal_alignment = 1
+
+[node name="Server" type="LineEdit" parent="Stage/Layout/Card/Body/Entry"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+accessibility_name = "Game server"
+placeholder_text = "Server host   ·   play.example.com"
+max_length = 255
+clear_button_enabled = true
+virtual_keyboard_type = 5
+theme_override_font_sizes/font_size = 17
+
+[node name="Name" type="VBoxContainer" parent="Stage/Layout/Card/Body/Entry"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Label" type="Label" parent="Stage/Layout/Card/Body/Entry/Name"]
+layout_mode = 2
+text = "Display name"
+
+[node name="PlayerName" type="LineEdit" parent="Stage/Layout/Card/Body/Entry/Name"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 62)
+layout_mode = 2
+accessibility_name = "Display name"
+placeholder_text = "Pick a name"
+max_length = 16
+clear_button_enabled = true
+
+[node name="Create" type="Button" parent="Stage/Layout/Card/Body/Entry"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 65)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Primary"
+accessibility_name = "Create room"
+text = "+  Create room"
+
+[node name="Divider" type="HBoxContainer" parent="Stage/Layout/Card/Body/Entry"]
+layout_mode = 2
+theme_override_constants/separation = 15
+
+[node name="Left" type="ColorRect" parent="Stage/Layout/Card/Body/Entry/Divider"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+color = Color(0.85, 0.80, 0.86, 1)
+
+[node name="Or" type="Label" parent="Stage/Layout/Card/Body/Entry/Divider"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "or join a room"
+
+[node name="Right" type="ColorRect" parent="Stage/Layout/Card/Body/Entry/Divider"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+color = Color(0.85, 0.80, 0.86, 1)
+
+[node name="Invite" type="HBoxContainer" parent="Stage/Layout/Card/Body/Entry"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="InviteCode" type="LineEdit" parent="Stage/Layout/Card/Body/Entry/Invite"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 62)
+layout_mode = 2
+size_flags_horizontal = 3
+accessibility_name = "Six-character room code"
+placeholder_text = "Room code"
+max_length = 6
+
+[node name="Join" type="Button" parent="Stage/Layout/Card/Body/Entry/Invite"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(134, 0)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "Join"
+icon = ExtResource("8_arrow")
+icon_alignment = 2
+
+[node name="Room" type="VBoxContainer" parent="Stage/Layout/Card/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Header" type="HBoxContainer" parent="Stage/Layout/Card/Body/Room"]
+layout_mode = 2
+
+[node name="Heading" type="Label" parent="Stage/Layout/Card/Body/Room/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Heading"
+text = "Your room"
+
+[node name="Leave" type="Button" parent="Stage/Layout/Card/Body/Room/Header"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 46)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Quiet"
+text = "Leave"
+
+[node name="Invite" type="HBoxContainer" parent="Stage/Layout/Card/Body/Room"]
+layout_mode = 2
+
+[node name="Code" type="VBoxContainer" parent="Stage/Layout/Card/Body/Room/Invite"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = -5
+
+[node name="Label" type="Label" parent="Stage/Layout/Card/Body/Room/Invite/Code"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "Room code"
+
+[node name="RoomCode" type="Label" parent="Stage/Layout/Card/Body/Room/Invite/Code"]
+unique_name_in_owner = true
+layout_mode = 2
+auto_translate_mode = 2
+theme_type_variation = &"Heading"
+theme_override_colors/font_color = Color(0.40, 0.25, 0.8, 1)
+theme_override_font_sizes/font_size = 34
+text = "ABC234"
+
+[node name="Copy" type="Button" parent="Stage/Layout/Card/Body/Room/Invite"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(113, 46)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_default_cursor_shape = 2
+accessibility_name = "Copy room code"
+theme_type_variation = &"Quiet"
+text = "Copy"
+icon = ExtResource("9_copy")
+
+[node name="CopyTimer" type="Timer" parent="Stage/Layout/Card/Body/Room/Invite"]
+unique_name_in_owner = true
+wait_time = 1.5
+one_shot = true
+
+[node name="Count" type="Label" parent="Stage/Layout/Card/Body/Room"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Players"
+
+[node name="Roster" type="VBoxContainer" parent="Stage/Layout/Card/Body/Room"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 3
+
+[node name="Actions" type="HBoxContainer" parent="Stage/Layout/Card/Body/Room"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Wave" type="Button" parent="Stage/Layout/Card/Body/Room/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(164, 60)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "Wave"
+icon = ExtResource("10_wave")
+
+[node name="WaveCooldown" type="Timer" parent="Stage/Layout/Card/Body/Room/Actions"]
+unique_name_in_owner = true
+wait_time = 0.5
+one_shot = true
+
+[node name="Ready" type="Button" parent="Stage/Layout/Card/Body/Room/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Primary"
+text = "Ready"
+icon = ExtResource("11_check")
+
+[node name="Status" type="Label" parent="Stage/Layout/Card/Body"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(384, 0)
+layout_mode = 2
+accessibility_live = 1
+theme_type_variation = &"Caption"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Cancel" type="Button" parent="Stage/Layout/Card/Body"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Quiet"
+text = "Cancel"
+
+[node name="Back" type="Button" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -134.0
+offset_top = 18.0
+offset_right = -18.0
+offset_bottom = 64.0
+grow_horizontal = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Quiet"
+text = "Back"

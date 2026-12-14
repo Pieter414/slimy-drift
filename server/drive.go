@@ -1,0 +1,290 @@
+package main
+
+import "math"
+
+// Keep the fixed-step model in sync with client/driving/drive_model.gd.
+// Coordinates are XZ meters. Godot's positive Y rotation turns left.
+const (
+	dt       = 1.0 / 60
+	axle     = 1.35 // meters from the center of mass to each axle
+	radius   = 1.05
+	shoulder = 2.6
+	gravity  = 20.0
+	fallTime = 1.35
+)
+
+type vec struct{ x, z float64 }
+
+func (v vec) add(w vec) vec           { return vec{v.x + w.x, v.z + w.z} }
+func (v vec) sub(w vec) vec           { return vec{v.x - w.x, v.z - w.z} }
+func (v vec) mul(f float64) vec       { return vec{v.x * f, v.z * f} }
+func (v vec) dot(w vec) float64       { return v.x*w.x + v.z*w.z }
+func (v vec) right() vec              { return vec{-v.z, v.x} }
+func (v vec) length() float64         { return math.Sqrt(v.dot(v)) }
+func forward(yaw float64) vec         { return vec{-math.Sin(yaw), -math.Cos(yaw)} }
+func clamp(x, lo, hi float64) float64 { return min(hi, max(lo, x)) }
+func wrap(x, period float64) float64  { return x - period*math.Floor(x/period) }
+
+type controls struct {
+	throttle  float64
+	steer     float64
+	handbrake bool
+}
+
+type body struct {
+	pos, vel                   vec
+	lastPos                    vec
+	lastY                      float64
+	y, vy, pitch, air, fall    float64
+	offroad                    bool
+	yaw, yawRate, steer        float64
+	mass                       float64
+	spin, stun, protect, crash float64
+	drifting                   float64
+	braking                    bool
+	hits                       int
+}
+
+func (b *body) drive(car *carSpec, in controls) {
+	b.mass = car.Mass
+	b.lastPos = b.pos
+	b.lastY = b.y
+	b.protect = max(0, b.protect-dt)
+	b.stun = max(0, b.stun-dt)
+	if b.protect < .2 {
+		b.crash = max(0, b.crash-3.5*dt)
+	}
+	if b.air > 0 {
+		// Allow only a little attitude control in flight. Tire forces and
+		// throttle cannot change the trajectory once the wheels leave.
+		turn := -in.steer * .45
+		if b.fall > 0 {
+			turn = 0
+		}
+		b.yawRate += (turn - b.yawRate) * (1 - math.Exp(-4*dt))
+		b.yaw = wrap(b.yaw+(b.yawRate+b.spin)*dt+math.Pi, 2*math.Pi) - math.Pi
+		b.pos = b.pos.add(b.vel.mul(dt))
+		b.drifting, b.braking = 0, false
+		return
+	}
+	if b.stun > 0 {
+		in.throttle *= .2
+		in.steer *= .2
+		in.handbrake = false
+	}
+	response := 13.0
+	if math.Abs(in.steer) < .01 {
+		response = 19
+	}
+	b.steer += (in.steer - b.steer) * (1 - math.Exp(-response*dt))
+
+	f := forward(b.yaw)
+	longitudinal, lateral := b.vel.dot(f), b.vel.dot(f.right())
+	omega := -b.yawRate // positive when steering right
+	speed := math.Abs(longitudinal)
+	sliding := in.handbrake && longitudinal > 4
+	opposite := in.throttle*longitudinal < 0
+	b.braking = in.handbrake || opposite
+	drive := in.throttle * car.Accel
+	if opposite {
+		drive = 28 * in.throttle
+	} else if in.throttle < 0 {
+		drive *= .60
+	}
+	// Sideways momentum still costs speed in a sustained powerslide.
+	dragSpeed := max(speed, .88*b.vel.length())
+	drag := car.Accel * math.Pow(dragSpeed/car.Speed, 3)
+	if longitudinal <= 0 {
+		drag = -car.Accel * .6 * math.Pow(speed/12, 3)
+	}
+	thrust := drive - clamp(drag, -40, 40)
+	if b.offroad {
+		if !opposite {
+			thrust -= drive * .45
+		}
+		thrust -= longitudinal * .43
+	}
+	transfer := 0.0
+	if longitudinal != 0 {
+		transfer = clamp(-thrust*math.Copysign(1, longitudinal)*.0018, -.035, .055)
+	}
+
+	// Single-track tire forces from front and rear slip angles. The steering
+	// rack limits wheel angle at speed. Braking transfers weight to the front.
+	rolling := max(5, speed)
+	rack := car.Turn * 2 * axle / max(8, speed) / (1 + .40*math.Pow(speed/car.Speed, 2))
+	wheel := b.steer * min(.58, rack)
+	frontSlip := math.Atan2(lateral+axle*omega-wheel*longitudinal, rolling)
+	rearSlip := math.Atan2(lateral-axle*omega, rolling)
+	grip := car.Grip
+	if b.stun > 0 {
+		grip *= .18
+	}
+	if opposite || b.offroad {
+		grip *= 1.48
+	}
+	front := -grip * clamp(frontSlip*rolling, -11, 11) * (1 + transfer)
+	rear := -grip * clamp(rearSlip*rolling, -11, 11) * (1 - transfer)
+	target := wheel * longitudinal / (2 * axle)
+	assist := 17.0
+	if sliding {
+		front *= .82
+		rear *= .16
+		assist = 21
+		target *= 1.26
+	}
+	// Tire torque and assisted countersteer stabilize a powered slide.
+	ratio := clamp(lateral/rolling, -1.2, 1.2)
+	counter := ratio * math.Abs(ratio) * assist
+	omega += dt * ((front-rear)*.19 + (target-omega)*10 + counter)
+	b.yawRate = -omega
+	b.yaw = wrap(b.yaw+(b.yawRate+b.spin)*dt+math.Pi, 2*math.Pi) - math.Pi
+	b.spin *= math.Exp(-5 * dt)
+	longitudinal += thrust * dt
+	losses := math.Abs(front*wheel) * .18
+	if math.Abs(in.throttle) < .01 {
+		losses += .7
+	}
+	if in.handbrake {
+		losses += 1.6
+	}
+	longitudinal -= clamp(longitudinal, -losses*dt, losses*dt)
+	sideEnergy := lateral * lateral
+	lateral += dt * (front + rear) * .5
+	if in.throttle > 0 && longitudinal > 0 && !b.offroad {
+		retained := .45
+		if sliding {
+			retained = .72
+		}
+		longitudinal = math.Sqrt(longitudinal*longitudinal + retained*max(0, sideEnergy-lateral*lateral))
+	}
+	b.vel = f.mul(longitudinal).add(f.right().mul(lateral))
+	b.pos = b.pos.add(b.vel.mul(dt))
+	b.drifting = 0
+	if longitudinal > 6 && b.stun == 0 {
+		slip := math.Atan2(math.Abs(lateral), longitudinal)
+		b.drifting = clamp((slip-.11)/.45, 0, 1)
+	}
+}
+
+func (b *body) impact(power, spin, stun float64) {
+	b.crash, b.spin, b.stun, b.protect = power, spin, stun, .50
+}
+
+func (b *body) surface(track *circuit, near projection) {
+	along := b.vel.dot(near.tangent)
+	offset := math.Abs(near.offset)
+	if b.air > 0 {
+		b.air += dt
+		b.vy -= gravity * dt
+		b.y += b.vy * dt
+		if b.fall > 0 {
+			b.fall += dt
+			b.pitch = wrap(b.pitch-5.5*dt+math.Pi, 2*math.Pi) - math.Pi
+			return
+		}
+		if b.y > near.height {
+			b.pitch = math.Atan2(b.vy, max(8, b.vel.length()))
+			return
+		}
+	}
+	// Grass gives drivers a short chance to recover. Beyond it they
+	// tumble under gravity until the race restores their saved gate.
+	if offset > track.HalfWidth+shoulder {
+		b.air = max(b.air, dt)
+		b.fall, b.offroad, b.crash = dt, false, 1
+		b.spin = math.Copysign(7.5, near.offset)
+		b.vy = min(2.5, b.vy)
+		return
+	}
+	b.air, b.y, b.vy = 0, near.height, along*near.slope
+	b.pitch = math.Atan(near.slope * forward(b.yaw).dot(near.tangent))
+	b.offroad = offset > track.HalfWidth
+	if b.offroad || along < 8 {
+		return
+	}
+	for _, k := range track.Ramps {
+		if k != near.segment && k != near.segment+1 {
+			continue
+		}
+		lip := track.segments[k]
+		tangent := track.segments[k+1].start.sub(track.segments[k-1].start)
+		if b.lastPos.sub(lip.start).dot(tangent) < 0 && b.pos.sub(lip.start).dot(tangent) >= 0 {
+			b.air, b.y, b.vy = dt, lip.height, clamp(along*.28, 5.5, 9)
+			b.pitch = math.Atan2(b.vy, along)
+			return
+		}
+	}
+}
+
+// Cars are 4.1 m capsules with a two-meter spine. The shortest distance
+// between spines determines the collision normal even for a side swipe.
+func collide(a, b *body) {
+	if a.fall > 0 || b.fall > 0 || a.protect > .5 || b.protect > .5 || math.Abs(a.y-b.y) > 1.55 {
+		return
+	}
+	delta := b.pos.sub(a.pos)
+	if delta.dot(delta) > 17 {
+		return
+	}
+	fa, fb := forward(a.yaw), forward(b.yaw)
+	closest := delta
+	for _, end := range []float64{-1, 1} {
+		offset := delta.sub(fa.mul(end))
+		candidate := offset.sub(fb.mul(clamp(fb.dot(offset), -1, 1)))
+		if candidate.dot(candidate) < closest.dot(closest) {
+			closest = candidate
+		}
+		offset = delta.add(fb.mul(end))
+		candidate = offset.sub(fa.mul(clamp(fa.dot(offset), -1, 1)))
+		if candidate.dot(candidate) < closest.dot(closest) {
+			closest = candidate
+		}
+	}
+	overlap := 2*radius - closest.length()
+	if overlap <= 0 {
+		return
+	}
+	if closest.dot(closest) <= .000001 {
+		closest = delta
+	}
+	n := vec{1, 0}
+	if length := closest.length(); length > 0 {
+		n = closest.mul(1 / length)
+	}
+	share := b.mass / (a.mass + b.mass)
+	a.pos = a.pos.sub(n.mul(overlap * share))
+	b.pos = b.pos.add(n.mul(overlap * (1 - share)))
+	approachA, approachB := a.vel.dot(n), -b.vel.dot(n)
+	closing := approachA + approachB
+	if closing <= 0 {
+		return
+	}
+	// Use a softer impulse during the recovery window to prevent stun chains.
+	power := 0.0
+	if closing >= 3 && a.protect == 0 && b.protect == 0 {
+		power = clamp((closing-1.5)/13.5, .18, 1)
+	}
+	impulse := closing * (1.17 + .74*power)
+	a.vel = a.vel.sub(n.mul(impulse * share))
+	b.vel = b.vel.add(n.mul(impulse * (1 - share)))
+	if power > 0 {
+		if approachA*a.mass >= approachB*b.mass {
+			ram(a, b, n, power)
+		} else {
+			ram(b, a, n.mul(-1), power)
+		}
+	}
+}
+
+func ram(attacker, victim *body, normal vec, power float64) {
+	direction := 1.0
+	if forward(victim.yaw).right().dot(normal) > 0 {
+		direction = -1
+	}
+	shove := clamp(attacker.mass/victim.mass, .65, 1.65) * power
+	victim.vel = victim.vel.add(normal.right().mul(direction * 4.5 * shove))
+	attacker.hits++
+	attacker.impact(.65*power, -direction*power, .045+.055*power)
+	victim.impact(power, direction*min(8.2, 1.1+4.8*shove), .12+.22*power)
+}
