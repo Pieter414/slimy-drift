@@ -10,46 +10,130 @@ const CORAL := Color("ff977c")
 const ORIGIN := Vector2.ZERO
 
 var scale := 1.0
-var gyro_caption := ""
+var gyro_caption := "":
+	set(value):
+		if gyro_caption != value:
+			gyro_caption = value
+			if _pads.has("gyro"):
+				_pads.gyro.queue_redraw()
 var _font := UI.STYLE.get_font("font", "Heading")
 var _glass := UI.shape(GLASS, 26, 3)
 var _gold := UI.shape(Color(UI.HONEY, 0.94), 26, 3)
 var _pressed := UI.shape(UI.MINT, 26, 3)
 var _shadow := UI.shape(SHADE, 26)
 
+# Each target owns its cached draw commands. Only the analog pad also has
+# moving parts, which use canvas transforms rather than new geometry.
+class Pad extends Node2D:
+	var active := false
+	var hints := 0
+
+var _pads: Dictionary[String, Pad] = {}
+var _indicator: Node2D
+var _knob: Node2D
+
 
 func _init() -> void:
 	_glass.border_color = EDGE
 
 
-func draw(
-	canvas: Control, key: String, area: Rect2, active: bool, axes: Vector2, mask: int, grip: Vector2
-) -> void:
+func layout(parent: Control, areas: Dictionary, factor: float) -> void:
+	for pad in _pads.values():
+		pad.hide()
+		pad.queue_free()
+	_pads.clear()
+	scale = factor
 	if scale <= 0:
 		return
-	canvas.draw_set_transform(area.get_center(), 0, Vector2.ONE * scale)
+	for key in areas:
+		var area: Rect2 = areas[key]
+		var pad := Pad.new()
+		pad.show_behind_parent = true # The drift gesture rings sit above the controls.
+		pad.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		pad.position = area.get_center()
+		pad.scale = Vector2.ONE * scale
+		pad.draw.connect(_draw_pad.bind(pad, key, area.size / scale))
+		parent.add_child(pad)
+		_pads[key] = pad
+		if key in ["slide", "stick", "wheel"]:
+			_indicator = Node2D.new()
+			_indicator.draw.connect(_draw_indicator.bind(key))
+			pad.add_child(_indicator)
+			_knob = Node2D.new()
+			_knob.draw.connect(func(): _thumb(_knob, ORIGIN, pad.active))
+			pad.add_child(_knob)
+
+
+func update(
+	key: String, allowed: bool, active: bool, axes: Vector2, mask: int, grip: Vector2
+) -> void:
+	var pad := _pads[key]
+	pad.visible = allowed
+	if not allowed:
+		return
+	if active != pad.active:
+		pad.active = active
+		pad.queue_redraw()
+		if key in ["slide", "stick", "wheel"]:
+			_knob.queue_redraw()
+	var knob := ORIGIN
 	match key:
-		"stick": _stick(canvas, axes, active, mask)
-		"wheel": _wheel(canvas, axes.x, active, mask, grip)
-		"slide": _slide(canvas, axes.x, active, mask)
-		_: _button(canvas, key, area.size / scale, active)
-	canvas.draw_set_transform(ORIGIN)
+		"slide":
+			knob.x = 132 * Layout.SLIDE_TRAVEL * axes.x
+			if axes.x <= -0.58: mask &= ~Crew.LEFT
+			if axes.x >= 0.58: mask &= ~Crew.RIGHT
+		"stick":
+			knob = Vector2(axes.x, -axes.y).limit_length() * (110 * Layout.STICK_TRAVEL)
+			if knob.x <= -44: mask &= ~Crew.LEFT
+			if knob.x >= 44: mask &= ~Crew.RIGHT
+			if knob.y <= -38: mask &= ~Crew.GAS
+			if knob.y >= 38: mask &= ~Crew.BRAKE
+		"wheel":
+			pad.rotation = axes.x * Layout.WHEEL_LOCK
+			_knob.rotation = -pad.rotation
+			_indicator.visible = active and grip != ORIGIN
+			_indicator.position = grip.normalized().rotated(-pad.rotation) * 89
+		_: return
+	if pad.hints != mask:
+		pad.hints = mask
+		pad.queue_redraw()
+	if key != "wheel":
+		_knob.position = knob
+		_indicator.visible = active and knob != ORIGIN
+		if _indicator.visible:
+			_indicator.rotation = knob.angle()
+			_indicator.scale.x = knob.length() / 90.0
 
 
-func _text(canvas: Control, label: String, at: Vector2, px: int, color: Color) -> void:
+func _draw_indicator(key: String) -> void:
+	match key:
+		"wheel": _indicator.draw_circle(ORIGIN, 11, UI.MINT, true, -1, true)
+		"slide": _indicator.draw_line(ORIGIN, Vector2.RIGHT * 90, UI.MINT, 7, true)
+		"stick": _indicator.draw_line(ORIGIN, Vector2.RIGHT * 90, Color(UI.MINT, 0.62), 11, true)
+
+
+func _draw_pad(pad: Pad, key: String, extent: Vector2) -> void:
+	match key:
+		"stick": _stick(pad, pad.active, pad.hints)
+		"wheel": _wheel(pad, pad.active, pad.hints)
+		"slide": _slide(pad, pad.hints)
+		_: _button(pad, key, extent, pad.active)
+
+
+func _text(canvas: CanvasItem, label: String, at: Vector2, px: int, color: Color) -> void:
 	var extent := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, px)
 	var start := (at + Vector2(-extent.x * 0.5, px * 0.34)).round()
 	canvas.draw_string(_font, start, label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
 
 
-func _arrow(canvas: Control, at: Vector2, dir: Vector2, length: float, ink: Color) -> void:
+func _arrow(canvas: CanvasItem, at: Vector2, dir: Vector2, length: float, ink: Color) -> void:
 	var back := at - dir * (length * 0.52)
 	var side := dir.orthogonal() * length
 	var pts := PackedVector2Array([back - side, back + dir * length, back + side])
 	canvas.draw_polyline(pts, ink, length * 0.5, true)
 
 
-func _button(canvas: Control, key: String, extent: Vector2, active: bool) -> void:
+func _button(canvas: CanvasItem, key: String, extent: Vector2, active: bool) -> void:
 	var pad := Rect2(extent * -0.5, extent)
 	var ink := UI.INK if active or key == "gas" else UI.PAPER
 	if not active:
@@ -83,7 +167,7 @@ func _button(canvas: Control, key: String, extent: Vector2, active: bool) -> voi
 			_text(canvas, "Horn", Vector2(15, 0), 20, ink)
 
 
-func _thumb(canvas: Control, at: Vector2, active: bool) -> void:
+func _thumb(canvas: CanvasItem, at: Vector2, active: bool) -> void:
 	canvas.draw_circle(at + Vector2(0, 3), 35, SHADE, true, -1, true)
 	canvas.draw_circle(at, 34, UI.INK, true, -1, true)
 	canvas.draw_circle(at, 30, UI.MINT if active else UI.HONEY, true, -1, true)
@@ -92,64 +176,52 @@ func _thumb(canvas: Control, at: Vector2, active: bool) -> void:
 	canvas.draw_arc(at + Vector2(0, 1), 9, 0.46, PI - 0.46, 12, UI.INK, 3.5, true)
 
 
-func _base(canvas: Control, active: bool) -> void:
+func _base(canvas: CanvasItem, active: bool) -> void:
 	canvas.draw_circle(ORIGIN, 108, GLASS, true, -1, true)
 	canvas.draw_arc(ORIGIN, 108, 0, TAU, 80, UI.MINT if active else EDGE, 3, true)
 
 
-func _stick(canvas: Control, axes: Vector2, active: bool, mask: int) -> void:
+func _stick(canvas: CanvasItem, active: bool, mask: int) -> void:
 	_base(canvas, active)
 	canvas.draw_arc(ORIGIN, 70, 0, TAU, 64, Color(EDGE, 0.23), 2, true)
-	var knob := Vector2(axes.x, -axes.y).limit_length() * (110 * Layout.STICK_TRAVEL)
-	if mask & Crew.LEFT and knob.x > -44:
+	if mask & Crew.LEFT:
 		_arrow(canvas, Vector2.LEFT * 87, Vector2.LEFT, 12, UI.PAPER)
-	if mask & Crew.RIGHT and knob.x < 44:
+	if mask & Crew.RIGHT:
 		_arrow(canvas, Vector2.RIGHT * 87, Vector2.RIGHT, 12, UI.PAPER)
-	if mask & Crew.GAS and knob.y > -38:
+	if mask & Crew.GAS:
 		_text(canvas, "Gas", Vector2.UP * 84, 18, UI.HONEY)
-	if mask & Crew.BRAKE and knob.y < 38:
+	if mask & Crew.BRAKE:
 		_text(canvas, "Brake", Vector2.DOWN * 82, 18, CORAL)
-	if active:
-		canvas.draw_line(ORIGIN, knob, Color(UI.MINT, 0.62), 11, true)
-	_thumb(canvas, knob, active)
 
 
-func _wheel(canvas: Control, steer: float, active: bool, mask: int, grip: Vector2) -> void:
+func _wheel(canvas: CanvasItem, active: bool, mask: int) -> void:
 	_base(canvas, active)
-	var angle := steer * Layout.WHEEL_LOCK
 	var tint := UI.MINT if active else UI.HONEY
 	for direction in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN]:
-		var end: Vector2 = direction.rotated(angle) * 88
+		var end: Vector2 = direction * 88
 		canvas.draw_line(ORIGIN, end, UI.INK, 31, true)
 		canvas.draw_line(ORIGIN, end, EDGE, 20, true)
 	canvas.draw_arc(ORIGIN, 89, 0, TAU, 80, UI.INK, 31, true)
 	canvas.draw_arc(ORIGIN, 89, 0, TAU, 80, EDGE, 16, true)
 	for side in [-1, 1]:
-		var middle: float = angle + (PI if side < 0 else 0)
+		var middle: float = PI if side < 0 else 0
 		canvas.draw_arc(ORIGIN, 89, middle - 0.42, middle + 0.42, 16, UI.PURPLE, 21, true)
 		if not active and mask & (Crew.LEFT if side < 0 else Crew.RIGHT):
 			_arrow(canvas, Vector2(side * 49, -34), Vector2(side, 0), 9, UI.PAPER)
-	var marker := Vector2.UP.rotated(angle)
+	var marker := Vector2.UP
 	canvas.draw_line(marker * 75, marker * 103, UI.INK, 22, true)
 	canvas.draw_line(marker * 77, marker * 101, tint, 14, true)
-	if active and grip != ORIGIN:
-		canvas.draw_circle(grip.normalized() * 89, 11, tint, true, -1, true)
-	_thumb(canvas, ORIGIN, active)
 
 
-func _slide(canvas: Control, steer: float, active: bool, mask: int) -> void:
+func _slide(canvas: CanvasItem, mask: int) -> void:
 	canvas.draw_style_box(_glass, Rect2(-132, -62, 264, 124))
 	canvas.draw_line(Vector2(-103, 0), Vector2(103, 0), Color(EDGE, 0.42), 7, true)
 	for x in [-56, 0, 56]:
 		canvas.draw_line(Vector2(x, -13), Vector2(x, 13), EDGE, 3, true)
-	if mask & Crew.LEFT and steer > -0.58:
+	if mask & Crew.LEFT:
 		_arrow(canvas, Vector2(-103, 0), Vector2.LEFT, 13, UI.PAPER)
-	if mask & Crew.RIGHT and steer < 0.58:
+	if mask & Crew.RIGHT:
 		_arrow(canvas, Vector2(103, 0), Vector2.RIGHT, 13, UI.PAPER)
-	var knob := Vector2(132 * Layout.SLIDE_TRAVEL * steer, 0)
-	if active:
-		canvas.draw_line(ORIGIN, knob, UI.MINT, 7, true)
-	_thumb(canvas, knob, active)
 
 
 func skid(canvas: Control, point: Vector2) -> void:

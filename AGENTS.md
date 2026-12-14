@@ -17,8 +17,10 @@ floppy slime co-drivers original. There are no guardrails.
   keyboard, gamepad and multiple fingers. The HUD and five control layouts
   share `client/driving/touch_layout.gd`. `client/game/profile.gd` owns local
   preferences. Keep motion data on the device. Test Gyro in both landscape
-  orientations with the touch fallback. Never store network credentials or
-  tokens in the profile.
+  orientations with the touch fallback. Keep the minimap route, dial faces
+  and touch artwork cached. Move markers and knobs by transform and check
+  frame times during continuous steering. Never store network credentials
+  or tokens in the profile.
 - `client/network/` owns the GameSession autoload, endpoint selection, reconnection
   and validation. Update both endpoints, tests and [the protocol](docs/protocol.md)
   together. Preserve compatibility or bump the protocol version.

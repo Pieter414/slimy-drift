@@ -7,9 +7,29 @@ const Drive := preload("res://client/driving/drive_model.gd")
 const Balance := preload("res://client/driving/balance.gd")
 const Crew := preload("res://client/game/crew.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
+const Minimap := preload("res://client/ui/minimap.gd")
 const DARK := Color(0.11, 0.075, 0.23, 0.85)
-const STROKE := Color(0.12, 0.08, 0.24, 0.97)
-const LIGHT := Color("fdfaf0")
+const STROKE := Minimap.STROKE
+const LIGHT := Minimap.LIGHT
+
+## Each label follows its car by position. Only the name changing (such as
+## a disconnect) requires new text and rounded-panel geometry.
+class NameTag extends Node2D:
+	var tint: Color
+	var width := 0.0
+	var plate := UI.shape(DARK, 9)
+	var title := "":
+		set(value):
+			if title != value:
+				title = value
+				width = UI.STYLE.default_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 42
+				queue_redraw()
+
+	func _draw() -> void:
+		draw_style_box(plate, Rect2(0, 0, width, 32))
+		draw_circle(Vector2(15, 16), 5, tint)
+		draw_string(UI.STYLE.default_font, Vector2(28, 22), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, LIGHT)
+
 
 var frame: Dictionary
 var driver: Dictionary
@@ -22,7 +42,11 @@ var actions := 0
 var ping_ms := -1
 var reconnecting := false
 var mirror: Texture2D
-var show_mirror := false
+var show_mirror := false:
+	set(value):
+		if show_mirror != value:
+			show_mirror = value
+			_dials.queue_redraw()
 var speed := 0
 var distance := 0
 var _laps := 1
@@ -34,15 +58,14 @@ var _target_speed := 0
 var _on_pace := false
 var _assisted := false
 var _last_speed := 0.0
-var _map := PackedVector2Array()
-var _map_origin := Vector2.ZERO
-var _map_zoom := 1.0
+var _map := Minimap.new()
+var _dials := Node2D.new()
 var _map_bounds: Rect2
 var _notice := ""
 var _notice_time := 0.0
 var _notice_color := UI.HONEY
 var _plate := UI.shape(DARK, 18)
-var _tag := UI.shape(DARK, 9)
+var _labels: Dictionary[int, NameTag] = {}
 var _colors := {}
 var _glass := PackedVector2Array()
 var _uv := PackedVector2Array()
@@ -63,6 +86,11 @@ func set_ping(ms: int) -> void:
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
+	_dials.show_behind_parent = true
+	_dials.draw.connect(_draw_dials)
+	add_child(_dials)
+	_map.show_behind_parent = true
+	add_child(_map)
 	resized.connect(_layout)
 	Profile.changed.connect(_layout)
 
@@ -79,6 +107,13 @@ func setup(track: Dictionary, count: int, players: Array[Dictionary]) -> void:
 	_laps = count
 	for p in players:
 		_colors[p.id] = Data.PAINTS[p.paint]
+		var label := NameTag.new()
+		label.tint = _colors[p.id]
+		label.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+		label.show_behind_parent = true
+		label.hide()
+		add_child(label)
+		_labels[p.id] = label
 	_layout()
 
 
@@ -141,15 +176,8 @@ func _layout() -> void:
 	var side := clampf(map_bottom - _rank.end.y - 52, 96, 169)
 	_map_bounds = Rect2(left, map_bottom - side, side, side)
 	_speed = Rect2(right - 192, speed_bottom - 106, 192, 106)
-	var route := Rect2(_path[0], Vector2.ZERO)
-	for p in _path:
-		route = route.expand(p)
-	_map_zoom = (side - 25.0) / maxf(route.size.x, route.size.y)
-	_map_origin = _map_bounds.get_center() - route.get_center() * _map_zoom
-	_map.clear()
-	for p in _path:
-		_map.append(_map_origin + p * _map_zoom)
-	_map.append(_map[0])
+	_map.layout(_map_bounds, _path, _jumps)
+	_dials.queue_redraw()
 
 
 func _layout_mirror(rect: Rect2) -> void:
@@ -178,6 +206,9 @@ func notify(text: String, duration := 1.4, color := UI.HONEY) -> void:
 
 func _process(dt: float) -> void:
 	_notice_time = maxf(0, _notice_time - dt)
+	if not driver.is_empty() and not frame.is_empty():
+		_map.sync(driver, frame.cars, _colors)
+		_place_tags()
 	queue_redraw()
 
 
@@ -191,7 +222,15 @@ func _text(
 	draw_string(font, origin, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 
-func _draw_tags(center: Vector2, callout: Vector2) -> void:
+func _message_center() -> Vector2:
+	return Vector2(size.x * 0.5, maxf(size.y * 0.325, _ring_y() + 80.0))
+
+
+func _callout_center() -> Vector2:
+	return Vector2(size.x * 0.5, _ring_y() + 43)
+
+
+func _place_tags() -> void:
 	# Leave space for notifications and the meters even when the pack is tight.
 	var reserved: Array[Rect2] = [_map_bounds, _speed, _rank.grow_side(SIDE_BOTTOM, 46.0)]
 	if show_mirror:
@@ -204,15 +243,18 @@ func _draw_tags(center: Vector2, callout: Vector2) -> void:
 	reserved.append(_pace)
 	reserved.append(Rect2(size.x * 0.5 - 112, _ring_y() - 14, 224, 28))
 	if driver.air > 0.08 or driver.drifting > 0.12 or _to_lip >= 0:
-		reserved.append(Rect2(callout - Vector2(154, 24), Vector2(308, 48)))
+		reserved.append(Rect2(_callout_center() - Vector2(154, 24), Vector2(308, 48)))
 	if reconnecting or driver.finish_ms or driver.fall > 0 or wrong or _notice_time > 0:
-		reserved.append(Rect2(center - Vector2(250, 36), Vector2(500, 112)))
+		reserved.append(Rect2(_message_center() - Vector2(250, 36), Vector2(500, 112)))
 	elif frame.time_ms < 850:
-		reserved.append(Rect2(center - Vector2(110, 65), Vector2(220, 130)))
+		reserved.append(Rect2(_message_center() - Vector2(110, 65), Vector2(220, 130)))
 	var placed: Array[Rect2] = []
+	var shown: Array[int] = []
 	for tag in tags:
+		var label := _labels[tag.id]
+		label.title = tag.text
 		var p: Vector2 = tag.pos
-		var width: float = UI.STYLE.default_font.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 42
+		var width := label.width
 		var box := Rect2(p.x - width * 0.5, p.y - 16, width, 32)
 		box.position.x = clampf(box.position.x, 6, size.x - width - 6)
 		for attempt in 3:
@@ -222,10 +264,29 @@ func _draw_tags(center: Vector2, callout: Vector2) -> void:
 				box.position.y -= 36
 				continue
 			placed.append(box.grow(2))
-			draw_style_box(_tag, box)
-			draw_circle(box.position + Vector2(15, 16), 5, _colors[tag.id])
-			_text(tag.text, box.get_center() + Vector2(7, 0), 17, LIGHT, 0, false)
+			label.position = box.position.round()
+			shown.append(tag.id)
 			break
+	for id in _labels:
+		_labels[id].visible = id in shown
+
+
+## Keep instrument panels and the mirror mesh independent from the live text.
+## The viewport texture updates in place as the rear camera moves.
+func _draw_dials() -> void:
+	if _path.is_empty():
+		return
+	_dials.draw_style_box(_plate, _rank)
+	_dials.draw_style_box(_plate, _clock)
+	_dials.draw_style_box(_plate, _speed)
+	_dials.draw_circle(_speed.get_center() + Vector2(51, -3), 24, UI.HONEY)
+	if show_mirror and mirror:
+		_dials.draw_style_box(_bezel, _mirror_bounds.grow(6))
+		_dials.draw_colored_polygon(_glass, Color.WHITE, _uv, mirror)
+	if online:
+		_dials.draw_style_box(_plate, _link)
+	if Profile.show_fps:
+		_dials.draw_style_box(_plate, Rect2(_rank.position.x, _rank.end.y + 8, 100, 34))
 
 
 func _draw() -> void:
@@ -233,22 +294,16 @@ func _draw() -> void:
 		return
 	var count: int = frame.cars.size()
 	var mid := size.x * 0.5
-	var center := Vector2(mid, maxf(size.y * 0.325, _ring_y() + 80.0))
-	var callout := Vector2(mid, _ring_y() + 43)
-	_draw_tags(center, callout)
+	var center := _message_center()
+	var callout := _callout_center()
 	var edge := _rank.position.x
 	var top := _rank.position.y
 	var label_width := _rank.size.x
-	draw_style_box(_plate, _rank)
 	_text(str(int(driver.place)), Vector2(edge + 27, top + 36), 43, UI.HONEY)
 	_text("/%d" % count, Vector2(edge + 60, top + 41), 23, LIGHT)
 	draw_line(Vector2(edge + 84, top + 14), Vector2(edge + 84, top + 62), Color(1, 1, 1, .27), 2)
 	_text("LAP", Vector2(edge + label_width - 36, top + 20), 15, UI.MINT)
 	_text("%d/%d" % [driver.lap, _laps], Vector2(edge + label_width - 36, top + 47), 23)
-	if show_mirror and mirror:
-		draw_style_box(_bezel, _mirror_bounds.grow(6))
-		draw_colored_polygon(_glass, Color.WHITE, _uv, mirror)
-	draw_style_box(_plate, _clock)
 	var time_ms := maxi(0, int(frame.time_ms)) + int(driver.penalty_ms)
 	if driver.finish_ms > 0:
 		time_ms = int(driver.finish_ms)
@@ -263,13 +318,11 @@ func _draw() -> void:
 		_text("Top speed %+d%%" % change, _pace.get_center(), 16, UI.MINT if change > 0 else UI.HONEY)
 	if Profile.show_fps:
 		var fps_box := Rect2(edge, _rank.end.y + 8, 100, 34)
-		draw_style_box(_plate, fps_box)
 		_text("%d FPS" % Engine.get_frames_per_second(), fps_box.get_center(), 18, UI.MINT)
 	if driver.hits > 0:
 		var bumps := "1 BUMP" if driver.hits == 1 else "%d BUMPS" % driver.hits
 		var x := edge + 147 if Profile.show_fps else edge + 76
 		_text(bumps, Vector2(x, top + 101), 15 if Profile.show_fps else 19, UI.HONEY, 5)
-	_draw_route()
 	_draw_speed(_speed)
 	if reconnecting:
 		_text("Reconnecting…", center, 34, UI.HONEY, 8)
@@ -317,7 +370,6 @@ func _ring_y() -> float:
 
 
 func _draw_connection() -> void:
-	draw_style_box(_plate, _link)
 	var center := _link.get_center()
 	var level := 4 if ping_ms <= 80 else (3 if ping_ms <= 150 else (2 if ping_ms <= 250 else 1))
 	if ping_ms < 0 or reconnecting:
@@ -349,43 +401,10 @@ func _draw_assignments() -> void:
 	_text(text, rect.get_center() + Vector2(26, 0), pixels)
 
 
-func _draw_route() -> void:
-	if _map.is_empty():
-		return
-	draw_polyline(_map, STROKE, 9.0, true)
-	draw_polyline(_map, LIGHT, 4.0, true)
-	for jump in _jumps:
-		draw_line(_map[jump.lip], _map[jump.bank], UI.HONEY, 5.0, true)
-		draw_circle(_map[jump.lip], 3.5, UI.HONEY)
-	draw_line(_map[0] - Vector2(8,0), _map[0] + Vector2(8,0), UI.HONEY, 5)
-	for i in 8:
-		var p := _map[i * (_path.size() / 8)]
-		var active: bool = i == driver.gate
-		draw_circle(p, 8.0 if active else 3.8, STROKE)
-		draw_arc(p, 5.8 if active else 2.2, 0, TAU, 20, UI.HONEY if active else UI.MINT, 3 if active else 2, true)
-	for other in frame.cars:
-		if other.id == driver.id or other.finish_ms != 0:
-			continue
-		var dot := _map_origin + Vector2(other.x, other.z) * _map_zoom
-		draw_circle(dot, 7.0, STROKE)
-		draw_circle(dot, 4.6, _colors.get(other.id, Color.WHITE))
-	var here := _map_origin + Vector2(driver.x, driver.z) * _map_zoom
-	var face := Vector2.UP.rotated(-driver.yaw)
-	var right := face.orthogonal()
-	for radius in [14.0, 9.0]:
-		var corners := PackedVector2Array([
-			here + face * radius, here + (right * .82 - face * .74) * radius,
-			here - face * radius * .36, here + (-right * .82 - face * .74) * radius,
-		])
-		draw_colored_polygon(corners, STROKE if radius > 10 else UI.HONEY)
-
-
 func _draw_speed(box: Rect2) -> void:
 	var pos := box.get_center()
-	draw_style_box(_plate, box)
 	_text(str(speed), pos + Vector2(-27, -13), 44)
 	_text("km/h", pos + Vector2(-26, 20), 16, LIGHT, 0, false)
-	draw_circle(pos + Vector2(51, -3), 24, UI.HONEY)
 	_text("R" if gear < 0 else str(gear), pos + Vector2(51, -4), 26, UI.INK)
 	for i in 13:
 		var active := speed > i * 10

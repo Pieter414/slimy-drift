@@ -49,7 +49,7 @@ func _ready() -> void:
 	if preview:
 		set_process_input(false)
 	visibility_changed.connect(_sync_gyro)
-	gyro.state_changed.connect(queue_redraw)
+	gyro.state_changed.connect(_refresh_controls)
 	resized.connect(_layout)
 	Profile.changed.connect(_preferences)
 	_layout()
@@ -86,6 +86,7 @@ func _release() -> void:
 	_touches.clear()
 	_drift_points.clear()
 	_center_thumb()
+	_refresh_controls()
 	queue_redraw()
 
 
@@ -94,8 +95,6 @@ func _preferences() -> void:
 		_mode != Profile.mobile_control or _inset != Profile.touch_inset
 	):
 		_layout()
-	else:
-		queue_redraw()
 
 
 func _layout() -> void:
@@ -104,7 +103,7 @@ func _layout() -> void:
 	_inset = Profile.touch_inset
 	var bounds := Layout.touch_bounds(size, Profile.safe_insets(self), _mode, _inset)
 	_areas = Layout.areas(bounds, _mode)
-	_display.scale = bounds[0].size.x / Layout.WIDTH
+	_display.layout(self, _areas, bounds[0].size.x / Layout.WIDTH if _touch else 0.0)
 	# Keep the gesture away from the map, instruments, and top-row tools.
 	var start := bounds[0].end.x + 10
 	var width := maxf(0, bounds[1].position.x - 10 - start)
@@ -126,8 +125,8 @@ func _sync_gyro() -> void:
 	if active:
 		gyro.start()
 	else:
-		gyro.stop()
 		_tilt = 0.0
+		gyro.stop()
 
 
 func _physics_process(dt: float) -> void:
@@ -141,14 +140,14 @@ func _update_gyro(dt: float) -> void:
 	value = Crew.masked(Vector2(value, 0), actions).x
 	if not is_equal_approx(value, _tilt):
 		_tilt = value
-		queue_redraw()
+		_refresh_controls()
 
 
 func center_gyro() -> void:
 	if gyro.state == "active":
 		Profile.gyro_center = gyro.angle
 		_tilt = 0.0
-		queue_redraw()
+		_refresh_controls()
 	else:
 		gyro.request()
 
@@ -258,7 +257,8 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 		if not _touches.has(id):
 			return
 		_touches.erase(id)
-		_drift_points.erase(id)
+		if _drift_points.erase(id):
+			queue_redraw()
 		if id == _thumb:
 			_center_thumb()
 	elif not _touches.has(id):
@@ -277,6 +277,7 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 			center_gyro()
 		elif action == "drift":
 			_drift_points[id] = point
+			queue_redraw()
 	elif id == _thumb:
 		# A thumb stays captured outside the pad until this finger lifts.
 		_move_thumb(_touches[id], point, false)
@@ -289,7 +290,7 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 		):
 			_touches[id] = _hit(point, false)
 	get_viewport().set_input_as_handled()
-	queue_redraw()
+	_refresh_controls()
 
 
 func _center_thumb() -> void:
@@ -343,15 +344,17 @@ func _rotate_wheel(offset: Vector2, fresh: bool) -> float:
 	return _turn
 
 
-func _draw() -> void:
-	if not _touch:
+func _refresh_controls() -> void:
+	if not _touch or _display.scale <= 0:
 		return
 	var held := _touches.values()
 	var analog := _analog if _thumb != NO_POINTER else Vector2(_tilt, 0)
 	_display.gyro_caption = Motion.CAPTIONS[gyro.state]
 	for action in _areas:
-		if _allowed(action):
-			var active: bool = action in held or (action == "slide" and absf(_tilt) > 0)
-			_display.draw(self, action, _areas[action], active, analog, actions, _spoke)
+		var active: bool = action in held or (action == "slide" and absf(_tilt) > 0)
+		_display.update(action, _allowed(action), active, analog, actions, _spoke)
+
+
+func _draw() -> void:
 	for point in _drift_points.values():
 		_display.skid(self, point)

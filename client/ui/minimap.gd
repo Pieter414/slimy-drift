@@ -1,0 +1,87 @@
+extends Node2D
+## Record the route once per layout. Moving a marker only changes its transform,
+## so a gyro sample or a new race time never rebuilds hundreds of line segments.
+const UI := preload("res://client/ui/widgets.gd")
+const STROKE := Color(0.12, 0.08, 0.24, 0.97)
+const LIGHT := Color("fdfaf0")
+
+var _route := PackedVector2Array()
+var _jumps: Array[Dictionary] = []
+var _zoom := 1.0
+var _target := Node2D.new()
+var _dots: Dictionary[int, Node2D] = {}
+var _arrow := Node2D.new()
+
+
+func _ready() -> void:
+	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+	_target.draw.connect(_draw_target)
+	add_child(_target)
+	_arrow.draw.connect(_draw_arrow)
+	add_child(_arrow)
+
+
+func layout(bounds: Rect2, path: PackedVector2Array, jumps: Array[Dictionary]) -> void:
+	var area := Rect2(path[0], Vector2.ZERO)
+	for p in path:
+		area = area.expand(p)
+	_zoom = (bounds.size.x - 25.0) / maxf(area.size.x, area.size.y)
+	position = bounds.get_center() - area.get_center() * _zoom
+	_route.clear()
+	for p in path:
+		_route.append(p * _zoom)
+	_route.append(_route[0])
+	_jumps = jumps
+	queue_redraw()
+
+
+func sync(driver: Dictionary, cars: Array, colors: Dictionary) -> void:
+	_target.position = _route[int(driver.gate) * ((_route.size() - 1) / 8)]
+	_arrow.position = Vector2(driver.x, driver.z) * _zoom
+	_arrow.rotation = -driver.yaw
+	for car in cars:
+		if car.id == driver.id:
+			continue
+		if not _dots.has(car.id):
+			var dot := Node2D.new()
+			dot.draw.connect(_draw_dot.bind(dot, colors[car.id]))
+			add_child(dot)
+			move_child(_arrow, -1)
+			_dots[car.id] = dot
+		var marker := _dots[car.id]
+		marker.visible = car.finish_ms == 0
+		marker.position = Vector2(car.x, car.z) * _zoom
+
+
+func _draw() -> void:
+	if _route.is_empty():
+		return
+	draw_polyline(_route, STROKE, 9.0, true)
+	draw_polyline(_route, LIGHT, 4.0, true)
+	for jump in _jumps:
+		draw_line(_route[jump.lip], _route[jump.bank], UI.HONEY, 5.0, true)
+		draw_circle(_route[jump.lip], 3.5, UI.HONEY)
+	draw_line(_route[0] - Vector2(8, 0), _route[0] + Vector2(8, 0), UI.HONEY, 5)
+	for i in 8:
+		var point := _route[i * ((_route.size() - 1) / 8)]
+		draw_circle(point, 3.8, STROKE)
+		draw_arc(point, 2.2, 0, TAU, 20, UI.MINT, 2, true)
+
+
+func _draw_target() -> void:
+	_target.draw_circle(Vector2.ZERO, 8.0, STROKE)
+	_target.draw_arc(Vector2.ZERO, 5.8, 0, TAU, 20, UI.HONEY, 3, true)
+
+
+func _draw_dot(dot: Node2D, color: Color) -> void:
+	dot.draw_circle(Vector2.ZERO, 7.0, STROKE)
+	dot.draw_circle(Vector2.ZERO, 4.6, color)
+
+
+func _draw_arrow() -> void:
+	for radius: float in [14.0, 9.0]:
+		var corners := PackedVector2Array([
+			Vector2.UP * radius, Vector2(-0.82, 0.74) * radius,
+			Vector2.DOWN * 0.36 * radius, Vector2(0.82, 0.74) * radius,
+		])
+		_arrow.draw_colored_polygon(corners, STROKE if radius > 10 else UI.HONEY)

@@ -84,6 +84,7 @@ func _run() -> void:
 	_check(chase._traffic > 0.95 and not lens.get_cull_mask_value(2), "camera opens behind the driver")
 	for part in rival.find_children("*", "VisualInstance3D", true, false):
 		_check(part.layers == 4, "rival camera layer")
+	_instruments(hud, driver, other)
 	profile.mirror = false
 	profile.quality = 0
 	profile.apply_graphics()
@@ -97,6 +98,33 @@ func _run() -> void:
 	if not _failed:
 		print("Landscape, safe HUD, mobile preview, shadow tiers and rear visibility passed")
 	quit(1 if _failed else 0)
+
+
+func _instruments(hud: Node, driver: Dictionary, other: Dictionary) -> void:
+	var map: Node2D = hud._map
+	hud._process(0.0)
+	var dot: Node2D = map._dots[other.id]
+	var gate: int = driver.gate
+	var start: Vector2 = map._target.position
+	_check(hud._map_bounds.has_point(map._arrow.global_position), "marker follows the latest mobile layout")
+	_check(dot.position.is_equal_approx(Vector2(other.x, other.z) * map._zoom), "mapped opponent")
+	driver.gate = (gate + 1) % 8
+	other.finish_ms = 120000
+	hud.tags.clear()
+	hud.tags.append({"id": other.id, "text": "Mochi", "pos": Vector2(400, 335)})
+	hud._process(0.0)
+	var label: Node2D = hud._labels[other.id]
+	_check(label.visible and label.title == "Mochi", "rival name tag")
+	_check(map._target.position != start and not dot.visible, "next checkpoint and finished rival")
+	driver.gate = gate
+	other.finish_ms = 0
+	hud.tags[0].text = "Offline"
+	hud._process(0.0)
+	_check(map._dots[other.id] == dot and dot.visible, "reuse the same marker")
+	_check(label.title == "Offline", "repaint the name on disconnect")
+	hud.tags.clear()
+	hud._process(0.0)
+	_check(not label.visible, "hide names outside the camera")
 
 
 func _check(ok: bool, message: String) -> void:
