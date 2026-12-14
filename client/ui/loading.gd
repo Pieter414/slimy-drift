@@ -1,6 +1,8 @@
 extends Control
 ## Each step is tied to completed work. A slow device keeps seeing the
 ## current stage if a shader compile or a resource upload blocks a frame.
+signal cancel_requested
+
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const SLIME := preload("res://client/ui/art/mascot.svg")
@@ -24,6 +26,7 @@ var _time := 0.0
 var _panel := UI.shape(UI.INK, 26, 4)
 var _track := UI.shape(Color("574384"), 10)
 var _fill := UI.shape(UI.HONEY, 10)
+var _cancel: Button
 
 
 func _ready() -> void:
@@ -31,6 +34,13 @@ func _ready() -> void:
 	_panel.border_color = Color("9372df")
 	focus_mode = FOCUS_ALL
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_cancel = UI.button("Cancel", cancel_requested.emit, "Quiet", 54)
+	_cancel.name = "Cancel"
+	_cancel.theme = UI.STYLE
+	_cancel.size = Vector2(116, 54)
+	_cancel.hide()
+	add_child(_cancel)
+	_cancel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 46)
 	hide()
 
 
@@ -49,8 +59,9 @@ func warm_menu() -> void:
 	hide()
 
 
-func begin(id: String, laps: int, model: String) -> void:
+func begin(id: String, laps: int, model: String, allow_cancel := true) -> void:
 	_booting = false
+	_cancel.visible = allow_cancel
 	var course: Dictionary = Data.tracks[id]
 	_image = load("res://client/world/previews/%s.png" % id)
 	_name = course.name
@@ -62,6 +73,12 @@ func begin(id: String, laps: int, model: String) -> void:
 	show()
 	grab_focus()
 	advance("Loading circuit", 0.09)
+
+
+func lock_in() -> void:
+	# Once the grid takes over, the normal race menu handles leaving.
+	_cancel.hide()
+	advance("Lining up the cars", 0.89)
 
 
 func advance(message: String, fraction: float) -> void:

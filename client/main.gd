@@ -19,6 +19,7 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	get_window().size_changed.connect(_layout)
 	_layout()
+	%Loading.cancel_requested.connect(_cancel_preparation)
 	%Loading.warm_menu()
 	$Menu.play_solo.connect(_begin.bind(false))
 	$Menu.play_online.connect(_online_menu)
@@ -179,7 +180,7 @@ func _begin(is_online: bool) -> void:
 	if _lobby:
 		_lobby.hide()
 	if is_online:
-		%Loading.begin(GameSession.track_id, GameSession.laps, Profile.model)
+		%Loading.begin(GameSession.track_id, GameSession.laps, Profile.model, false)
 		_enter_race()
 	else:
 		_build_stage(Profile.track, Profile.laps)
@@ -187,7 +188,7 @@ func _begin(is_online: bool) -> void:
 
 func _enter_race() -> void:
 	var launch := _launch_id
-	%Loading.advance("Lining up the cars", 0.89)
+	%Loading.lock_in()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	# A reconnect can deliver the finish and the next lobby in one poll.
@@ -277,11 +278,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		_back()
 
 
+func _cancel_preparation() -> void:
+	if not _stage or _stage.complete:
+		return
+	if _opening and not _online:
+		_quit_race()
+	elif not _opening:
+		_clear_stage()
+		%Loading.hide()
+
+
 func _back() -> void:
 	if %Loading.visible:
-		if not _opening:
-			_clear_stage()
-			%Loading.hide()
+		_cancel_preparation()
 		return
 	if is_instance_valid(_options):
 		_options.close()

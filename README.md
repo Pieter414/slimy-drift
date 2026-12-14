@@ -56,6 +56,9 @@ WSS. The [VPS guide](docs/deployment.md) covers that separate step.
 - Fastest adjusted time wins. Bumps and drift points are for bragging rights.
   Online, the first finisher leaves up to 30 seconds for the rest of the field.
 
+While the track is loading, **Cancel** or **Esc** returns you to solo setup
+or the online lobby. The race clock waits for preparation to finish.
+
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
 | Accelerate / brake and reverse | W / S or ↑ / ↓ | RT / LT |

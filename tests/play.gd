@@ -55,7 +55,15 @@ func _run() -> void:
 	_check(not _game._options and _profile.keys.gas == KEY_W, "settings close")
 	menu.find_child("Solo", true, false).pressed.emit()
 	menu.find_child("Start", true, false).pressed.emit()
-	_check(_game.get_node("%Loading").visible, "loading screen appears immediately")
+	var loading: Control = _game.get_node("%Loading")
+	var cancel: Button = loading.get_node("Cancel")
+	_check(loading.visible and cancel.is_visible_in_tree(), "loading screen appears immediately")
+	for i in 5:
+		await process_frame
+	cancel.pressed.emit()
+	_check(not _game._opening and not _game._stage and menu.visible and not loading.visible, "cancel solo")
+	await process_frame
+	menu.find_child("Start", true, false).pressed.emit()
 	while _game._opening:
 		await process_frame
 	var race: Node = _game._race

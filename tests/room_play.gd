@@ -31,7 +31,7 @@ func _run() -> void:
 	if not await _until("join", func(): return _friend.players.size() == 2 and _host.players.size() == 2):
 		return
 	ready.pressed.emit()
-	if not loading.visible or not ready.disabled or _host.players[0].ready:
+	if not loading.get_node("Cancel").is_visible_in_tree() or not ready.disabled or _host.players[0].ready:
 		_fail("load before signalling ready")
 		return
 	_game._back()
