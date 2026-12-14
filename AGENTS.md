@@ -12,15 +12,23 @@ floppy slime co-drivers original. There are no guardrails.
 - `client/main.gd` owns transitions between menus, loading, driving and results.
   Keep the loader visible before doing expensive work. Warm the track and car
   meshes before sending Ready. Test cancel, host changes, rematch and reconnect.
-- `client/ui/` owns presentation. Check small portrait screens, wide windows,
-  keyboard, controller and multiple fingers. `client/game/profile.gd` owns local
-  preferences. Never store network credentials or tokens in the profile.
+- `client/ui/` owns presentation. Keep the game landscape-only, including
+  mobile Web in a portrait browser. Check phone cutouts, wide windows,
+  keyboard, gamepad and multiple fingers. The HUD and five control layouts
+  share `client/driving/touch_layout.gd`. `client/game/profile.gd` owns local
+  preferences. Keep motion data on the device. Test Gyro in both landscape
+  orientations with the touch fallback. Never store network credentials or
+  tokens in the profile.
 - `client/network/` owns the GameSession autoload, endpoint selection, reconnection
   and validation. Update both endpoints, tests and [the protocol](docs/protocol.md)
   together. Preserve compatibility or bump the protocol version.
 - `server/` owns membership, identity, readiness, the 60 Hz simulation and race
   results. Accept input only from the owning seat. Keep broadcasts within a
   room, network I/O outside room locks and all per-peer queues bounded.
+- A seat owns input. Its captain's ID identifies the car. Keep the six actions,
+  splits and disconnect rules in `server/crew.go` and `client/game/crew.gd`
+  synchronized. Match `server/balance.go` and `client/driving/balance.gd`
+  and keep adaptive races separate from fixed time-trial records.
 - Match physics in `server/drive.go` and `client/driving/drive_model.gd`.
   The parity test compares sample states. Keep visual suspension, camera,
   effects and slime reactions independent of the authoritative simulation.
@@ -40,6 +48,7 @@ From the repository root, set `GODOT_BIN` to the Godot console executable if
 python tools/project.py prepare
 python tools/project.py check
 python -m unittest discover -s tools -p test_release.py
+node --test tests/web_motion.mjs
 python tools/project.py export Web
 docker compose --profile web config --quiet
 ```

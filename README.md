@@ -30,7 +30,7 @@ go -C server run .
    The editor already defaults to this address.
 2. Enter a name and **Create room**. The other driver enters the six-character
    room code and chooses **Join**.
-3. The host chooses the circuit and laps. Everyone presses **Ready**. Each
+3. The host chooses the circuit, laps and mode. Everyone presses **Ready**. Each
    device loads the circuit and cars before it signals readiness.
 4. The host presses **Start race**. After results, the host can take the
    group back to the lobby for another race.
@@ -50,6 +50,31 @@ already uses port 8787. Shut down the preview with
 Friends on different networks need the same public hostname with HTTPS and
 WSS. The [VPS guide](docs/deployment.md) covers that separate step.
 
+## Share a car
+
+Choose **Classic** to race in separate cars. In **Pairs** or **Trios**, each
+crew races one car. The host opens **Edit crews** and selects two names to
+exchange seats or two actions on the same car to swap responsibilities.
+Save the changes and check your row before pressing **Ready**.
+
+| Mode | First seat | Second seat | Third seat |
+| --- | --- | --- | --- |
+| Pairs | Gas, Brake, Drift | Left, Right, Recover | — |
+| Trios | Gas, Recover | Left, Right | Brake, Drift |
+
+The first seat in each car supplies the model and paint. With an odd number
+of players, **Pairs** makes one trio. **Trios** makes as many three-person
+crews as possible without leaving anyone alone. Five people form a pair and
+a trio. Two or three friends can also run a one-car co-op time
+trial. Horn, camera and menus are available to everyone.
+
+![A two-player crew with steering and gas on Android, brake, drift and recovery in a browser](docs/media/crews.png)
+
+The race HUD shows your actions and connection latency. Open the race menu
+to check the rest of your crew. If a teammate drops out, their controls
+pass to the remaining drivers until they reconnect. The server checks
+ownership on every input. Use a v3 server with v3 clients.
+
 ## Race rules
 
 - Drive through the **bright ring** in order. The minimap marks the next one.
@@ -66,9 +91,15 @@ WSS. The [VPS guide](docs/deployment.md) covers that separate step.
   They keep their own mass, steering and grip. **Chill** leaves room,
   **Quick** fights for a passing lane and **Wild** aims for your bumper.
   Rivals have to brake before jumps and recover at the same rings as you.
-- Online, each car keeps its full garage specs. The heavy Frod Bison is hard
+- Online, each car starts with its garage specs. The heavy Frod Bison is hard
   to move. The light Matsa Comet picks up speed quickly. The Toyoda 86B
   has the loosest rear end.
+- **Adaptive racing** starts on in online rooms and solo races with rivals.
+  Close battles keep regular handling. A big lead costs up to 7% top speed,
+  9% grip and 5% steering. A distant trailer can gain up to 14%, 18% and
+  10% respectively. The HUD shows the current top-speed change. The host can
+  turn it off in the lobby. For solo, use **Settings → Driving → Adaptive rivals**.
+  Solo time trials always use fixed stats. Assisted records are kept separately.
 - There are no guardrails. Grass slows you down. Go past it and you can
   cartwheel through a palm tree or bounce off the water. Falling or choosing
   **Recover** brings you back to the last valid checkpoint with two seconds added.
@@ -92,11 +123,24 @@ Use the D-pad or left stick in menus, **A** to select and **B** to go back.
 Use **LB / RB** to cycle cars or switch settings tabs. Select a text field
 to enter a name or room code with the controller.
 
-Touch buttons support steering, throttle and drifting together. **Settings**
-includes auto-accelerate, steering sensitivity, stick deadzone, keyboard
-rebinding, three cameras, FPS
-limits, 3D resolution, effects and separate volume controls. The race menu
-pauses solo play. An online race continues while the menu is open.
+**Settings → Mobile** offers buttons, a 360° joystick, a steering wheel,
+a horizontal slider and Gyro. Adjust **Edge spacing** to bring both hands inward.
+On the joystick, push up for gas and down to brake or reverse. Hold a finger
+on the open road between the controls to drift. All layouts support multiple
+fingers. In a shared car you see only the controls you own.
+
+**Gyro** lets you steer by lowering the left or right edge of your phone.
+Watch the preview as you tilt. Hold your phone comfortably and tap **Center
+gyro** to set straight ahead for this session. **Full turn** sets how far to
+tilt for maximum steering, from 12° to 50° with a default of 28°. Use the
+pedals to accelerate and brake. You can override tilt by dragging the slider
+at any time. In a browser, tap **Enable gyro** if prompted. The slider still
+works if motion access is blocked or unavailable.
+
+The game uses landscape orientation. **Settings → Driving** switches the
+rear-view mirror on or off. **Display** controls graphics, effects, FPS and
+3D resolution. The race menu pauses solo play. Online racing continues while
+the menu is open.
 
 ![Track preview and race loading progress](docs/media/loading.png)
 
@@ -112,7 +156,8 @@ pauses solo play. An online race continues while the menu is open.
 
 Run `python tools/project.py check` for the full local test suite. It imports
 the client, builds the track cache, compares Godot and Go physics, checks all
-six cars on three circuits and runs an isolated two-client race. GitHub Actions
+six cars on three circuits and exercises classic, pairs and trios rooms on an
+isolated server. GitHub Actions
 tests the Web client behind a local proxy, builds the clients and servers on
 main and [publishes tagged builds](docs/builds.md#github-releases).
 

@@ -87,6 +87,20 @@ Native endpoint priority is `-- --server-url=wss://play.example.com/ws`,
 server. Native release players may explicitly select `localhost` for the bundled
 loopback address. A browser release requires HTTPS outside loopback.
 
+## Mobile Web
+
+Export through `python tools/project.py export Web` to include the landscape
+launcher. Allow the page to load its own frame. The example proxy sets
+`X-Frame-Options: SAMEORIGIN`. If adding a content security policy, keep
+`frame-ancestors 'self'` and allow same-origin frames. Serve the matching
+client and server together. Protocol v3 changes the room and racing messages.
+
+The optional Gyro layout reads device motion on the phone. Serve the game
+over HTTPS or loopback. If you set a `Permissions-Policy`, allow
+`accelerometer=(self)` and `gyroscope=(self)`. Leave the touch slider
+available when the browser or device cannot supply motion data. Only the
+normalized steering input goes to the server.
+
 ## Estimate room costs
 
 Before raising the limits, run the simulation benchmark on comparable hardware.
@@ -99,7 +113,7 @@ Each operation advances 1, 8 or 64 full eight-driver rooms by 50 ms. It includes
 three physics steps, encoding the snapshot and queueing it for every driver.
 Compare `ns/op` with that 50,000,000 ns budget. The `payload-MB/s` column counts
 total outbound game data per simulated second across all rooms. A local run
-used roughly 0.5 MB/s for one full room. Allow extra capacity for incoming
+used roughly 0.58 MB/s for one full Classic room. Allow extra capacity for incoming
 controls, framing, TLS, network latency and the Web download. Those costs are
 outside this benchmark. Test with real clients before setting connection limits.
 

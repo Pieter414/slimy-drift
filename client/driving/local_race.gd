@@ -3,6 +3,7 @@ extends RefCounted
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Pilot := preload("res://client/driving/pilot.gd")
+const Balance := preload("res://client/driving/balance.gd")
 const STEP := 1.0 / 60.0
 const COUNTDOWN := 180
 const LAP_SECONDS := 240
@@ -17,6 +18,7 @@ var frame := {
 }
 var track: Dictionary
 var laps: int
+var adaptive := false
 var _pilots: Array[Pilot] = []
 var _inputs: Array[Vector2] = []
 var _models: Array[Dictionary] = []
@@ -25,9 +27,10 @@ var _frame_limit: int
 
 
 func _init(
-	circuit: Dictionary, count: int, driver: Dictionary, rivals: int, difficulty: int
+	circuit: Dictionary, count: int, driver: Dictionary, rivals: int, difficulty: int, catch_up := true
 ) -> void:
 	track = circuit
+	adaptive = catch_up and rivals > 0
 	laps = count
 	_path = track.path
 	_frame_limit = COUNTDOWN + laps * LAP_SECONDS * 60
@@ -50,6 +53,7 @@ func _init(
 		model.speed = Data.cars[driver.car].speed
 		model.accel = Data.cars[driver.car].accel
 		s.mass = model.mass
+		s.assist = 0.0
 		_inputs.append(Vector2.ZERO)
 		_models.append(model)
 		cars.append(s)
@@ -94,6 +98,8 @@ func _tick_clock() -> void:
 
 
 func _advance(axes: Vector2, drift: bool) -> void:
+	if adaptive:
+		Balance.update(cars)
 	# Let all drivers choose their line before any car moves this tick.
 	_inputs[0] = axes
 	for i in range(1, cars.size()):
@@ -103,7 +109,7 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		var s := cars[i]
 		if s.finish_ms != 0:
 			continue
-		Drive.step(s, _models[i], _inputs[i].y, _inputs[i].x, i == 0 and drift, STEP)
+		Drive.step(s, Balance.tuned(_models[i], s.assist), _inputs[i].y, _inputs[i].x, i == 0 and drift, STEP)
 	for i in cars.size():
 		if cars[i].finish_ms != 0:
 			continue

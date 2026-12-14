@@ -10,12 +10,12 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from tools import release
+from tools import project as build, release
 
 
 def project(endpoint=b""):
     data = b"ECFG" + struct.pack("<I", 2)
-    for name, value in ((b"application/config/version", b"0.2.0"),
+    for name, value in ((b"application/config/version", b"0.3.0"),
                         (b"slimmy/network/server_url", endpoint)):
         variant = struct.pack("<II", 4, len(value)) + value + b"\0" * (-len(value) % 4)
         data += struct.pack("<I", len(name)) + name + struct.pack("<I", len(variant)) + variant
@@ -49,11 +49,17 @@ class ReleaseTest(unittest.TestCase):
         for changes in ({"project.binary": project(b"wss://private.invalid/ws")},
                         {"server/data/cars.json": b"[]"}, {"local/key.keystore": b"private"}):
             with self.assertRaises(ValueError):
-                release.check_client(self.assets | changes, "v0.2.0")
+                release.check_client(self.assets | changes, "v0.3.0")
         with self.assertRaises(ValueError):
             release.check_client(self.assets, "v1.0.0")
         with self.assertRaises(ValueError):
             release.package("../../bad", self.root, self.out)
+
+    def test_landscape_loader_rejects_unknown_web_shell(self):
+        path = self.root / "index.html"
+        path.write_text("<body><noscript></noscript><script></script></body>", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "Web loader"):
+            build.configure_web(path)
 
     def test_release(self):
         def write(name, data=b"stub"):
@@ -71,8 +77,10 @@ class ReleaseTest(unittest.TestCase):
         for name in release.WEB:
             write("web/" + name)
         write("web/index.pck", pck)
-        write("web/index.html", b'const GODOT_CONFIG = {"fileSizes":{"index.wasm":4,'
-              b'"index.pck":%d},"args":[]};' % len(pck))
+        html = write("web/index.html", b'<body><noscript></noscript><script src="index.js"></script>'
+                     b'<script>const GODOT_CONFIG = {"fileSizes":{"index.wasm":4,'
+                     b'"index.pck":%d},"args":[]};</script></body>' % len(pck))
+        build.configure_web(html)
         write("web/index.old.js")
         mac = write("macos/SlimmyDrift.zip")
         with zipfile.ZipFile(mac, "w") as archive:
@@ -105,13 +113,18 @@ class ReleaseTest(unittest.TestCase):
 
         write("release/SlimmyDrift-v0.1.0-web.zip")
         with patch.object(release.subprocess, "check_output", go):
-            release.package("v0.2.0", self.root, self.out)
-        prefix = str(self.out / "SlimmyDrift-v0.2.0-")
+            release.package("v0.3.0", self.root, self.out)
+        prefix = str(self.out / "SlimmyDrift-v0.3.0-")
         self.assertEqual(mac.read_bytes(), Path(prefix + "macos.zip").read_bytes())
         self.assertEqual(apk.read_bytes(), Path(prefix + "android-debug.apk").read_bytes())
         with zipfile.ZipFile(prefix + "web.zip") as web:
             self.assertTrue(set(release.WEB).issubset(web.namelist()))
             self.assertNotIn("index.old.js", web.namelist())
+            launcher = web.read("index.html")
+            self.assertEqual(launcher.count(b'<script src="index.js">'), 1)
+            self.assertIn(b'<template id="game-loader">', launcher)
+            self.assertIn(b'window.visualViewport', launcher)
+            self.assertIn(b'function createMotionBridge(', launcher)
         with zipfile.ZipFile(prefix + "windows-x86_64.zip") as win:
             self.assertEqual(win.read("SlimmyDrift.pck"), pck)
             self.assertNotIn(".env", win.namelist())

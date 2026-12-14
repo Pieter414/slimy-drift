@@ -159,6 +159,8 @@ def clients(build, output, tag):
     web = {name: required(build / "web" / name) for name in WEB}
     check_client(unpack_pck(web["index.pck"].read_bytes()), tag)
     html = web["index.html"].read_text(encoding="utf-8")
+    if '<template id="game-loader">' not in html or "window.SlimmyMotion = createMotionBridge(" not in html:
+        raise ValueError("Web export is missing landscape or gyro support. Run tools/project.py export Web")
     config = json.JSONDecoder().raw_decode(html.partition("const GODOT_CONFIG = ")[2])[0]
     for name in ("index.wasm", "index.pck"):
         if config["fileSizes"][name] != web[name].stat().st_size or config["args"]:
@@ -215,7 +217,7 @@ def sha256(path):
 
 def package(tag, build, destination):
     if not re.fullmatch(TAG, tag):
-        raise ValueError("Use a version tag such as v0.2.0")
+        raise ValueError("Use a version tag such as v0.3.0")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".slimmy-", dir=destination.parent) as temp:
         work = Path(temp).resolve()
@@ -251,7 +253,7 @@ def package(tag, build, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="version tag matching the exported game, e.g. v0.2.0")
+    parser.add_argument("tag", help="version tag matching the exported game, e.g. v0.3.0")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build", help="existing Godot exports")
     parser.add_argument("--output-dir", type=Path, help="defaults to <build-dir>/release")
     args = parser.parse_args()

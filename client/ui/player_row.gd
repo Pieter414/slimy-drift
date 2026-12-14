@@ -1,25 +1,35 @@
 extends HBoxContainer
 
-const COLORS := [
-	Color("#78ef94"), Color("#ffa5ae"), Color("#7de1ff"), Color("#ffc741"),
-	Color("#b494fc"), Color("#ffad73"), Color("#ee99f4"), Color("#60f6da"),
-]
+const Data := preload("res://client/game/catalog.gd")
+const Crew := preload("res://client/game/crew.gd")
 
 var _wave: Tween
 
 
-func display(player: Dictionary, is_local: bool) -> void:
-	$Avatar.modulate = COLORS[int(player.id) - 1] if player.online else Color("#bcb5cf")
-	$PlayerName.text = player.name
-	$PlayerName.tooltip_text = player.name
-	$You.visible = is_local
-	$Presence.text = "Ready" if player.ready else "Waiting"
+func display(player: Dictionary, car: Dictionary, number: int, host: bool) -> void:
+	var model: String = Data.cars[car.car].name
+	var paint: String = Data.PAINT_NAMES[car.paint]
+	$Avatar.modulate = Data.PAINTS[car.paint] if player.online else Color("#bcb5cf")
+	$Avatar.tooltip_text = "%s · %s" % [model, paint]
+	%PlayerName.text = player.name
+	%PlayerName.tooltip_text = player.name
+	%You.visible = player.local
+	var captain: bool = number > 0 and player.id == car.id
+	%Host.visible = host or captain
+	%Host.text = "Host · Captain" if host and captain else ("Host" if host else "Captain")
+	%Detail.text = $Avatar.tooltip_text
+	%Model.visible = number > 0
+	if number > 0:
+		var roles := "All controls" if player.controls == Crew.ALL else Crew.label(player.controls)
+		%Detail.text = "Car %d · %s" % [number, roles]
+		%Model.text = model
+	%Presence.text = "Ready" if player.ready else "Waiting"
 	if not player.online:
-		$Presence.text = "Offline"
+		%Presence.text = "Offline"
 	if player.online and player.ready:
-		$Presence.add_theme_color_override("font_color", Color("#097553"))
+		%Presence.add_theme_color_override("font_color", Color("#097553"))
 	else:
-		$Presence.remove_theme_color_override("font_color")
+		%Presence.remove_theme_color_override("font_color")
 
 
 func wave() -> void:

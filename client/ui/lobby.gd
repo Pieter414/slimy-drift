@@ -6,6 +6,7 @@ signal prepare_requested
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Course := preload("res://client/ui/course_picker.gd")
 const PlayerRow := preload("res://client/ui/player_row.gd")
@@ -13,8 +14,13 @@ const ROW_SCENE := preload("res://client/ui/player_row.tscn")
 const ERROR_COLOR := Color("#a33351")
 
 var _rows: Dictionary[int, PlayerRow] = {}
+var _seats: Array[Dictionary] = []
 var _is_ready := false
 var _course := Course.new()
+var _mode: HBoxContainer
+var _adaptive: Button
+var _hint: Label
+var _crews: Button
 var _car_button: Button
 var _start_button: Button
 var _preparing := false
@@ -34,6 +40,23 @@ func _ready() -> void:
 	%Back.pressed.connect(back)
 	%Options.add_child(_course)
 	_course.selected.connect(GameSession.set_circuit)
+	_mode = UI.arrows("", _cycle_mode.bind(-1), _cycle_mode.bind(1))
+	_mode.name = "Mode"
+	%Options.add_child(UI.labeled("Mode", _mode))
+	var rules := UI.row()
+	_adaptive = UI.button("", _toggle_adaptive, "Quiet", 48)
+	_adaptive.name = "Adaptive"
+	_adaptive.tooltip_text = "Trailing cars gain grip, steering and speed. Leaders lose a little of each."
+	_crews = UI.button("", _open_crews, "Quiet", 48)
+	_crews.name = "Crews"
+	rules.add_child(UI.expand(_adaptive))
+	rules.add_child(UI.expand(_crews))
+	%Options.add_child(rules)
+	_hint = UI.centered(UI.label("", 16, false, UI.SUBTLE))
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	%Options.add_child(_hint)
+	%CrewEditor.canceled.connect(_close_crews)
+	%CrewEditor.saved.connect(_save_crews)
 	_car_button = UI.button("Garage", garage_requested.emit, "Quiet", 49)
 	%Options.add_child(_car_button)
 	_start_button = UI.button("Start race", GameSession.start_race, "Primary", 59)
@@ -57,30 +80,23 @@ func _ready() -> void:
 	GameSession.state_changed.connect(_refresh)
 	GameSession.error_received.connect(func(message): _notice(message, true))
 	GameSession.wave_received.connect(_wave_received)
-	resized.connect(_layout)
+	GameSession.ping_changed.connect(_ping)
 	set_process(DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD))
 	_refresh()
 
 
-func _layout() -> void:
-	var portrait := size.x < size.y
-	%Layout.vertical = portrait
-	%Layout.add_theme_constant_override("separation", 15 if portrait else 52)
-	%CourseHeader.visible = not portrait
-	_course.compact(portrait)
-	%Hero.custom_minimum_size = Vector2(520, 530)
-	if portrait:
-		%Hero.custom_minimum_size = Vector2(430, 350)
-
-
 func back() -> void:
-	if GameSession.state != "idle":
+	if %CrewEditor.visible:
+		%CrewEditor.back()
+	elif GameSession.state != "idle":
 		GameSession.leave_room()
 	else:
 		back_requested.emit()
 
 
 func gamepad_default() -> Control:
+	if %CrewEditor.visible:
+		return %CrewEditor.gamepad_default()
 	if GameSession.state == "connecting":
 		return %Cancel
 	if GameSession.state == "reconnecting":
@@ -90,6 +106,47 @@ func gamepad_default() -> Control:
 	if %PlayerName.text.strip_edges().is_empty():
 		return %PlayerName
 	return %Create if %InviteCode.text.is_empty() else %Join
+
+
+func gamepad_cycle(direction: int) -> void:
+	if %CrewEditor.visible:
+		%CrewEditor.gamepad_cycle(direction)
+	elif %Room.visible and not _mode.get_node("Next").disabled:
+		_cycle_mode(direction)
+
+
+func _cycle_mode(direction: int) -> void:
+	var index := posmod(Crew.MODES.find(GameSession.mode) + direction, Crew.MODES.size())
+	GameSession.set_rules(Crew.MODES[index], GameSession.adaptive)
+
+
+func _toggle_adaptive() -> void:
+	GameSession.set_rules(GameSession.mode, not GameSession.adaptive)
+
+
+func _open_crews() -> void:
+	if _crews.disabled:
+		return
+	%Stage.hide()
+	%CrewEditor.open(_seats, GameSession.mode, GameSession.revision, GameSession.is_host())
+	%CrewEditor.gamepad_default().grab_focus()
+
+
+func _close_crews() -> void:
+	%CrewEditor.hide()
+	%Stage.show()
+	if _crews.is_visible_in_tree() and not _crews.disabled:
+		_crews.grab_focus()
+
+
+func _save_crews(assignments: Array) -> void:
+	_close_crews()
+	GameSession.set_crew(assignments)
+
+
+func _ping(ms: int) -> void:
+	%Ping.text = "Ping  —" if ms < 0 else "Ping  %d ms" % ms
+	%Ping.add_theme_color_override("font_color", ERROR_COLOR if ms >= 180 else UI.SUBTLE)
 
 
 func _process(_delta: float) -> void:
@@ -177,6 +234,7 @@ func _refresh() -> void:
 	var connecting := GameSession.state == "connecting"
 	var reconnecting := GameSession.state == "reconnecting"
 	%Room.visible = GameSession.state == "in_room" or reconnecting
+	%Card.custom_minimum_size.x = 550 if %Room.visible else 456
 	%Setup.visible = %Room.visible
 	%Hero.visible = not %Room.visible
 	%Back.visible = not %Room.visible and not connecting
@@ -195,27 +253,59 @@ func _refresh() -> void:
 		_notice("Connecting…")
 	elif reconnecting:
 		_notice("Connection lost. Reconnecting…")
+	# Duplicate names are legal. Distinguish them in both views without
+	# rewriting the authoritative player names or a saved driver profile.
+	_seats = GameSession.players.duplicate(true)
+	for seat in _seats:
+		seat.local = seat.id == GameSession.player_id
+		if GameSession.players.any(func(p): return p.id != seat.id and p.name == seat.name):
+			seat.name = "#%d  %s" % [seat.id, seat.name]
+	if %CrewEditor.visible:
+		if GameSession.state != "in_room" or GameSession.phase != "lobby":
+			_close_crews()
+		elif %CrewEditor.revision != GameSession.revision or %CrewEditor.editable != GameSession.is_host():
+			_close_crews()
+			_notice("Room updated. Check the new seats.")
+		else:
+			%CrewEditor.update_people(_seats)
 	if not %Room.visible:
 		%Copy.text = "Copy"
 	%RoomCode.text = GameSession.room_code
-	%Count.text = "Players   %d / %d" % [GameSession.players.size(), GameSession.capacity]
+	_ping(GameSession.ping_ms)
+	var cars := Crew.cars(_seats)
 	if %Room.visible:
-		_refresh_setup(reconnecting)
-	_refresh_players()
+		_refresh_setup(reconnecting, cars.size())
+	_refresh_players(cars)
 	if _preparing:
 		%Ready.text = "Loading…"
-	_layout()
 
 
-func _refresh_setup(reconnecting: bool) -> void:
+func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	var host := GameSession.is_host()
 	var players := GameSession.players
-	_course.display(GameSession.track_id, GameSession.laps, host and not reconnecting)
-	%CourseHeader.text = "Race setup" if host else "Circuit"
-	_car_button.text = "Garage   ·   " + Data.cars[Profile.model].name
-	_car_button.disabled = reconnecting or _preparing or GameSession.phase != "lobby"
+	var shared := GameSession.mode != "classic"
+	var editable := not reconnecting and not _preparing and GameSession.phase == "lobby"
+	%Count.text = "Players  %d / %d" % [players.size(), GameSession.capacity]
+	if shared and players.size() > 1:
+		%Count.text += "   ·   " + ("Co-op" if car_count == 1 else "%d cars" % car_count)
+	_course.display(GameSession.track_id, GameSession.laps, host and editable)
+	%CourseHeader.text = "Race setup" if host else "Race details"
+	_mode.get_node("Value").text = GameSession.mode.capitalize()
+	for key in ["Next", "Previous"]:
+		_mode.get_node(key).disabled = not (host and editable)
+	_adaptive.text = "Adaptive  ·  " + ("On" if GameSession.adaptive else "Off")
+	_adaptive.disabled = not (host and editable)
+	_crews.text = "Edit crews" if host else "View crews"
+	_crews.visible = shared
+	_crews.disabled = not editable or not shared or players.size() < 2
+	_hint.text = "Trailing cars gain grip, steering and speed."
+	if not GameSession.adaptive:
+		_hint.text = "Race without catch-up assists."
+	if car_count == 1 and players.size() > 1:
+		_hint.text = "Co-op time trial. Adaptive needs a second car."
+	_car_button.disabled = not editable
 	var ready := players.all(func(p): return p.ready and p.online)
-	_start_button.disabled = reconnecting or not host or players.size() < 2 or not ready
+	_start_button.disabled = not editable or not host or players.size() < 2 or not ready
 	if not host:
 		_start_button.text = "Waiting for host"
 	elif players.size() < 2:
@@ -223,22 +313,31 @@ func _refresh_setup(reconnecting: bool) -> void:
 	elif not ready:
 		_start_button.text = "Waiting for drivers"
 	else:
-		_start_button.text = "Start race"
+		_start_button.text = "Start co-op" if car_count == 1 else "Start race"
 
 
-func _refresh_players() -> void:
+func _refresh_players(cars: Array[Dictionary]) -> void:
 	# Keep live rows across updates so other players can wave while someone readies up.
 	var members: Array[int] = []
-	for player in GameSession.players:
-		var id := int(player.id)
-		members.append(id)
-		if not _rows.has(id):
-			_rows[id] = ROW_SCENE.instantiate()
-			%Roster.add_child(_rows[id])
-		_rows[id].display(player, id == GameSession.player_id)
-		if id == GameSession.player_id:
-			_is_ready = player.ready
-			%Ready.text = "Unready" if _is_ready else "Ready"
+	var people := {}
+	for player in _seats:
+		people[player.id] = player
+	for i in cars.size():
+		var car := cars[i]
+		var number := i + 1 if GameSession.mode != "classic" else 0
+		for id: int in car.members:
+			var player: Dictionary = people[id]
+			if not _rows.has(id):
+				_rows[id] = ROW_SCENE.instantiate()
+				%Roster.add_child(_rows[id])
+			%Roster.move_child(_rows[id], members.size())
+			members.append(id)
+			_rows[id].display(player, car, number, id == GameSession.host_id)
+			if player.local:
+				_is_ready = player.ready
+				%Ready.text = "Unready" if _is_ready else "Ready"
+				var model: String = Data.cars[player.car].name
+				_car_button.text = ("Garage" if id == car.id else "My garage") + "   ·   " + model
 	for id in _rows.keys():
 		if id not in members:
 			_rows[id].queue_free()

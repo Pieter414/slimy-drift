@@ -7,11 +7,13 @@ signal options
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Crew := preload("res://client/game/crew.gd")
 var _card: PanelContainer
 var _column: VBoxContainer
 var _rematch: Button
 var _waiting: Label
 var _results := false
+var _crew: VBoxContainer
 
 
 func _ready() -> void:
@@ -24,7 +26,7 @@ func _ready() -> void:
 	_column = UI.column(10)
 	_card.add_child(_column)
 	resized.connect(_layout)
-	GameSession.state_changed.connect(_update_host)
+	GameSession.state_changed.connect(_room_changed)
 	hide()
 
 
@@ -34,6 +36,7 @@ func _layout() -> void:
 
 
 func _heading(title: String, subtitle: String) -> void:
+	_crew = null
 	UI.clear(_column)
 	_layout()
 	_column.add_child(UI.centered(UI.label(title, 36, true)))
@@ -44,6 +47,10 @@ func _heading(title: String, subtitle: String) -> void:
 func pause(online: bool, circuit: String) -> void:
 	_results = false
 	_heading("Race menu" if online else "Paused", "The race is still running" if online else circuit)
+	if online and GameSession.mode != "classic":
+		_crew = UI.column(4)
+		_column.add_child(_crew)
+		_room_changed()
 	var go := UI.button("Resume", resume.emit, "Primary")
 	go.name = "Resume"
 	_column.add_child(go)
@@ -52,6 +59,26 @@ func pause(online: bool, circuit: String) -> void:
 	_column.add_child(UI.button("Settings", options.emit, "Quiet"))
 	_column.add_child(UI.button("Leave room" if online else "Quit race", leave.emit, "Quiet"))
 	UI.focus(go)
+
+
+func _room_changed() -> void:
+	if _results:
+		_update_host()
+	elif _crew and visible:
+		UI.clear(_crew)
+		for p in GameSession.players:
+			if p.team != GameSession.team_id():
+				continue
+			var line := UI.row(8)
+			_crew.add_child(line)
+			var me: bool = p.id == GameSession.player_id
+			var name_tag := UI.label("You" if me else p.name, 16, true, UI.PURPLE)
+			name_tag.clip_text = true
+			name_tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			line.add_child(UI.expand(name_tag))
+			var mask := Crew.effective(GameSession.players, p.id)
+			var text := Crew.label(mask) if mask else "Offline"
+			line.add_child(UI.label("All controls" if mask == Crew.ALL else text, 16))
 
 
 func results(frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool, record: bool) -> void:
@@ -64,6 +91,8 @@ func results(frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool
 		title = "Personal best!"
 	elif count > 1 and me.place == 1:
 		title = "You won!"
+	elif online and count == 1:
+		title = "Crew finished!"
 	var bumps := "1 bump" if me.hits == 1 else "%d bumps" % me.hits
 	var points := "1 drift point" if me.drift == 1 else "%d drift points" % me.drift
 	var summary := bumps + "   ·   " + points

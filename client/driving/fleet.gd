@@ -32,6 +32,9 @@ func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit) -> v
 		add_child(car)
 		car.set_effects(Profile.effects)
 		car.setup(p.car, Data.PAINTS[p.paint])
+		# Layer 1 holds the circuit. The mirror excludes only our own car.
+		for part in car.find_children("*", "VisualInstance3D", true, false):
+			part.layers = 1 << int(p.id)
 		vehicles[p.id] = car
 		_motion[p.id] = {"velocity": Vector3.ZERO, "crash": 0.0, "penalty": 0, "air": 0.0}
 	Profile.changed.connect(_effects)

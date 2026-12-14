@@ -42,6 +42,11 @@ func _run() -> void:
 	var joined := func(): return _host.players.size() == 2 and _guest.players.size() == 2
 	if not await _until("join", joined):
 		return
+	if not await _until("ping", func(): return _host.ping_ms >= 0 and _guest.ping_ms >= 0):
+		return
+	if _host.mode != "classic" or not _host.adaptive or _guest.team_id() != _guest.player_id:
+		_fail("Default room rules")
+		return
 	var id := _guest.player_id
 	if id == _host.player_id or _guest.room_code != code or _guest_on_host().get("name") != "Zoë":
 		_fail("Clients disagree on membership")
@@ -57,9 +62,15 @@ func _run() -> void:
 	# Drop the transport without sending leave. The server should reserve
 	# the same seat and broadcast the offline and resumed snapshots.
 	_guest._socket.close(-1)
-	if not await _until("offline", func(): return not _guest_on_host().get("online", true)):
+	var offline := func():
+		return _guest.state == "reconnecting" and not _guest_on_host().get("online", true)
+	if not await _until("offline", offline):
 		return
-	var resumed := func(): return _guest.state == "in_room" and _guest_on_host().get("online", false)
+	if _guest.ping_ms != -1:
+		_fail("Stale ping after disconnect")
+		return
+	var resumed := func():
+		return _guest.state == "in_room" and _guest.ping_ms >= 0 and _guest_on_host().get("online", false)
 	if not await _until("resume", resumed):
 		return
 	if _guest.player_id != id or _guest_on_host().ready:

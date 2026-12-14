@@ -6,12 +6,16 @@ signal error_received(message: String)
 signal wave_received(player_id: int)
 signal horn_received(player_id: int)
 signal snapshot_received(frame: Dictionary)
+signal ping_changed(ms: int)
 
 const Protocol := preload("res://client/network/lobby_protocol.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
+const Crew := preload("res://client/game/crew.gd")
 const CONNECT_TIMEOUT_MS := 8_000
 const SNAPSHOT_TIMEOUT_MS := 4_000
 const RESUME_WINDOW_MS := 25_000
+const PING_INTERVAL_MS := 2_000
+const PING_TIMEOUT_MS := 4_000
 
 var state := "idle" # idle, connecting, in_room, reconnecting
 var player_id := 0
@@ -22,6 +26,10 @@ var host_id := 0
 var phase := "lobby"
 var track_id := "tide"
 var laps := 3
+var mode := "classic"
+var adaptive := true
+var revision := 0
+var ping_ms := -1
 var snapshot := {}
 var sequence := 0
 
@@ -36,6 +44,9 @@ var _snapshot_deadline := 0
 var _resume_deadline := 0
 var _retry_at := 0
 var _retry_delay := 0
+var _ping_seq := 0
+var _ping_sent_ms := -1
+var _next_ping_ms := 0
 
 
 func _ready() -> void:
@@ -58,6 +69,14 @@ func join_room(player_name: String, code: String, car := "grt", paint := 0) -> v
 
 func is_host() -> bool:
 	return player_id != 0 and player_id == host_id
+
+
+func team_id(seat := 0) -> int:
+	return Crew.team_id(players, player_id if seat == 0 else seat)
+
+
+func control_mask() -> int:
+	return Crew.effective(players, player_id) if state == "in_room" else 0
 
 
 func choose_car(model: String, paint: int) -> void:
@@ -89,6 +108,23 @@ func set_circuit(track: String, count: int) -> void:
 		_send({"type": "settings", "track": track, "laps": count})
 
 
+func set_rules(new_mode: String, enable_adaptive: bool) -> void:
+	if state == "in_room" and is_host() and phase == "lobby":
+		_send({"type": "rules", "mode": new_mode, "adaptive": enable_adaptive, "revision": revision})
+
+
+func set_crew(assignments: Array) -> void:
+	if state != "in_room" or not is_host() or phase != "lobby":
+		return
+	if assignments.size() != players.size() or not Crew.valid(mode, assignments):
+		error_received.emit(Protocol.ERROR_MESSAGES.invalid_crew)
+		return
+	var seats := []
+	for a in assignments:
+		seats.append({"id": a.id, "team": a.team, "controls": a.controls})
+	_send({"type": "crew", "assignments": seats, "revision": revision})
+
+
 func start_race() -> void:
 	if state == "in_room" and is_host() and phase == "lobby":
 		_send({"type": "start"})
@@ -102,17 +138,18 @@ func rematch() -> void:
 func drive(throttle: float, steer: float, handbrake: bool) -> int:
 	if state != "in_room" or phase != "racing":
 		return 0
+	var mask := control_mask()
+	var axes := Crew.masked(Vector2(steer, throttle), mask)
 	sequence += 1
 	_send({
-		"type": "input", "seq": sequence, "handbrake": handbrake,
-		"throttle": snappedf(clampf(throttle, -1, 1), 0.001),
-		"steer": snappedf(clampf(steer, -1, 1), 0.001),
+		"type": "input", "seq": sequence, "handbrake": handbrake and bool(mask & Crew.DRIFT),
+		"throttle": snappedf(axes.y, 0.001), "steer": snappedf(axes.x, 0.001),
 	})
 	return sequence
 
 
 func reset_car() -> void:
-	if state == "in_room" and phase == "racing":
+	if state == "in_room" and phase == "racing" and control_mask() & Crew.RECOVER:
 		_send({"type": "reset"})
 
 
@@ -122,6 +159,7 @@ func set_ready(is_ready: bool) -> void:
 		if is_ready:
 			message.track = track_id
 			message.laps = laps
+			message.revision = revision
 		_send(message)
 
 
@@ -208,6 +246,8 @@ func _process(_delta: float) -> void:
 				_disconnected()
 		WebSocketPeer.STATE_OPEN:
 			_read_messages()
+			if state == "in_room":
+				_poll_ping(Time.get_ticks_msec())
 
 	# Poll first. A suspended app may already have fresh frames waiting.
 	_check_deadlines(now)
@@ -218,6 +258,40 @@ func _check_deadlines(now: int) -> void:
 		_disconnected()
 	elif _socket and state in ["connecting", "reconnecting"] and now >= _connect_deadline:
 		_disconnected()
+
+
+func _poll_ping(now: int) -> void:
+	# Keep one private round trip outstanding. A stale reply after a suspended
+	# tab resumes cannot be mistaken for a fresh latency sample.
+	if _ping_sent_ms >= 0:
+		if now - _ping_sent_ms < PING_TIMEOUT_MS:
+			return
+		_clear_ping()
+	if now >= _next_ping_ms:
+		_ping_seq = _ping_seq % 2147483647 + 1
+		_ping_sent_ms = now
+		_next_ping_ms = now + PING_INTERVAL_MS
+		_send({"type": "ping", "seq": _ping_seq})
+
+
+func _pong(seq: int, now: int) -> void:
+	if seq != _ping_seq or _ping_sent_ms < 0:
+		return
+	var elapsed := now - _ping_sent_ms
+	_ping_sent_ms = -1
+	_update_ping(elapsed if elapsed < PING_TIMEOUT_MS else -1)
+
+
+func _update_ping(ms: int) -> void:
+	if ms != ping_ms:
+		ping_ms = ms
+		ping_changed.emit(ms)
+
+
+func _clear_ping() -> void:
+	_next_ping_ms = 0
+	_ping_sent_ms = -1
+	_update_ping(-1)
 
 
 func _read_messages() -> void:
@@ -295,6 +369,9 @@ func _receive(message: Variant) -> void:
 			host_id = int(message.host)
 			track_id = message.track
 			laps = int(message.laps)
+			mode = message.mode
+			adaptive = message.adaptive
+			revision = int(message.revision)
 			phase = message.phase
 			if phase == "lobby":
 				snapshot = {}
@@ -326,6 +403,11 @@ func _receive(message: Variant) -> void:
 			if message.get("code") == "invalid_car":
 				_pending_car = {}
 			error_received.emit(Protocol.ERROR_MESSAGES.get(str(message.get("code", "")), "Try again."))
+		"pong":
+			if state != "in_room" or not Protocol.valid_sequence(message.get("seq")):
+				_fail("invalid_message")
+				return
+			_pong(int(message.seq), Time.get_ticks_msec())
 		"wave":
 			if state != "in_room" or not Protocol.valid_id(message.get("id")):
 				_fail("invalid_message")
@@ -347,12 +429,18 @@ func _receive(message: Variant) -> void:
 
 
 func _matches_roster(frame: Dictionary) -> bool:
-	if frame.cars.size() != players.size():
-		return false
+	var seats := 0
+	var captains := 0
 	for player in players:
-		if not frame.cars.any(func(s): return s.id == player.id):
+		seats |= 1 << (player.id - 1)
+		captains |= 1 << (player.team - 1)
+	for i in frame.acks.size():
+		if frame.acks[i] != 0 and not (seats & (1 << i)):
 			return false
-	return true
+	var cars := 0
+	for car in frame.cars:
+		cars |= 1 << (car.id - 1)
+	return cars == captains
 
 
 func _disconnected() -> void:
@@ -360,6 +448,7 @@ func _disconnected() -> void:
 		_socket.close()
 	_socket = null
 	_snapshot_deadline = 0
+	_clear_ping()
 	if _token.is_empty():
 		_fail("connection_failed")
 		return
@@ -396,8 +485,12 @@ func _reset() -> void:
 	capacity = 0
 	host_id = 0
 	phase = "lobby"
+	mode = "classic"
+	adaptive = true
+	revision = 0
 	snapshot = {}
 	sequence = 0
 	players.clear()
 	state = "idle"
+	_clear_ping()
 	state_changed.emit()

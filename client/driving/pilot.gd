@@ -82,6 +82,9 @@ func input_for(
 	var target := path[target_i].lerp(end, fposmod(near.t + reach, 1.0))
 	var bend := absf(near.tangent.angle_to(dir)) / (reach * _spacing)
 	var target_speed := lerpf(_limits[k], _limits[(k + 1) % size], near.t)
+	# Let a trailing rival carry its extra tire grip into the bends.
+	# A leading car still needs enough speed to clear each jump.
+	target_speed *= 1.0 + 0.07 * maxf(0.0, s.get("assist", 0.0))
 	if not traffic.is_empty():
 		target_speed = minf(target_speed, _choose_line(s, traffic, speed, bend, dt))
 	target += Vector2(-dir.y, dir.x) * _lane

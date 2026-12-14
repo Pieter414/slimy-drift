@@ -10,6 +10,7 @@ var _focus := Vector3.ZERO
 var _ledge_view := Vector3.ZERO
 var _penalty := 0
 var _grade := 0.0
+var _traffic := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -23,7 +24,7 @@ func hit(power: float) -> void:
 	_shake = maxf(power, _shake)
 
 
-func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool) -> void:
+func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool, cars: Array) -> void:
 	if s.fall > 0.0 and _started:
 		# Glide to the spot where the wheels left the ground. A stationary
 		# chase camera can lose the entire tumble behind the verge.
@@ -56,17 +57,21 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool)
 	var direction := Vector3(-sin(_yaw), 0, -cos(_yaw)) * (-1.0 if rear else 1.0)
 	var distance: float = [6.6, 4.95, 8.3][Profile.camera]
 	var height: float = [3.35, 2.55, 4.6][Profile.camera]
+	# Give a closing rival room to enter the shot before the bump. Pull up
+	# smoothly and recover more slowly to avoid bobbing through a tight pack.
+	var close := _approach(s, direction, cars)
+	var rate := 9.0 if close > _traffic else 2.8
+	_traffic = close if snap else lerpf(_traffic, close, 1.0 - exp(-rate * delta))
+	distance = lerpf(distance, 9.4, _traffic)
+	height = lerpf(height, 5.8, _traffic)
 	var pace := clampf(speed / 31.7, 0.0, 1.0)
 	var goal := clampf(grade, -0.4, 0.4) * (-1.0 if rear else 1.0)
 	_grade = goal if snap else lerpf(_grade, goal, 1.0 - exp(-8.0 * delta))
 	var position_goal := car - direction * (distance + pace * 0.62)
 	position_goal.y += height - clampf(_grade * distance * 0.63, -1.4, 1.4)
-	var aim := car + direction * 5.3 + Vector3.UP * (0.84 + _grade * 3.5)
+	var aim := car + direction * lerpf(5.3, 2.9, _traffic) + Vector3.UP * (0.84 + _grade * 3.5)
 	if s.air > 0.0:
 		aim.y -= minf(1.4, s.air * 2.0)
-	if get_viewport().size.x < get_viewport().size.y:
-		position_goal += Vector3.UP * 1.7 - direction * 2.2
-		aim.y += 0.65
 	if not snap:
 		position_goal.y = lerpf(global_position.y, position_goal.y, 1 - exp(-14 * delta))
 	_shake = move_toward(_shake, 0, delta * 2.8)
@@ -79,6 +84,22 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool)
 	if snap:
 		reset_physics_interpolation()
 	fov = lerpf(fov, 62 + pace * 10, 1.0 - exp(-4 * delta)) if not snap else 62.0
+
+
+static func _approach(s: Dictionary, direction: Vector3, cars: Array) -> float:
+	var closest := 0.0
+	var facing := Vector2(direction.x, direction.z)
+	for other in cars:
+		if other.id == s.id or other.finish_ms != 0 or other.fall > 0.0:
+			continue
+		var offset := Vector2(other.x - s.x, other.z - s.z)
+		var depth := -facing.dot(offset)
+		if depth <= 0.0 or depth >= 18.0:
+			continue
+		var lane := 1.0 - smoothstep(1.5, 4.2, absf(facing.cross(offset)))
+		var rear := smoothstep(0.0, 2.6, depth) * (1.0 - smoothstep(6.0, 18.0, depth))
+		closest = maxf(closest, lane * rear)
+	return closest
 
 
 func limit_to_road(track: Dictionary, hint: int) -> void:

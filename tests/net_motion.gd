@@ -41,6 +41,7 @@ func _initialize() -> void:
 	}
 	_traffic("Jitter", DELAY, 8)
 	_traffic("233 ms bursts", BURSTS, 12)
+	_approaching_rival()
 	_countdown()
 	_rotation()
 	_recovery()
@@ -59,12 +60,14 @@ func _car(id: int) -> Dictionary:
 	var car := Drive.spawn(Vector2(-2 if id == 3 else 2, 0), 0)
 	car.id = id
 	car.seq = 0
+	car.merge({"throttle": 1, "steering": 0, "handbrake": false, "held": 1, "assist": 0})
 	car.vz = -Data.cars.grt.speed
 	return car
 
 
 func _packet(tick: int, local: Dictionary, remote: Dictionary) -> Dictionary:
 	return {"tick": tick + 180, "time_ms": tick * 1000 / 60, "remaining_ms": 120000 - tick * 1000 / 60,
+		"acks": [0, 0, local.seq, 0, 0, remote.seq, 0, 0],
 		"phase": "racing", "cars": [local.duplicate(), remote.duplicate()]}
 
 
@@ -112,6 +115,53 @@ func _traffic(label: String, delays: Array, max_lag: int) -> void:
 	_check(errors.x / 600.0 < 0.025 and errors.y / 600.0 < 0.025, "Unsteady motion under jitter")
 	_check(peaks.x < travel * 0.30 and peaks.y < travel * 0.30, "Visible speed spike")
 	_check(absf(lead.x / 600.0) < 6 and absf(lead.y / 600.0) < max_lag, "Cars drifted off the server timeline")
+	link.free()
+
+
+func _approaching_rival() -> void:
+	# At high speed, showing an opponent several frames behind the predicted
+	# car can put a bumper hit outside the camera, even on a stable connection.
+	var link := Link.new([4])
+	var local := _car(3)
+	var remote := _car(6)
+	const CONTACT := 120
+	remote.x = local.x
+	remote.z = 20.6
+	local.vz = -18.0
+	remote.vz = -26.0
+	link.snapshot = _packet(0, local, remote)
+	var race := Race.new(link)
+	var queued := {}
+	var gap := 0.0
+	for tick in range(1, CONTACT + 5):
+		link.now = tick
+		while not link.sent.is_empty() and link.sent.front().tick <= tick:
+			local.seq = link.sent.pop_front().seq
+		local.z = local.vz * tick * Race.STEP
+		remote.z = 20.6 + remote.vz * tick * Race.STEP
+		if tick == CONTACT:
+			local.crash = 0.9
+			remote.crash = 0.9
+		if tick % 3 == 0:
+			queued[tick + 4] = _packet(tick, local, remote)
+		if queued.has(tick):
+			link.deliver(queued[tick])
+		race.step(Vector2.ZERO, false)
+		if tick == CONTACT + 3:
+			gap = race.frame.cars[1].z - race.frame.cars[0].z
+	print("Distance to a fast chaser immediately before impact feedback: %.2f m" % gap)
+	_check(gap > 3.0 and gap < 5.8, "A fast chaser was hidden or passed through the car before impact")
+	_check(race.frame.cars[0].crash > 0 and race.frame.cars[1].crash > 0, "Split impact feedback")
+	_check(is_equal_approx(link.snapshot.cars[1].z, remote.z - remote.vz * Race.STEP * 4),
+		"Rendering changed a server location")
+	# Freeze the accumulated correction with the opponent if packets stop
+	# immediately after impact. A fading offset would look like a second hit.
+	for i in 18:
+		race.step(Vector2.ZERO, false)
+	var parked := Vector2(race.frame.cars[1].x, race.frame.cars[1].z)
+	for i in 24:
+		race.step(Vector2.ZERO, false)
+	_check(parked == Vector2(race.frame.cars[1].x, race.frame.cars[1].z), "Chaser moved during a stall")
 	link.free()
 
 

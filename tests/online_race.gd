@@ -20,6 +20,7 @@ var _reset_sent := false
 var _limits: PackedFloat32Array
 var _segments := [-1, -1]
 var _horns: Array[int] = []
+var _assisted := [false, false]
 
 
 func _initialize() -> void:
@@ -92,6 +93,9 @@ func _run() -> void:
 		return
 	for i in 2:
 		var car: Dictionary = results[i]
+		if not _assisted[i] or _host.snapshot.acks[car.id - 1] != car.seq:
+			_fail("missing adaptive assistance or incorrect seat acknowledgement")
+			return
 		if not _airborne[i] or not _fall[i] or not _grass[i] or _gates[i] != 255:
 			_fail("missing ramp, fall, grass or gate on client %d" % i)
 			return
@@ -122,6 +126,8 @@ func _observe(frame: Dictionary, client: int) -> void:
 		return
 	var a: Dictionary = frame.cars[0]
 	var b: Dictionary = frame.cars[1]
+	if a.assist * b.assist < 0.0:
+		_assisted[client] = true
 	# The guest must request recovery. An accidental second fall would
 	# otherwise produce the same two-second penalty as a manual reset.
 	if b.fall > 0.0 or (b.penalty_ms > 0 and not _reset_sent):
@@ -159,7 +165,8 @@ func _drive(race: OnlineRace, i: int) -> void:
 	# A local physics step should advance the visible car between snapshots
 	# with outstanding input, before the round trip to the server completes.
 	var session: Session = _host if i == 0 else _guest
-	if session.sequence > car.get("seq", 0) and position.distance_to(Vector2(car.x, car.z)) > 0.01:
+	var ack := int(race.frame.acks[session.player_id - 1])
+	if session.sequence > ack and position.distance_to(Vector2(car.x, car.z)) > 0.01:
 		_predicted_motion[i] = true
 	if speed > 10.0 and car.z < -20.0:
 		_moved[i] = true

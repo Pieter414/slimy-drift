@@ -6,6 +6,7 @@ const Options := preload("res://client/ui/settings.tscn")
 const Race := preload("res://client/driving/race.tscn")
 const Preparation := preload("res://client/driving/preparation.gd")
 const Gamepad := preload("res://client/ui/gamepad.gd")
+const UI := preload("res://client/ui/widgets.gd")
 var _gamepad := Gamepad.new()
 var _stage: Preparation
 var _lobby: Control
@@ -15,6 +16,8 @@ var _online := false
 var _opening := false
 var _launch_id := 0
 var _loading_laps := 0
+var _loading_revision := 0
+var _fps_home := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -35,6 +38,8 @@ func _ready() -> void:
 	GameSession.snapshot_received.connect(_on_frame)
 	GameSession.error_received.connect(_error)
 	Profile.changed.connect(_show_fps)
+	$Overlay/FPS.add_theme_stylebox_override("normal", UI.shape(Color(0.11, 0.075, 0.23, 0.88), 13, 0, 6))
+	$Overlay/FPS.add_theme_font_override("font", UI.STYLE.get_font("font", "Heading"))
 	_show_fps()
 	Sound.play_music("menu")
 	get_tree().node_added.connect(_wire_click)
@@ -53,19 +58,40 @@ func _click() -> void:
 
 func _layout() -> void:
 	var screen := get_window()
-	var portrait := screen.size.y > screen.size.x
-	var target := Vector2i(528, 1040) if portrait else Vector2i(1152, 720)
-	if screen.content_scale_size != target:
-		screen.content_scale_size = target
+	# Native sensors rotate between the two landscape orientations. Keep
+	# a landscape canvas even in narrow desktop windows and split screen.
+	var aspect := Window.CONTENT_SCALE_ASPECT_KEEP if screen.size.x <= screen.size.y else Window.CONTENT_SCALE_ASPECT_EXPAND
+	if screen.content_scale_aspect != aspect:
+		screen.content_scale_aspect = aspect
+	_place_fps()
+
+
+func _place_fps() -> void:
+	var safe := Profile.safe_insets($Overlay/FPS)
+	_fps_home = Vector2(safe.x + 16, safe.y + 12)
+	$Overlay/FPS.position = _fps_home
 
 
 func _show_fps() -> void:
-	$Overlay/FPS.visible = Profile.show_fps
-	set_process(Profile.show_fps)
+	var enabled := Profile.show_fps and not _race
+	$Overlay/FPS.visible = enabled
+	set_process(enabled)
+	if enabled:
+		_place_fps()
 
 
 func _process(_delta: float) -> void:
-	$Overlay/FPS.text = "%d FPS" % Engine.get_frames_per_second()
+	var fps: Label = $Overlay/FPS
+	var in_lobby: bool = is_instance_valid(_lobby) and _lobby.visible and not %Loading.visible
+	fps.visible = not in_lobby or not _lobby.get_node("%CrewEditor").visible
+	if not fps.visible:
+		return
+	fps.text = "%d FPS" % Engine.get_frames_per_second()
+	if in_lobby and _lobby.get_node("%CourseHeader").is_visible_in_tree():
+		var header: Rect2 = _lobby.get_node("%CourseHeader").get_global_rect()
+		fps.position = Vector2(header.end.x - fps.size.x, header.get_center().y - fps.size.y * 0.5)
+	else:
+		fps.position = _fps_home
 
 
 func _online_menu() -> void:
@@ -85,14 +111,25 @@ func _prepare() -> void:
 		_loaded()
 
 
+func _selected_car() -> Dictionary:
+	if _lobby and GameSession.state == "in_room":
+		var captain := GameSession.team_id()
+		for player in GameSession.players:
+			if player.id == captain:
+				return player
+	return {"car": Profile.model, "paint": Profile.paint}
+
+
 func _build_stage(track_id: String, laps: int) -> void:
 	_loading_laps = laps
-	%Loading.begin(track_id, laps, Profile.model)
+	_loading_revision = GameSession.revision
+	var selection := _selected_car()
+	%Loading.begin(track_id, laps, selection.car)
 	_stage = Preparation.new()
 	add_child(_stage)
 	_stage.progress.connect(%Loading.advance)
 	_stage.loaded.connect(_loaded, CONNECT_ONE_SHOT)
-	_stage.prepare(track_id, Profile.model, Profile.paint)
+	_stage.prepare(track_id, selection.car, selection.paint)
 
 
 func _loaded() -> void:
@@ -101,7 +138,10 @@ func _loaded() -> void:
 	elif _lobby and GameSession.state == "in_room" and GameSession.phase == "lobby":
 		%Loading.hide()
 		_lobby.preparing(false)
-		GameSession.set_ready(true)
+		if _loading_revision == GameSession.revision:
+			GameSession.set_ready(true)
+		else:
+			_clear_stage()
 
 
 func _clear_stage() -> void:
@@ -116,6 +156,7 @@ func _clear_stage() -> void:
 
 
 func _garage() -> void:
+	_clear_stage()
 	if GameSession.state == "in_room":
 		GameSession.set_ready(false)
 	_lobby.hide()
@@ -150,9 +191,20 @@ func _close_settings() -> void:
 
 func _connection() -> void:
 	if _stage and _lobby and not _opening:
-		if GameSession.state != "in_room" or _stage.track_id != GameSession.track_id or _loading_laps != GameSession.laps:
+		# A different crew can repaint its car without invalidating our
+		# completed preparation. The server decides whose Ready still holds.
+		var still_ready: bool = _stage.complete and GameSession.players.any(
+			func(p): return p.id == GameSession.player_id and p.ready
+		)
+		if (
+			GameSession.state != "in_room" or _stage.track_id != GameSession.track_id
+			or _loading_laps != GameSession.laps
+			or (_loading_revision != GameSession.revision and not still_ready)
+		):
 			_clear_stage()
 			%Loading.hide()
+		elif still_ready:
+			_loading_revision = GameSession.revision
 	if GameSession.state == "in_room":
 		if is_instance_valid(_lobby) and _lobby.visible:
 			var display_name: String = _lobby.get_node("%PlayerName").text.strip_edges()
@@ -191,7 +243,7 @@ func _begin(is_online: bool) -> void:
 	if _lobby:
 		_lobby.hide()
 	if is_online:
-		%Loading.begin(GameSession.track_id, GameSession.laps, Profile.model, false)
+		%Loading.begin(GameSession.track_id, GameSession.laps, _selected_car().car, false)
 		_enter_race()
 	else:
 		_build_stage(Profile.track, Profile.laps)
@@ -219,6 +271,7 @@ func _enter_race() -> void:
 	_race.settings_requested.connect(_settings)
 	_race.results_started.connect(_close_settings)
 	add_child(_race)
+	_show_fps()
 	_race.get_node("%Controls").use_gamepad(_gamepad.device)
 	var starting := _race
 	_race.set_physics_process(false)
@@ -245,6 +298,7 @@ func _discard_race() -> void:
 		remove_child(old)
 		old.queue_free()
 	_online = false
+	_show_fps()
 	Sound.end_race()
 
 

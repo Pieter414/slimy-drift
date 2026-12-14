@@ -45,6 +45,7 @@ jobs:
           python3 tools/generate_tracks.py
           git diff --exit-code -- server/data/tracks.json
           python3 -m unittest discover -s tools -p test_release.py
+          node --test tests/web_motion.mjs
       - name: Test the server, physics, input, scenes and a real two-player race
         run: python3 tools/project.py check --race
       - name: Install verified export templates
@@ -65,7 +66,10 @@ jobs:
           docker compose --profile web config --quiet
           docker compose --profile web up --build --wait --wait-timeout 90
           curl -fsS http://127.0.0.1:8787/readyz
-          curl -fsS http://127.0.0.1:8080/ -o /dev/null
+          curl -fsS -D "$RUNNER_TEMP/headers" http://127.0.0.1:8080/ -o "$RUNNER_TEMP/index.html"
+          grep -i '^X-Frame-Options: SAMEORIGIN' "$RUNNER_TEMP/headers"
+          grep -F '<template id="game-loader">' "$RUNNER_TEMP/index.html"
+          grep -F 'window.SlimmyMotion = createMotionBridge(' "$RUNNER_TEMP/index.html"
           curl -fsSI http://127.0.0.1:8080/index.wasm | grep -i 'Content-Type: application/wasm'
           SLIMMY_SERVER_URL=ws://127.0.0.1:8080/ws "$GODOT_BIN" --headless --path . --script res://tests/multiplayer.gd
       - name: Stop test containers
@@ -134,9 +138,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          **One car, two or three drivers.** Choose Pairs or Trios and open Edit crews to swap seats and actions. Everyone can honk. If someone disconnects, their teammates take over until they return. Classic keeps a separate car for each player.
+
+          **Racing updates** include adaptive handling for close races, a rear-view mirror, a connection and ping display, smoother high-quality shadows and better visibility of approaching cars. The host can switch adaptive racing off. Solo time trials keep fixed handling.
+
+          **On a phone**, open Settings → Mobile to pick buttons, a 360° joystick, a steering wheel, a slider or Gyro. For tilt steering, tap Center gyro while holding your phone comfortably. The slider also works without sensors. Adjust Edge spacing to move the controls inward. Hold the open road between the controls to drift. Acceleration is manual.
+
           **Pick your platform in Assets below.** On Windows or Linux, extract the whole archive and keep the game and its PCK together. On macOS the app is unsigned. The Android APK is for testing and uses a fresh debug key per build. An older test install signed with a different key must be removed first, which clears local saves.
 
-          **Play with friends** using a matching server build. Enter its hostname in Play online, create a room and share its six-character code. The Web archive needs an HTTP server locally or HTTPS with a same-origin WebSocket endpoint online. No public server is bundled or deployed.
+          **Play with friends** using the matching protocol v3 server. Enter its hostname in Play online, create a room and share its six-character code. The Web archive needs an HTTP server locally or HTTPS with a same-origin WebSocket endpoint online. Allow same-origin frames for mobile landscape mode. No public server is deployed.
 
           See [setup and controls](https://github.com/slimmy-drift/slimy-drift#start-playing) for more details. Verify downloads with SHA256SUMS.txt.
           EOF

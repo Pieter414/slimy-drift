@@ -21,11 +21,19 @@ func has_runtime_handles() -> bool:
 
 func set_quality(level: int) -> void:
 	light.shadow_enabled = level >= 1
-	light.directional_shadow_mode = (
-		DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level == 2
-		else DirectionalLight3D.SHADOW_ORTHOGONAL
-	)
-	light.directional_shadow_max_distance = 125 if level == 2 else 64
+	# Give nearby wheels and spoilers their own high-density shadow cascade.
+	# The other splits cover the road ahead, blending as the camera moves.
+	if level == 2:
+		light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		light.directional_shadow_max_distance = 96.0
+		light.directional_shadow_split_1 = 0.125
+		light.directional_shadow_split_2 = 0.27
+		light.directional_shadow_split_3 = 0.54
+	else:
+		light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		light.directional_shadow_max_distance = 64.0
+		light.directional_shadow_split_1 = 0.21
+	light.directional_shadow_blend_splits = true
 	detail.visible = level >= 1
 	for batch in sparse:
 		batch.visible_instance_count = -1 if level >= 1 else ceili(batch.instance_count * .5)

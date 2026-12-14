@@ -4,6 +4,9 @@ extends Control
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
+const Balance := preload("res://client/driving/balance.gd")
+const Crew := preload("res://client/game/crew.gd")
+const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const DARK := Color(0.11, 0.075, 0.23, 0.85)
 const STROKE := Color(0.12, 0.08, 0.24, 0.97)
 const LIGHT := Color("fdfaf0")
@@ -13,7 +16,13 @@ var driver: Dictionary
 var tags: Array[Dictionary] = []
 var gear := 1
 var wrong := false
+var online := false
+var shared := false
+var actions := 0
+var ping_ms := -1
 var reconnecting := false
+var mirror: Texture2D
+var show_mirror := false
 var speed := 0
 var distance := 0
 var _laps := 1
@@ -35,6 +44,21 @@ var _notice_color := UI.HONEY
 var _plate := UI.shape(DARK, 18)
 var _tag := UI.shape(DARK, 9)
 var _colors := {}
+var _glass := PackedVector2Array()
+var _uv := PackedVector2Array()
+var _bezel := UI.shape(STROKE, 18)
+var _mirror_bounds: Rect2
+var _clock: Rect2
+var _link: Rect2
+var _roles: Rect2
+var _pace: Rect2
+var _rank: Rect2
+var _speed: Rect2
+var _compact := false
+
+
+func set_ping(ms: int) -> void:
+	ping_ms = ms
 
 
 func _ready() -> void:
@@ -82,12 +106,41 @@ func approach(surface: Dictionary, velocity: Vector2) -> void:
 func _layout() -> void:
 	if _path.is_empty():
 		return
-	var portrait := size.y > size.x
-	var side := 140.0 if portrait else 169.0
-	var from_bottom := 273.0 if Profile.has_touch_controls() else 18.0
-	_map_bounds = Rect2(25, size.y - from_bottom - side, side, side)
-	if portrait:
-		_map_bounds.position = Vector2(18, 102)
+	var touch := Profile.has_touch_controls()
+	var safe := Profile.safe_insets(self)
+	var padding := 12.0 if touch else 4.0
+	var left := safe.x + padding
+	var right := size.x - safe.z - padding
+	var top := safe.y + padding
+	_compact = right - left < 1070.0
+	_rank = Rect2(left, top, 162 if _compact else 178, 76)
+	_clock = Rect2(_rank.end.x + 12, top, 146 if _compact else 158, 53)
+	_pace = Rect2(_clock.position.x, _clock.end.y + 8, _clock.size.x, 34)
+	var tools := %Tools as HBoxContainer
+	var tool_width := 150.0 if touch else 128.0
+	tools.offset_right = right - size.x
+	tools.offset_left = tools.offset_right - tool_width
+	tools.offset_top = top
+	tools.offset_bottom = top + (70 if touch else 56)
+	var link_width := 145.0 if _compact else 190.0
+	_link = Rect2(right - tool_width - link_width - 12, top, link_width, 56)
+	var mid := size.x * 0.5
+	var room := minf(mid - _clock.end.x, _link.position.x - mid)
+	var width := clampf((room - 16.0) * 2.0, 156.0, 338.0)
+	var height := roundf(width / 3.6)
+	_layout_mirror(Rect2(mid - width * 0.5, top, width, height))
+	var bottom := size.y - safe.w - padding
+	_roles = Rect2(mid - 180, bottom - 59, 360, 46)
+	var map_bottom := bottom
+	var speed_bottom := bottom
+	if touch:
+		var thumbs := TouchLayout.touch_bounds(size, safe, Profile.mobile_control, Profile.touch_inset)
+		map_bottom = thumbs[0].position.y - 16
+		speed_bottom = thumbs[1].position.y - 16
+		_roles.position.y = thumbs[0].end.y - 46
+	var side := clampf(map_bottom - _rank.end.y - 52, 96, 169)
+	_map_bounds = Rect2(left, map_bottom - side, side, side)
+	_speed = Rect2(right - 192, speed_bottom - 106, 192, 106)
 	var route := Rect2(_path[0], Vector2.ZERO)
 	for p in _path:
 		route = route.expand(p)
@@ -97,6 +150,24 @@ func _layout() -> void:
 	for p in _path:
 		_map.append(_map_origin + p * _map_zoom)
 	_map.append(_map[0])
+
+
+func _layout_mirror(rect: Rect2) -> void:
+	_mirror_bounds = rect
+	_glass.clear()
+	_uv.clear()
+	var radius := minf(rect.size.y * 0.22, 13.0)
+	for corner in 4:
+		var origin := rect.position + Vector2(
+			radius if corner in [0, 3] else rect.size.x - radius,
+			radius if corner < 2 else rect.size.y - radius
+		)
+		for step in 6:
+			var angle := PI + (corner + step / 5.0) * PI * 0.5
+			var point := origin + Vector2.from_angle(angle) * radius
+			var uv := (point - rect.position) / rect.size
+			_glass.append(point)
+			_uv.append(Vector2(1.0 - uv.x, uv.y))
 
 
 func notify(text: String, duration := 1.4, color := UI.HONEY) -> void:
@@ -120,9 +191,18 @@ func _text(
 	draw_string(font, origin, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 
-func _draw_tags(center: Vector2, callout: Vector2, speed_box: Rect2) -> void:
+func _draw_tags(center: Vector2, callout: Vector2) -> void:
 	# Leave space for notifications and the meters even when the pack is tight.
-	var reserved: Array[Rect2] = [_map_bounds, speed_box]
+	var reserved: Array[Rect2] = [_map_bounds, _speed, _rank.grow_side(SIDE_BOTTOM, 46.0)]
+	if show_mirror:
+		reserved.append(_mirror_bounds.grow(9))
+	if online:
+		reserved.append(_link)
+	if shared:
+		reserved.append(_roles)
+	reserved.append(_clock)
+	reserved.append(_pace)
+	reserved.append(Rect2(size.x * 0.5 - 112, _ring_y() - 14, 224, 28))
 	if driver.air > 0.08 or driver.drifting > 0.12 or _to_lip >= 0:
 		reserved.append(Rect2(callout - Vector2(154, 24), Vector2(308, 48)))
 	if reconnecting or driver.finish_ms or driver.fall > 0 or wrong or _notice_time > 0:
@@ -151,33 +231,46 @@ func _draw_tags(center: Vector2, callout: Vector2, speed_box: Rect2) -> void:
 func _draw() -> void:
 	if driver.is_empty() or frame.is_empty():
 		return
-	var portrait := size.y > size.x
 	var count: int = frame.cars.size()
 	var mid := size.x * 0.5
-	var center := Vector2(mid, size.y * 0.325)
-	var callout := Vector2(mid, 270 if portrait else 151)
-	var speed_box := _speed_box(portrait)
-	_draw_tags(center, callout, speed_box)
-	var edge := 14 if portrait else 25
-	var top := 22
-	var label_width := 135 if portrait else 178
-	draw_style_box(_plate, Rect2(edge, top, label_width, 76))
+	var center := Vector2(mid, maxf(size.y * 0.325, _ring_y() + 80.0))
+	var callout := Vector2(mid, _ring_y() + 43)
+	_draw_tags(center, callout)
+	var edge := _rank.position.x
+	var top := _rank.position.y
+	var label_width := _rank.size.x
+	draw_style_box(_plate, _rank)
 	_text(str(int(driver.place)), Vector2(edge + 27, top + 36), 43, UI.HONEY)
 	_text("/%d" % count, Vector2(edge + 60, top + 41), 23, LIGHT)
-	if not portrait:
-		draw_line(Vector2(edge + 84, top + 14), Vector2(edge + 84, top + 62), Color(1, 1, 1, .27), 2)
+	draw_line(Vector2(edge + 84, top + 14), Vector2(edge + 84, top + 62), Color(1, 1, 1, .27), 2)
 	_text("LAP", Vector2(edge + label_width - 36, top + 20), 15, UI.MINT)
 	_text("%d/%d" % [driver.lap, _laps], Vector2(edge + label_width - 36, top + 47), 23)
-	draw_style_box(_plate, Rect2(mid - 91, top, 182, 53))
+	if show_mirror and mirror:
+		draw_style_box(_bezel, _mirror_bounds.grow(6))
+		draw_colored_polygon(_glass, Color.WHITE, _uv, mirror)
+	draw_style_box(_plate, _clock)
 	var time_ms := maxi(0, int(frame.time_ms)) + int(driver.penalty_ms)
 	if driver.finish_ms > 0:
 		time_ms = int(driver.finish_ms)
-	_text(Data.format_time(time_ms), Vector2(mid, top + 26), 26)
+	_text(Data.format_time(time_ms), _clock.get_center(), 23 if _compact else 25)
+	if online:
+		_draw_connection()
+	if shared and actions != 0 and driver.finish_ms == 0:
+		_draw_assignments()
+	var change := roundi(Balance.strength(driver.get("assist", 0.0)) * 14.0)
+	if change != 0 and driver.finish_ms == 0:
+		draw_style_box(_plate, _pace)
+		_text("Top speed %+d%%" % change, _pace.get_center(), 16, UI.MINT if change > 0 else UI.HONEY)
+	if Profile.show_fps:
+		var fps_box := Rect2(edge, _rank.end.y + 8, 100, 34)
+		draw_style_box(_plate, fps_box)
+		_text("%d FPS" % Engine.get_frames_per_second(), fps_box.get_center(), 18, UI.MINT)
 	if driver.hits > 0:
 		var bumps := "1 BUMP" if driver.hits == 1 else "%d BUMPS" % driver.hits
-		_text(bumps, Vector2(edge + 72, top + (223 if portrait else 96)), 19, UI.HONEY, 6)
+		var x := edge + 147 if Profile.show_fps else edge + 76
+		_text(bumps, Vector2(x, top + 101), 15 if Profile.show_fps else 19, UI.HONEY, 5)
 	_draw_route()
-	_draw_speed(speed_box)
+	_draw_speed(_speed)
 	if reconnecting:
 		_text("Reconnecting…", center, 34, UI.HONEY, 8)
 	elif frame.phase == "countdown":
@@ -201,7 +294,7 @@ func _draw() -> void:
 	elif wrong:
 		_text("Wrong way!", center, 39, UI.HONEY, 9)
 	elif _notice_time > 0:
-		_text(_notice, center, 28 if portrait else 35, _notice_color, 8)
+		_text(_notice, center, 35, _notice_color, 8)
 	elif _to_lip >= 0:
 		var cue := "JUMP  %d m   ·   %d+ km/h" % [_to_lip, _target_speed]
 		draw_style_box(_plate, Rect2(callout - Vector2(148, 21), Vector2(296, 42)))
@@ -209,14 +302,51 @@ func _draw() -> void:
 	elif driver.drifting > 0.12:
 		_text("DRIFT   %d" % driver.drift, callout, 26, UI.MINT, 7)
 	if frame.phase == "racing" and frame.remaining_ms < 30000 and driver.finish_ms == 0:
-		_text("Finish in %ds" % ceili(frame.remaining_ms / 1000.0), Vector2(mid, 95), 19, UI.HONEY, 6)
+		_text("Finish in %ds" % ceili(frame.remaining_ms / 1000.0), Vector2(mid, _ring_y()), 18, UI.HONEY, 6)
 	elif frame.phase == "racing" and driver.finish_ms == 0:
 		var gate := "Ring %d/8" % int(driver.gate)
 		if driver.gate == 0:
 			gate = "Finish" if driver.lap == _laps else "Lap line"
 			if driver.progress <= 0.0:
 				gate = "Start"
-		_text("%s   ·   %d m" % [gate, distance], Vector2(mid, 98), 19, UI.HONEY, 6)
+		_text("%s   ·   %d m" % [gate, distance], Vector2(mid, _ring_y()), 18, UI.HONEY, 6)
+
+
+func _ring_y() -> float:
+	return _mirror_bounds.end.y + 26.0 if show_mirror else _clock.get_center().y
+
+
+func _draw_connection() -> void:
+	draw_style_box(_plate, _link)
+	var center := _link.get_center()
+	var level := 4 if ping_ms <= 80 else (3 if ping_ms <= 150 else (2 if ping_ms <= 250 else 1))
+	if ping_ms < 0 or reconnecting:
+		level = 0
+	var tint := UI.MINT if level >= 3 else UI.HONEY
+	if level == 1 or reconnecting:
+		tint = Color("ff9677")
+	var start := Vector2(_link.position.x + 15, center.y + 10)
+	for i in 4:
+		var height := 5.0 + 5.0 * i
+		var rect := Rect2(start + Vector2(i * 7, -height), Vector2(4, height))
+		draw_rect(rect, tint if i < level else Color(1, 1, 1, 0.33))
+	var status := "Retrying" if reconnecting else "Measuring"
+	if level > 0:
+		status = "%d ms" % ping_ms if _compact else "Online   %d ms" % ping_ms
+	_text(status, center + Vector2(17, 0), 16 if _compact else 18, tint)
+
+
+func _draw_assignments() -> void:
+	var text := "All controls" if actions == Crew.ALL else Crew.label(actions)
+	var pixels := 19
+	var font := UI.STYLE.get_font("font", "Heading")
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	var rect := _roles
+	rect.size.x = width + 92
+	rect.position.x = (size.x - rect.size.x) * 0.5
+	draw_style_box(_plate, rect)
+	_text("YOU", Vector2(rect.position.x + 37, rect.get_center().y), 16, UI.MINT)
+	_text(text, rect.get_center() + Vector2(26, 0), pixels)
 
 
 func _draw_route() -> void:
@@ -250,15 +380,6 @@ func _draw_route() -> void:
 		draw_colored_polygon(corners, STROKE if radius > 10 else UI.HONEY)
 
 
-func _speed_box(portrait: bool) -> Rect2:
-	var pos := Vector2(size.x - 120, size.y - 84)
-	if Profile.has_touch_controls():
-		pos = Vector2(size.x - 120, size.y - 304)
-	if portrait:
-		pos = Vector2(size.x - 111, 178)
-	return Rect2(pos - Vector2(96, 53), Vector2(192, 106))
-
-
 func _draw_speed(box: Rect2) -> void:
 	var pos := box.get_center()
 	draw_style_box(_plate, box)
@@ -274,7 +395,7 @@ func _draw_speed(box: Rect2) -> void:
 
 
 func _draw_hints() -> void:
-	if Profile.has_touch_controls():
+	if Profile.has_touch_controls() or shared:
 		return
 	var text := "Arrows to drive     %s to drift     %s to recover" % [
 		OS.get_keycode_string(Profile.keys.drift), OS.get_keycode_string(Profile.keys.reset)]

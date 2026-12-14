@@ -115,6 +115,10 @@ func _update_rivals() -> void:
 	_level.get_node("Value").text = DIFFICULTY[Profile.difficulty] if Profile.rivals else "Solo"
 	for key in ["Previous", "Next"]:
 		_level.get_node(key).disabled = Profile.rivals == 0
+	var adaptive: bool = Profile.adaptive and Profile.rivals > 0
+	var record := Profile.best_time(Profile.track, Profile.laps, adaptive)
+	var rule := "Adaptive" if adaptive else ("Fixed" if Profile.rivals else "Time trial")
+	_best.text = rule + "   ·   " + ("Best " + Data.format_time(record) if record else "Brake early on ice.")
 	Profile.update()
 
 
@@ -122,8 +126,6 @@ func _choose_course(track: String, laps: int) -> void:
 	Profile.track = track
 	Profile.laps = laps
 	_course.display(track, laps)
-	var record := Profile.best_time(track, laps)
-	_best.text = "Personal best   " + Data.format_time(record) if record else "Brake early. The whole course is ice."
 	_update_rivals()
 
 

@@ -1,7 +1,8 @@
 extends RefCounted
 
 const Data := preload("res://client/game/catalog.gd")
-const VERSION := 2
+const Crew := preload("res://client/game/crew.gd")
+const VERSION := 3
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const MAX_PLAYERS := 8
 const ERROR_MESSAGES := {
@@ -22,7 +23,8 @@ const ERROR_MESSAGES := {
 	"race_active": "This room is racing. Join after the finish.",
 	"invalid_car": "Choose another car or paint.",
 	"invalid_track": "Choose a different circuit.",
-	"settings_changed": "Race settings changed. Check the circuit and ready up again.",
+	"invalid_crew": "Check the teams and split each car's controls evenly.",
+	"settings_changed": "Race settings changed. Review the setup and ready up again.",
 	"host_only": "Only the host can do that.",
 	"players_needed": "Invite at least one other driver.",
 	"not_ready": "Wait until everyone is ready.",
@@ -57,6 +59,8 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 		or message.get("phase") not in ["lobby", "countdown", "racing", "results"]
 		or not Data.tracks.has(message.get("track"))
 		or not valid_id(message.get("laps")) or message.laps > 5
+		or message.get("mode") not in Crew.MODES or message.get("adaptive") is not bool
+		or not _whole(message.get("revision"), 0, 2147483647)
 	):
 		return false
 
@@ -70,16 +74,27 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 			or player.get("ready") is not bool or player.get("online") is not bool
 			or not Data.cars.has(player.get("car"))
 			or not _whole(player.get("paint"), 0, 7)
+			or not valid_id(player.get("team"))
+			or not _whole(player.get("controls"), 1, Crew.ALL)
 		):
 			return false
 		player.id = int(player.id)
 		player.paint = int(player.paint)
+		player.team = int(player.team)
+		player.controls = int(player.controls)
 		occupied[player.id] = player.online
-	return occupied.get(local_id, false) and occupied.has(int(message.host))
+	return (
+		occupied.get(local_id, false) and occupied.has(int(message.host))
+		and Crew.valid(message.mode, message.players)
+	)
 
 
 static func _whole(value: Variant, low: int, high: int) -> bool:
 	return (value is float or value is int) and value >= low and value <= high and value == int(value)
+
+
+static func valid_sequence(value: Variant) -> bool:
+	return _whole(value, 1, 2147483647)
 
 
 static func valid_snapshot(frame: Dictionary) -> bool:
@@ -89,19 +104,39 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 		or not _whole(frame.get("time_ms"), -5000, 3600000)
 		or not _whole(frame.get("remaining_ms"), 0, 3600000)
 		or frame.get("cars") is not Array or frame.cars.is_empty() or frame.cars.size() > MAX_PLAYERS
+		or frame.get("acks") is not Array or frame.acks.size() != MAX_PLAYERS
 	):
 		return false
+	for i in MAX_PLAYERS:
+		if not _whole(frame.acks[i], 0, 2147483647):
+			return false
+		frame.acks[i] = int(frame.acks[i])
 	var occupied := {}
 	for car in frame.cars:
 		if (
 			car is not Dictionary or not valid_id(car.get("id")) or int(car.id) in occupied
 			or car.get("braking") is not bool or car.get("offroad") is not bool
 			or not _whole(car.get("lap"), 1, 5) or not _whole(car.get("gate"), 0, 7)
-			or not _whole(car.get("checkpoint"), 0, 7) or not valid_id(car.get("place"))
+			or not _whole(car.get("checkpoint"), 0, 7) or not _whole(car.get("place"), 1, frame.cars.size())
+			or not _whole(car.get("seq"), 0, 2147483647) or car.seq != frame.acks[int(car.id) - 1]
+			or not _whole(car.get("held"), 0, Crew.RECOVER - 1) or car.get("handbrake") is not bool
+		):
+			return false
+		for key in ["throttle", "steering", "assist"]:
+			var value: Variant = car.get(key)
+			if not (value is float or value is int) or not is_finite(value) or absf(value) > 1.0:
+				return false
+		var held := int(car.held)
+		if (
+			car.handbrake != bool(held & Crew.DRIFT)
+			or (car.steering > 0 and (held & (Crew.LEFT | Crew.RIGHT)) != Crew.RIGHT)
+			or (car.steering < 0 and (held & (Crew.LEFT | Crew.RIGHT)) != Crew.LEFT)
+			or (car.throttle > 0 and (held & (Crew.GAS | Crew.BRAKE)) != Crew.GAS)
+			or (car.throttle < 0 and not (held & Crew.BRAKE))
 		):
 			return false
 		for key in [
-			"x", "y", "z", "yaw", "pitch", "vx", "vy", "vz", "air", "fall", "steer", "seq", "yaw_rate", "spin", "stun",
+			"x", "y", "z", "yaw", "pitch", "vx", "vy", "vz", "air", "fall", "steer", "yaw_rate", "spin", "stun",
 			"protect", "crash", "drifting", "progress", "checkpoint", "drift", "hits",
 			"finish_ms", "penalty_ms", "mass",
 		]:
@@ -112,5 +147,7 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 			return false
 		car.id = int(car.id)
 		car.gate = int(car.gate)
+		car.seq = int(car.seq)
+		car.held = held
 		occupied[car.id] = true
 	return true

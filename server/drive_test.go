@@ -463,12 +463,13 @@ func TestCircuitsAreDrivable(t *testing.T) {
 				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS}
 				s := seat{id: 1, owner: newPeer(), car: model}
 				d := &racer{body: track.grid(1), seat: &s}
+				d.crew = []*driver{{seat: &s}}
 				d.previous = track.nearest(d.pos).progress
 				r.cars[0] = d
 				jumps := 0
 				for tick := 0; tick < lapTimeMS*60/1000 && d.finishMS == 0; tick++ {
 					if r.tick%3 == 0 {
-						d.input, d.lastInput = testDriver(d, track, limits), r.tick
+						d.crew[0].input, d.crew[0].lastInput = testDriver(d, track, limits), r.tick
 					}
 					r.step()
 					if d.air == dt {
@@ -497,12 +498,13 @@ func TestJumpsAfterCheckpointReset(t *testing.T) {
 			for index, lip := range track.Ramps {
 				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS}
 				d := &racer{seat: &seat{id: 1, owner: newPeer(), car: model}, gates: 1 + lip/stride}
+				d.crew = []*driver{{seat: d.seat}}
 				r.cars[0] = d
 				r.recover(d)
 				launch := 0.0
 				for tick := 0; tick < 45*60; tick++ {
 					if r.tick%3 == 0 {
-						d.input, d.lastInput = testDriver(d, track, limits), r.tick
+						d.crew[0].input, d.crew[0].lastInput = testDriver(d, track, limits), r.tick
 					}
 					r.step()
 					if d.fall > 0 || d.penaltyMS != 2000 {

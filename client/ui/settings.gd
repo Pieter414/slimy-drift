@@ -2,7 +2,17 @@ extends ColorRect
 signal closed
 
 const UI := preload("res://client/ui/widgets.gd")
-const TABS := ["Display", "Driving", "Controls", "Audio"]
+const MobilePreview := preload("res://client/ui/touch_preview.gd")
+const TouchLayout := preload("res://client/driving/touch_layout.gd")
+const TABS := ["Display", "Driving", "Controls", "Mobile", "Audio"]
+const MOBILE_TYPES := ["Buttons", "360° joystick", "Steering wheel", "Slide", "Gyro"]
+const MOBILE_HELP := [
+	"Hold either arrow to steer. Use the pedals for gas and brake.",
+	"Drag left or right to turn, up for gas and down to brake or reverse. The pedals also work.",
+	"Turn the rim or drag across the hub to steer. Lift your thumb to straighten up.",
+	"Slide either way to steer. The farther you drag, the tighter the turn.",
+	"Lower the left or right edge to turn. Center gyro sets straight ahead. Drag the slider to override.",
+]
 var _rebinding := ""
 var _active_button: Button
 var _page := 0
@@ -51,12 +61,12 @@ func _select(index: int) -> void:
 			_info("Lower the 3D resolution for smoother racing. Menus stay sharp.")
 		1:
 			_choice("Camera", "camera", ["Chase", "Close", "Wide"])
-			_choice("Touch buttons", "touch", ["Auto", "On", "Off"])
+			_toggle("Rear-view mirror", "mirror")
 			_slider("Steering", "sensitivity", 50, 150)
-			_toggle("Auto accelerate", "auto_gas")
 			_toggle("Camera shake", "shake")
 			_toggle("Best-time ghost", "show_ghost")
-			_info("Open Controls for gamepad buttons, stick deadzone and keyboard bindings.")
+			_toggle("Adaptive rivals", "adaptive")
+			_info("Next solo race with rivals, gaps affect everyone’s grip, steering and top speed. Time trials stay fixed. Online, the host decides.")
 		2:
 			%Controls.add_child(UI.label("Gamepad", 22, true))
 			_slider("Stick deadzone", "deadzone", 0, 45)
@@ -69,6 +79,21 @@ func _select(index: int) -> void:
 			%Controls.add_child(UI.button("Reset bindings", _reset_keys, "", 52))
 			_info("Choose a key to rebind it. Esc cancels. Arrow keys always drive.")
 		3:
+			_choice("Touch controls", "touch", ["Auto", "On", "Off"])
+			_choice("Layout", "mobile_control", MOBILE_TYPES)
+			_slider("Edge spacing", "touch_inset")
+			var preview := MobilePreview.new()
+			var row := _slider("Full turn", "gyro_lock", 12, 50, "°")
+			row.name = "GyroOptions"
+			var center := UI.button("", preview._pad.center_gyro, "Quiet", 46)
+			center.name = "Center"
+			center.custom_minimum_size.x = 162
+			center.add_theme_font_size_override("font_size", 18)
+			row.add_child(center)
+			%Controls.add_child(preview)
+			preview._pad.gyro.state_changed.connect(_mobile_help)
+			_mobile_help()
+		4:
 			_slider("Master", "master")
 			_slider("Music", "music")
 			_slider("Engine", "engine")
@@ -98,6 +123,35 @@ func _info(message: String) -> void:
 	var note := UI.label(message, 17, false, UI.SUBTLE)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	%Controls.add_child(note)
+
+
+func _mobile_help() -> void:
+	var preview := %Controls.get_node_or_null("MobilePreview") as MobilePreview
+	if not preview or _page != 3:
+		return
+	var note := %Controls.get_node_or_null("TouchHelp") as Label
+	if not note:
+		note = UI.label("", 17, false, UI.SUBTLE)
+		note.name = "TouchHelp"
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		%Controls.add_child(note)
+	var show_gyro: bool = Profile.mobile_control == TouchLayout.Mode.GYRO
+	var row := %Controls.get_node("GyroOptions")
+	row.visible = show_gyro
+	preview.custom_minimum_size.y = 134 if show_gyro else 174
+	var help: String = MOBILE_HELP[Profile.mobile_control]
+	if show_gyro:
+		var sensor := preview._pad.gyro
+		var center: Button = row.get_node("Center")
+		center.text = sensor.CAPTIONS[sensor.state]
+		center.disabled = sensor.state not in ["active", "permission", "denied"]
+		match sensor.state:
+			"permission": help = "Tap Enable gyro to allow motion access, then tilt to turn. The slider also works."
+			"denied": help = "Motion access is blocked. Allow it in your browser settings or steer with the slider."
+			"unsupported": help = "No motion signal here. Steer with the slider or try Gyro on a phone with motion access."
+		if Profile.touch == 2:
+			help = "Turn on touch controls to use Gyro and the pedals during a race."
+	note.text = help + " Hold the open road to drift."
 
 
 func _apply(property: String, value: Variant) -> void:
@@ -137,11 +191,13 @@ func _shift(property: String, choices: Array, direction: int) -> void:
 	var value := posmod(int(Profile.get(property)) + direction, choices.size())
 	_apply(property, value)
 	%Controls.find_child(property, true, false).get_node("Value").text = choices[value]
+	if property == "mobile_control":
+		_mobile_help()
 
 
-func _slider(caption: String, property: String, low := 0, high := 100) -> void:
+func _slider(caption: String, property: String, low := 0, high := 100, unit := "%") -> HBoxContainer:
 	var line := UI.row()
-	var value := UI.label("%d%%" % Profile.get(property), 18, true)
+	var value := UI.label(str(Profile.get(property)) + unit, 18, true)
 	value.custom_minimum_size.x = 59
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var slider := HSlider.new()
@@ -168,12 +224,14 @@ func _slider(caption: String, property: String, low := 0, high := 100) -> void:
 	slider.focus_entered.connect(ring.show)
 	slider.focus_exited.connect(ring.hide)
 	slider.value_changed.connect(func(n: float):
-		value.text = "%d%%" % n
+		value.text = str(int(n)) + unit
 		_apply(property, int(n))
 	)
 	line.add_child(UI.expand(slider))
 	line.add_child(value)
-	%Controls.add_child(UI.labeled(caption, line, 145))
+	var row := UI.labeled(caption, line, 145)
+	%Controls.add_child(row)
+	return row
 
 
 func _listen(action: String) -> void:

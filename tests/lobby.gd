@@ -1,8 +1,9 @@
 extends SceneTree
-## Run against a local server with at least two seats per room.
+## Run against a local server with at least three seats per room.
 ## godot --headless --path . --script res://tests/lobby.gd
 
 const Session := preload("res://client/network/game_session.gd")
+const Crew := preload("res://client/game/crew.gd")
 
 var _lobby: Control
 var _local: Session
@@ -40,11 +41,11 @@ func _run() -> void:
 		_fail("room should display its code and clear old feedback")
 		return
 
-	_guest.join_room("Guest", code.text)
+	_guest.join_room("Guest", code.text, "bison", 4)
 	if not await _until("two visible players", func(): return roster.get_child_count() == 2):
 		return
 	var visitor := roster.get_child(1)
-	if visitor.get_node("PlayerName").text != "Guest" or visitor.get_node("You").visible:
+	if visitor.get_node("%PlayerName").text != "Guest" or visitor.get_node("%You").visible:
 		_fail("guest row identity")
 		return
 	await _click("%Ready")
@@ -57,6 +58,8 @@ func _run() -> void:
 	_guest.wave()
 	var reply: Control = visitor.get_node("Wave")
 	if not await _until("guest wave animates", reply.is_visible_in_tree):
+		return
+	if not await _crew_setup(ready):
 		return
 
 	await _click("%Leave")
@@ -72,16 +75,89 @@ func _run() -> void:
 	var rejoined := func(): return room.visible and roster.get_child_count() == 2
 	if not await _until("join rebuilds the roster", rejoined):
 		return
+	await _press(_lobby._crews)
+	var editor := _lobby.get_node("%CrewEditor")
+	if not editor.visible or editor.editable or not _lobby._adaptive.disabled or editor.get_node("%Save").visible:
+		_fail("only the current host can change rules or crews")
+		return
+	_lobby.back()
+	if editor.visible or _local.state != "in_room":
+		_fail("back from crew view should return to the lobby")
+		return
 	_local.leave_room()
 	_guest.leave_room()
 	print("Lobby UI smoke test passed")
 	quit(0)
 
 
+func _crew_setup(ready: Button) -> bool:
+	var ping: Label = _lobby.get_node("%Ping")
+	if not await _until("room ping", func(): return _local.ping_ms >= 0 and ping.text.ends_with(" ms")):
+		return false
+	if _local.mode != "classic" or not _local.adaptive or _lobby._crews.visible:
+		_fail("new rooms default to classic with adaptive racing")
+		return false
+	await _press(_lobby._adaptive)
+	if not await _until("adaptive toggled", func(): return not _guest.adaptive and ready.text == "Ready"):
+		return false
+	var next: Button = _lobby._mode.get_node("Next")
+	await _press(next)
+	if not await _until("pair mode", func(): return _local.mode == "pairs" and _guest.mode == "pairs"):
+		return false
+	var editor := _lobby.get_node("%CrewEditor")
+	await _press(_lobby._crews)
+	if not editor.visible or not editor.editable:
+		_fail("host can manage a shared car")
+		return false
+	var seats: Array = editor._teams[0].seats
+	# Trade Gas for Left, then switch the captain and co-driver.
+	await _press(seats[0].buttons[1])
+	if not seats[0].buttons[2].disabled or not editor.get_node("%Save").disabled:
+		_fail("cannot save a half-swap or move controls within one seat")
+		return false
+	for button in [seats[1].buttons[1], seats[0].buttons[0], seats[1].buttons[0], editor.get_node("%Save")]:
+		await _press(button)
+	var swapped := func():
+		return _local.team_id() == _guest.player_id and _guest.control_mask() == (Crew.LEFT | Crew.BRAKE | Crew.DRIFT)
+	if not await _until("host's crew changes replicated", swapped):
+		return false
+	var row: Control = _lobby._rows[_local.player_id]
+	if _local.control_mask() != (Crew.GAS | Crew.RIGHT | Crew.RECOVER) or (
+		row.get_node("%Model").text != "Frod Bison" or not row.get_node("Avatar").tooltip_text.ends_with("Mango")
+		or not row.get_node("%Detail").text.contains(Crew.label(_local.control_mask()))
+	):
+		_fail("co-driver sees the captain's vehicle and their own controls")
+		return false
+	await _press(next)
+	if not await _until("trio mode", func(): return _local.mode == "trios"):
+		return false
+	await _press(_lobby._crews)
+	var third := Session.new()
+	root.add_child(third)
+	third.join_room("Guest", _local.room_code)
+	var joined := func(): return _local.players.size() == 3 and not editor.visible
+	if not await _until("new seat dismisses stale draft", joined):
+		return false
+	await _press(_lobby._crews)
+	var trio: Array = editor._teams[0].seats
+	if trio.size() != 3 or not trio.all(func(seat): return seat.actions.size() == 2):
+		_fail("each person in a trio has two controls")
+		return false
+	if trio[1].buttons[0].text == trio[2].buttons[0].text:
+		_fail("two co-drivers with the same name can be told apart")
+		return false
+	_lobby.back()
+	third.leave_room()
+	return await _until("trio becomes pair", func(): return _local.players.size() == 2)
+
+
 func _click(path: NodePath) -> void:
+	await _press(_lobby.get_node(path))
+
+
+func _press(button: Button) -> void:
 	# Allow container layout changes to settle before hit-testing the real button.
 	await process_frame
-	var button: Button = _lobby.get_node(path)
 	for down in [true, false]:
 		var click := InputEventMouseButton.new()
 		click.position = button.get_global_rect().get_center()

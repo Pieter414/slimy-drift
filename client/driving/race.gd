@@ -7,6 +7,7 @@ signal settings_requested
 signal results_started
 
 const Data := preload("res://client/game/catalog.gd")
+const Crew := preload("res://client/game/crew.gd")
 const LocalRace := preload("res://client/driving/local_race.gd")
 const OnlineRace := preload("res://client/driving/online_race.gd")
 const Ghost := preload("res://client/driving/ghost.gd")
@@ -38,15 +39,17 @@ var _next_horn_ms := 0
 
 func _ready() -> void:
 	if online:
-		_id = GameSession.player_id
+		_id = GameSession.team_id()
 		_sim = OnlineRace.new(GameSession)
 		GameSession.horn_received.connect(_rival_horn)
+		GameSession.state_changed.connect(_sync_crew)
 	else:
 		var player := {
 			"id": _id, "online": true, "car": Profile.model, "paint": Profile.paint,
 			"name": Profile.driver_name if not Profile.driver_name.is_empty() else "You",
 		}
-		_sim = LocalRace.new(Data.tracks[Profile.track], Profile.laps, player, Profile.rivals, Profile.difficulty)
+		_sim = LocalRace.new(Data.tracks[Profile.track], Profile.laps, player,
+			Profile.rivals, Profile.difficulty, Profile.adaptive)
 	for p in _sim.players:
 		_roster[p.id] = p
 	for s in _sim.frame.cars:
@@ -63,13 +66,20 @@ func _ready() -> void:
 	$Fleet.setup(_sim.track, _sim.players, circuit)
 	$Fleet.hit.connect(_impact)
 	$Fleet.landed.connect(_landed)
-	if not online:
+	if not online and not _sim.adaptive:
 		_ghost = Ghost.new(_sim.track.id, _sim.laps)
 		if Profile.persistent and _roster.size() == 1 and _ghost.read():
 			$Fleet.add_ghost(_ghost.model)
 	%HUD.setup(_sim.track, _sim.laps, _sim.players)
 	%HUD.driver = _driver
 	%HUD.frame = _sim.frame
+	%HUD.mirror = $Mirror.get_texture()
+	if online:
+		%HUD.online = true
+		%HUD.shared = GameSession.mode != "classic"
+		%HUD.ping_ms = GameSession.ping_ms
+		GameSession.ping_changed.connect(%HUD.set_ping)
+		_sync_crew()
 	%Controls.recover.connect(_recover)
 	%Controls.honk.connect(_honk)
 	%Controls.switch_camera.connect(_cycle)
@@ -91,10 +101,23 @@ func _ready() -> void:
 
 func _quality() -> void:
 	circuit.set_quality(Profile.quality)
+	$Mirror.configure()
+
+
+func _sync_crew() -> void:
+	if _results or is_queued_for_deletion():
+		return
+	var mask := GameSession.control_mask()
+	if GameSession.state == "in_room" and GameSession.phase != "lobby" and %HUD.shared:
+		var previous: int = %Controls.actions
+		if previous != mask and previous != 0 and %HUD.actions != 0:
+			%HUD.notify("Taking over!" if (mask & ~previous) else "Crew back!", 1.5, UI.MINT)
+	%Controls.set_actions(mask)
+	%HUD.actions = mask
 
 
 func _recover() -> void:
-	if not _paused and not _finished and _sim.frame.phase == "racing":
+	if not _paused and not _finished and _sim.frame.phase == "racing" and %Controls.actions & Crew.RECOVER:
 		_sim.reset_car()
 
 
@@ -108,8 +131,12 @@ func _honk() -> void:
 		GameSession.honk()
 
 
-func _rival_horn(id: int) -> void:
+func _rival_horn(seat: int) -> void:
+	var id := GameSession.team_id(seat)
 	if _paused or _finished or _results or id not in _roster:
+		return
+	if id == _id:
+		Sound.horn(_roster[id].car)
 		return
 	var local: Node3D = $Fleet.vehicles[_id]
 	var rival: Node3D = $Fleet.vehicles[id]
@@ -132,6 +159,7 @@ func toggle_pause() -> void:
 		return
 	_paused = not _paused
 	if _paused:
+		$Mirror.stop()
 		%Panel.pause(online, _sim.track.name)
 	else:
 		%Panel.hide()
@@ -168,8 +196,13 @@ func _visuals(dt: float) -> void:
 	var focus := local.global_position
 	if _driver.fall > 0:
 		focus += local.global_basis.y * $Fleet.CENTER_HEIGHT
-	$Chase.follow(_driver, focus, surface.grade, dt, %Controls.rear)
+	$Chase.follow(_driver, focus, surface.grade, dt, %Controls.rear, _sim.frame.cars)
 	$Chase.limit_to_road(_sim.track, surface.segment)
+	%HUD.show_mirror = Profile.mirror and not %Controls.rear and not _paused and not _finished
+	if %HUD.show_mirror:
+		$Mirror.follow(_driver, focus, surface.grade, dt)
+	else:
+		$Mirror.stop()
 	if _driver.penalty_ms != _penalty:
 		$Chase.reset_physics_interpolation()
 	if _ghost and not _finished:
@@ -190,7 +223,10 @@ func _visuals(dt: float) -> void:
 	%HUD.gear = -1 if velocity.dot(forward) < -0.6 else gear
 	_tags(local)
 	if not _paused and not _finished:
-		Sound.driving(dt, speed, %Controls.axes.y, _driver.drifting, gear)
+		var pedal: float = %Controls.axes.y
+		if %HUD.shared:
+			pedal = _driver.get("throttle", 0.0)
+		Sound.driving(dt, speed, pedal, _driver.drifting, gear)
 		Sound.rivals(dt, _driver, _sim.frame.cars, _roster, $Chase.global_basis.x)
 
 
@@ -201,17 +237,10 @@ func _tags(local: Node3D) -> void:
 			continue
 		var rival: Node3D = $Fleet.vehicles[id]
 		var above := rival.global_position + Vector3.UP * 2.95
-		# A car directly between the lens and our bumper can fill the view
-		# on a jump. Cull only the obstructing visual, never its collision.
+		# Only hide the name tag. A car closing from behind must stay
+		# visible to both cameras throughout the entire contact.
 		var away := rival.global_position - local.global_position
-		if not rival.visible:
-			continue
-		if away.dot($Chase.global_basis.z) > 1.7:
-			var sight: Vector3 = $Chase.global_position - local.global_position
-			var center := away + Vector3.UP * 1.05
-			var depth := clampf(center.dot(sight) / maxf(0.01, sight.length_squared()), 0.0, 1.0)
-			if center.distance_squared_to(sight * depth) < 2.89:
-				rival.hide()
+		if not rival.visible or away.dot($Chase.global_basis.z) > 1.7:
 			continue
 		if away.length_squared() > 56.0 * 56.0 or not $Chase.is_position_in_frustum(above):
 			continue
@@ -219,6 +248,8 @@ func _tags(local: Node3D) -> void:
 		if screen.y < 98 or screen.y > %HUD.size.y - 90 or absf(screen.x - %HUD.size.x * 0.5) > %HUD.size.x * 0.5 - 45:
 			continue
 		var text: String = _roster[id].name if _roster[id].online else "Offline"
+		if text.length() > 24:
+			text = text.left(23) + "…"
 		%HUD.tags.append({"id": id, "text": text, "pos": screen})
 
 
@@ -273,13 +304,14 @@ func _events() -> void:
 		Sound.pause_mix(true)
 		Sound.effect("finish")
 		if not online:
-			_record = Profile.record_result(_sim.track.id, _sim.laps, _driver.finish_ms)
-			if _record and Profile.persistent:
+			_record = Profile.record_result(_sim.track.id, _sim.laps, _driver.finish_ms, _sim.adaptive)
+			if _record and _ghost and Profile.persistent:
 				_ghost.write(_roster[_id].car)
 
 
 func _show_results() -> void:
 	_results = true
+	$Mirror.stop()
 	results_started.emit()
 	%HUD.hide()
 	%Tools.hide()

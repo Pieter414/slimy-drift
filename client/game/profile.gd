@@ -31,9 +31,15 @@ var fullscreen := false
 var show_fps := false
 var effects := true
 var camera := 0
+var mirror := true
+var adaptive := true
 var shake := true
 var touch := 0
-var auto_gas := false
+var mobile_control := 0
+var touch_inset := 50
+var gyro_lock := 28
+# Recenter for the current hold. A new session starts level again.
+var gyro_center := 0.0
 var sensitivity := 100
 var deadzone := 13
 var master := 80
@@ -46,15 +52,19 @@ var persistent := DisplayServer.get_name() != "headless"
 var _saved := ConfigFile.new()
 var _timer: Timer
 var _applying := false
+var _shadow_quality := -1
 
 # Bounds also describe the on-disk settings schema. Unknown entries survive upgrades.
 const LIMITS := {
 	"paint": [0, 7], "laps": [1, 5], "rivals": [0, 7], "difficulty": [0, 2],
 	"quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
 	"camera": [0, 2], "touch": [0, 2], "sensitivity": [50, 150], "deadzone": [0, 45],
+	"mobile_control": [0, 4], "touch_inset": [0, 100], "gyro_lock": [12, 50],
 	"master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
 }
-const TOGGLES := ["vsync", "fullscreen", "show_fps", "effects", "shake", "auto_gas", "show_ghost"]
+const TOGGLES := [
+	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive"
+]
 
 
 func _ready() -> void:
@@ -101,6 +111,16 @@ func apply_graphics() -> void:
 	var viewport := get_viewport()
 	viewport.scaling_3d_scale = RESOLUTIONS[resolution]
 	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
+	if _shadow_quality != quality:
+		_shadow_quality = quality
+		# This atlas is global, including the rear camera. Avoid reallocating
+		# it on volume, resolution or FPS changes.
+		RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][quality], false)
+		RenderingServer.directional_soft_shadow_filter_set_quality([
+			RenderingServer.SHADOW_QUALITY_HARD,
+			RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+			RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+		][quality])
 	if DisplayServer.get_name() != "headless" and OS.has_feature("pc"):
 		var mode := DisplayServer.window_get_mode()
 		if (mode == DisplayServer.WINDOW_MODE_FULLSCREEN) != fullscreen:
@@ -111,6 +131,23 @@ func apply_graphics() -> void:
 
 func has_touch_controls() -> bool:
 	return touch == 1 or (touch == 0 and (OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()))
+
+
+## The physical display's safe area is in pixels. Convert it once per layout
+## change to canvas units. Symmetric gutters also cover a 180 degree rotation
+## where a notch moves from left to right without resizing the window.
+func safe_insets(control: Control) -> Vector4:
+	var base := Vector4(28, 22, 28, 22)
+	if not OS.has_feature("mobile"):
+		return base
+	var display := DisplayServer.screen_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if not safe.has_area() or display.x <= 0 or display.y <= 0:
+		return base
+	var canvas := control.get_viewport_rect().size
+	var horizontal := maxf(0, maxi(safe.position.x, display.x - safe.end.x) * canvas.x / display.x)
+	var vertical := maxf(0, maxi(safe.position.y, display.y - safe.end.y) * canvas.y / display.y)
+	return base + Vector4(horizontal, vertical, horizontal, vertical).ceil()
 
 
 func bind(action: String, key: int) -> void:
@@ -144,17 +181,19 @@ func save() -> void:
 		push_warning("Could not save driver settings")
 
 
-func best_time(circuit: String, count: int) -> int:
-	return int(_saved.get_value("records", "%s_%d" % [Data.tracks[circuit].record_id, count], 0))
+func best_time(circuit: String, count: int, assisted := false) -> int:
+	var section := "adaptive_records" if assisted else "records"
+	return int(_saved.get_value(section, "%s_%d" % [Data.tracks[circuit].record_id, count], 0))
 
 
-func record_result(circuit: String, count: int, time: int) -> bool:
+func record_result(circuit: String, count: int, time: int, assisted := false) -> bool:
 	if time <= 0:
 		return false
-	var previous := best_time(circuit, count)
+	var previous := best_time(circuit, count, assisted)
 	if previous > 0 and previous <= time:
 		return false
-	_saved.set_value("records", "%s_%d" % [Data.tracks[circuit].record_id, count], time)
+	var section := "adaptive_records" if assisted else "records"
+	_saved.set_value(section, "%s_%d" % [Data.tracks[circuit].record_id, count], time)
 	save()
 	return true
 

@@ -10,6 +10,7 @@
 [ext_resource type="Texture2D" path="res://client/ui/art/copy.svg" id="9_copy"]
 [ext_resource type="Texture2D" path="res://client/ui/art/wave.svg" id="10_wave"]
 [ext_resource type="Texture2D" path="res://client/ui/art/check.svg" id="11_check"]
+[ext_resource type="PackedScene" path="res://client/ui/crew_editor.tscn" id="12_editor"]
 
 [node name="Lobby" type="Control"]
 layout_mode = 3
@@ -45,7 +46,7 @@ grow_vertical = 2
 [node name="Layout" type="BoxContainer" parent="Stage"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 52
+theme_override_constants/separation = 34
 alignment = 1
 
 [node name="Hero" type="Control" parent="Stage/Layout"]
@@ -75,7 +76,7 @@ centered = false
 [node name="Setup" type="PanelContainer" parent="Stage/Layout"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(456, 0)
+custom_minimum_size = Vector2(484, 0)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
@@ -83,7 +84,7 @@ size_flags_vertical = 4
 [node name="Options" type="VBoxContainer" parent="Stage/Layout/Setup"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 9
 
 [node name="CourseHeader" type="Label" parent="Stage/Layout/Setup/Options"]
 unique_name_in_owner = true
@@ -93,6 +94,7 @@ theme_override_font_sizes/font_size = 32
 text = "Race setup"
 
 [node name="Card" type="PanelContainer" parent="Stage/Layout"]
+unique_name_in_owner = true
 custom_minimum_size = Vector2(456, 0)
 layout_mode = 2
 size_flags_horizontal = 4
@@ -199,28 +201,11 @@ icon_alignment = 2
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-theme_override_constants/separation = 14
-
-[node name="Header" type="HBoxContainer" parent="Stage/Layout/Card/Body/Room"]
-layout_mode = 2
-
-[node name="Heading" type="Label" parent="Stage/Layout/Card/Body/Room/Header"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_type_variation = &"Heading"
-text = "Your room"
-
-[node name="Leave" type="Button" parent="Stage/Layout/Card/Body/Room/Header"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(100, 46)
-layout_mode = 2
-size_flags_vertical = 4
-mouse_default_cursor_shape = 2
-theme_type_variation = &"Quiet"
-text = "Leave"
+theme_override_constants/separation = 10
 
 [node name="Invite" type="HBoxContainer" parent="Stage/Layout/Card/Body/Room"]
 layout_mode = 2
+theme_override_constants/separation = 10
 
 [node name="Code" type="VBoxContainer" parent="Stage/Layout/Card/Body/Room/Invite"]
 layout_mode = 2
@@ -257,15 +242,38 @@ unique_name_in_owner = true
 wait_time = 1.5
 one_shot = true
 
-[node name="Count" type="Label" parent="Stage/Layout/Card/Body/Room"]
+[node name="Leave" type="Button" parent="Stage/Layout/Card/Body/Room/Invite"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 46)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Quiet"
+text = "Leave"
+
+[node name="Stats" type="HBoxContainer" parent="Stage/Layout/Card/Body/Room"]
+layout_mode = 2
+
+[node name="Count" type="Label" parent="Stage/Layout/Card/Body/Room/Stats"]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 21
 text = "Players"
+
+[node name="Ping" type="Label" parent="Stage/Layout/Card/Body/Room/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"Caption"
+theme_override_font_sizes/font_size = 16
+text = "Ping  —"
 
 [node name="Roster" type="VBoxContainer" parent="Stage/Layout/Card/Body/Room"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 3
+theme_override_constants/separation = 2
 
 [node name="Actions" type="HBoxContainer" parent="Stage/Layout/Card/Body/Room"]
 layout_mode = 2
@@ -326,3 +334,8 @@ grow_horizontal = 0
 mouse_default_cursor_shape = 2
 theme_type_variation = &"Quiet"
 text = "Back"
+
+[node name="CrewEditor" parent="." instance=ExtResource("12_editor")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1

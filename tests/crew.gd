@@ -1,0 +1,184 @@
+extends SceneTree
+## Deterministic role allocation, input filtering and shared-car reconciliation.
+const Crew := preload("res://client/game/crew.gd")
+const Data := preload("res://client/game/catalog.gd")
+const Drive := preload("res://client/driving/drive_model.gd")
+const Race := preload("res://client/driving/online_race.gd")
+const Session := preload("res://client/network/game_session.gd")
+
+
+class Link extends Session:
+	var sent: Array[Dictionary] = []
+
+	func _send(message: Dictionary) -> void:
+		sent.append(message)
+
+
+var _failed := false
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	create_timer(3.0).timeout.connect(func(): quit(1))
+	_groups()
+	_roles()
+	_commands()
+	_conflicts()
+	_prediction()
+	if not _failed:
+		print("Crew roles, handoffs and shared prediction passed")
+	quit(1 if _failed else 0)
+
+
+func _groups() -> void:
+	for mode in Crew.MODES:
+		for count in range(1, 9):
+			var seats := []
+			for size in Crew.sizes(mode, count):
+				var captain := seats.size() + 1
+				for mask in [[], [63], [19, 44], [33, 12, 18]][size]:
+					seats.append({"id": seats.size() + 1, "team": captain, "controls": mask})
+			_check(seats.size() == count and Crew.valid(mode, seats), "%s with %d seats" % [mode, count])
+	_check(Crew.sizes("pairs", 6) == [2, 2, 2] and Crew.sizes("trios", 6) == [3, 3], "Six seats")
+	_check(Crew.sizes("pairs", 8) == [2, 2, 2, 2] and Crew.sizes("trios", 8) == [2, 3, 3], "Eight seats")
+	var pair := [{"id": 2, "team": 6, "controls": 38}, {"id": 6, "team": 6, "controls": 25}]
+	_check(Crew.valid("pairs", pair) and not Crew.valid("classic", pair), "Sparse pair")
+	for split in [[38, 38], [1, 62], [0, 63], [37, 24]]:
+		var invalid := pair.duplicate(true)
+		invalid[0].controls = split[0]
+		invalid[1].controls = split[1]
+		_check(not Crew.valid("pairs", invalid), "Overlapping, uneven or incomplete controls")
+	pair[1].team = 2
+	_check(not Crew.valid("pairs", pair), "Captain must drive its own car")
+	var classic := [{"id": 8, "name": "Solo", "online": true}]
+	_check(Crew.team_id(classic, 8) == 8 and Crew.effective(classic, 8) == Crew.ALL, "Solo defaults")
+
+
+func _roles() -> void:
+	var seats := [
+		{"id": 8, "team": 8, "controls": 33, "online": false, "name": "C", "car": "comet", "paint": 5},
+		{"id": 5, "team": 8, "controls": 12, "online": true, "name": "B"},
+		{"id": 1, "team": 8, "controls": 18, "online": true, "name": "A"},
+	]
+	var cars := Crew.cars(seats)
+	_check(cars.size() == 1 and cars[0].members == [1, 5, 8], "One car, stable seat order")
+	_check(cars[0].id == 8 and cars[0].name == "A + B + C" and cars[0].online, "Car identity")
+	_check(cars[0].car == "comet" and cars[0].paint == 5 and not seats[0].online, "Captain cosmetics")
+	_check(Crew.effective(seats, 8) == 0 and Crew.effective(seats, 1) == 19, "First missing bit")
+	_check(Crew.effective(seats, 5) == 44, "Second missing bit")
+	seats[1].online = false
+	_check(Crew.effective(seats, 1) == Crew.ALL, "Last online teammate")
+	for p in seats:
+		p.online = true
+	for p in seats:
+		_check(Crew.effective(seats, p.id) == p.controls, "Restore original assignment")
+
+
+func _conflicts() -> void:
+	var own := Vector2(-0.25, -0.4)
+	var previous := Vector2(0.55, 0.8)
+	var held := Crew.GAS | Crew.BRAKE | Crew.LEFT | Crew.RIGHT
+	var peer := Crew.partner_axes(Crew.LEFT | Crew.BRAKE, held, Vector2(0, -0.4), previous)
+	_check(peer == previous, "Preserve known partner analog input through cancellation")
+	_check(Crew.merge(own, peer) == Vector2(0, -0.4), "Brake wins, unequal opposing turns cancel")
+	_check(Crew.merge(Vector2.ZERO, peer) == previous, "Releasing local controls reveals partner input")
+	_check(Crew.partner_axes(0, held, Vector2(0, -0.4), previous) == Vector2(0, -0.4),
+		"Conflicts between two remote partners remain resolved")
+	_check(Crew.partner_axes(38, 0, Vector2.ZERO, previous) == Vector2.ZERO, "No phantom held input")
+
+
+func _commands() -> void:
+	var session := Link.new()
+	var room := _room()
+	room.phase = "lobby"
+	session._receive({"v": Session.Protocol.VERSION, "type": "welcome", "id": 2, "token": "test"})
+	session._receive(room)
+	session.set_rules("trios", false)
+	session.set_crew(room.players)
+	session.set_ready(true)
+	_check(session.sent[0] == {"type": "rules", "mode": "trios", "adaptive": false, "revision": 5},
+		"Use confirmed revision on rule edits")
+	_check(session.sent[1].assignments[0] == {"id": 2, "team": 6, "controls": 38},
+		"Crew command strips unrelated seat data")
+	_check(session.sent[1].revision == 5 and session.sent[2].revision == 5, "Crew and ready revision")
+	room.host = 6
+	session._receive(room)
+	session.set_rules("classic", true)
+	session.set_crew(room.players)
+	_check(session.sent.size() == 3, "No host-only commands after host migration")
+	session.leave_room()
+	_check(session.mode == "classic" and session.revision == 0 and session.control_mask() == 0, "Leave")
+	session._receive({"v": Session.Protocol.VERSION, "type": "welcome", "id": 6, "token": "test"})
+	session._receive(_room())
+	session.reset_car()
+	_check(session.sent.size() == 3, "Captain cannot use teammate's recovery action")
+	session.free()
+
+
+func _room(online := true) -> Dictionary:
+	return {
+		"v": Session.Protocol.VERSION, "type": "room", "phase": "racing", "code": "ABC234",
+		"mode": "pairs", "adaptive": true, "revision": 5, "host": 2, "track": "tide", "laps": 1,
+		"capacity": 8, "players": [
+			{"id": 2, "team": 6, "controls": 38, "ready": true, "online": true,
+				"name": "Left", "car": "comet", "paint": 1},
+			{"id": 6, "team": 6, "controls": 25, "ready": true, "online": online,
+				"name": "Right", "car": "bison", "paint": 6},
+		],
+	}
+
+
+func _packet(tick: int, ack: int) -> Dictionary:
+	var car := Drive.grid(Data.tracks.tide.path, 1, Data.tracks.tide)
+	car.id = 6
+	car.seq = 111
+	car.merge({"throttle": 0.75, "steering": 0.5, "handbrake": true, "assist": 0.6, "held": 25})
+	return {"v": Session.Protocol.VERSION, "type": "race", "phase": "racing", "tick": tick,
+		"cars": [car], "acks": [0, ack, 0, 0, 0, 111, 0, 0], "remaining_ms": 60000, "time_ms": 1000}
+
+
+func _prediction() -> void:
+	var session := Link.new()
+	session._receive({"v": Session.Protocol.VERSION, "type": "welcome", "id": 2, "token": "test"})
+	session._receive(_room())
+	session._receive(_packet(240, 0))
+	var race := Race.new(session)
+	_check(race.players.size() == 1 and race._local_id == 6, "Noncaptain drives shared car")
+	_check(race._local_model.speed > Data.cars.bison.speed, "Use captain model and authoritative assist")
+	race.step(Vector2(1, 1), true)
+	var input: Dictionary = session.sent.back()
+	_check(input.steer == 0 and input.throttle == 0 and not input.handbrake, "Filter before send")
+	_check(race._pending[0].axes == Vector2.ZERO and not race._pending[0].drift, "Filter before replay")
+	_check(race._predicted.steer > 0 and race._partner_drift and race._partner_axes.y == 0.75,
+		"Simulate partner inputs")
+	session._receive(_packet(243, 0))
+	_check(race._pending.size() == 1 and race._held.is_empty(), "Ignore captain's ACK for this seat")
+	session._receive(_packet(246, 1))
+	_check(race._pending.is_empty() and race._held.seq == 1, "Apply own ACK for noncaptain")
+	session._receive(_room(false))
+	race.step(Vector2(1, 1), true)
+	_check(race.players[0].online and race._mask == Crew.ALL, "Captain leaves car online")
+	_check(session.sent.back().handbrake and session.sent.back().throttle == 1, "Take over controls")
+	session._receive(_room())
+	race.step(Vector2(1, 1), true)
+	_check(race._mask == 38 and race._pending.size() == 1 and race._pending[0].axes == Vector2.ZERO,
+		"Do not replay takeover inputs after resume")
+	session.drive(1.0, 1.0, true)
+	_check(session.sent.back().steer == 0 and session.sent.back().throttle == 0, "Guard direct sends")
+	session.reset_car()
+	_check(session.sent.back().type == "reset", "Recovery seat may reset")
+	var bad := _packet(249, 1)
+	bad.cars[0].id = 2
+	bad.cars[0].seq = 1
+	session._receive(bad)
+	_check(session.state == "idle", "Reject snapshot keyed by member rather than captain")
+	session.free()
+
+
+func _check(ok: bool, message: String) -> void:
+	if not ok:
+		_failed = true
+		push_error(message)

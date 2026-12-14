@@ -1,5 +1,6 @@
 extends SceneTree
 ## Synthetic Godot joypad events. No connected hardware or network required.
+const Crew := preload("res://client/game/crew.gd")
 const PAD := 8
 const SECOND := 9
 const UP := JOY_BUTTON_DPAD_UP
@@ -146,6 +147,17 @@ func _lobby() -> void:
 	await process_frame
 	await process_frame
 	_check(_focus() == "StartRace", "host start focus")
+	session.mode = "pairs"
+	for i in 2:
+		session.players[i].team = 1
+		session.players[i].controls = [19, 44][i]
+	lobby._refresh()
+	lobby._crews.grab_focus()
+	await _press([A, RIGHT, A, DOWN, A])
+	var editor := lobby.get_node("%CrewEditor")
+	_check(editor.visible and not editor.get_node("%Save").disabled, "swap crew controls")
+	await _press([B])
+	_check(not editor.visible and _focus() == "Crews", "return to crew button")
 	session.leave_room()
 	await _press([B])
 	session.set_process(true)
@@ -175,23 +187,30 @@ func _race() -> void:
 	controls.poll()
 	_check(controls.axes.x < -0.45 and controls.axes.y < -0.6, "analog steering and brake")
 	_check(controls.rear and controls.drifting, "look back and drift")
+	controls.set_actions(Crew.RIGHT | Crew.GAS)
+	controls.poll()
+	_check(controls.axes.x == 0 and controls.axes.y > 0.48 and not controls.drifting, "gamepad role mask")
+	_check(controls.rear, "everyone may look back")
 	_button(A, false)
 	_button(RB, false)
+	await _press([JOY_BUTTON_Y, LB])
+	_check(_recoveries == 0 and _horns == 1, "restricted recovery and shared horn")
+	controls.set_actions(Crew.ALL)
 	var camera: int = _profile.camera
 	await _press([JOY_BUTTON_X, JOY_BUTTON_Y, LB])
-	_check(camera != _profile.camera and _recoveries == 1 and _horns == 1, "race buttons")
+	_check(camera != _profile.camera and _recoveries == 1 and _horns == 2, "race buttons")
 	var horn: Vector2 = controls._areas.horn.get_center()
 	controls._pointer(7, horn, true)
 	controls._pointer(7, horn, true)
 	controls._pointer(7, horn, false)
-	_check(_horns == 2, "one horn per touch")
+	_check(_horns == 3, "one horn per touch")
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.keycode = KEY_H
 	root.push_input(key, true)
 	key.echo = true
 	root.push_input(key, true)
-	_check(_horns == 3, "one horn per keyboard press")
+	_check(_horns == 4, "one horn per keyboard press")
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.85, SECOND)
 	_axis(JOY_AXIS_LEFT_X, 0.01)
 	controls.poll()

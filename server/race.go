@@ -13,15 +13,21 @@ const (
 // RaceFrame is embedded in an event only on race updates, so zero-valued
 // timer fields are still present on the exact start and finish ticks.
 type RaceFrame struct {
-	Tick        int        `json:"tick"`
-	TimeMS      int        `json:"time_ms"`
-	RemainingMS int        `json:"remaining_ms"`
-	Cars        []carState `json:"cars"`
+	Tick        int             `json:"tick"`
+	TimeMS      int             `json:"time_ms"`
+	RemainingMS int             `json:"remaining_ms"`
+	Acks        [maxPlayers]int `json:"acks"`
+	Cars        []carState      `json:"cars"`
 }
 
 type carState struct {
 	ID         int     `json:"id"`
 	Seq        int     `json:"seq"`
+	Throttle   float64 `json:"throttle"`
+	Steering   float64 `json:"steering"`
+	Handbrake  bool    `json:"handbrake"`
+	Held       int     `json:"held"`
+	Assist     float64 `json:"assist"`
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
 	Z          float64 `json:"z"`
@@ -57,16 +63,20 @@ type race struct {
 	track            *circuit
 	laps             int
 	phase            string
+	adaptive         bool
 	tick, deadlineMS int
-	cars             [maxPlayers]*racer // indexed by seat, stable even after someone leaves
+	drivers          [maxPlayers]driver // starting roster, stable even after someone leaves
+	cars             [maxPlayers]*racer // one car per team, indexed by captain seat
 }
 
 type racer struct {
 	body
-	seat                       *seat
+	seat                       *seat // captain, whose car and paint the crew shares
+	crew                       []*driver
 	input                      controls
-	seq, lastInput             int
-	nextReset, nextHorn        int
+	held                       int
+	assist                     float64
+	nextReset                  int
 	gates                      int
 	previous, progress, points float64
 	penaltyMS, finishMS        int
@@ -87,14 +97,21 @@ func (room *room) start() string {
 	if !ready {
 		return "not_ready"
 	}
-	r := &race{track: tracks[room.track], laps: room.laps, phase: "countdown", deadlineMS: lapTimeMS * room.laps}
+	r := &race{track: tracks[room.track], laps: room.laps, phase: "countdown", adaptive: room.adaptive, deadlineMS: lapTimeMS * room.laps}
 	position := 0
 	for i, s := range room.seats {
-		if s != nil {
+		if s != nil && s.id == s.team {
 			position++
 			b := r.track.grid(position)
 			b.mass = s.car.Mass
 			r.cars[i] = &racer{body: b, seat: s, previous: r.track.nearest(b.pos).progress}
+		}
+	}
+	for i, s := range room.seats {
+		if s != nil {
+			r.drivers[i].seat = s
+			d := r.cars[s.team-1]
+			d.crew = append(d.crew, &r.drivers[i])
 		}
 	}
 	room.race = r
@@ -133,31 +150,34 @@ func (r *race) recover(d *racer) {
 
 func (r *race) step() {
 	r.tick++
+	for _, d := range r.cars {
+		if d != nil {
+			d.merge(r.tick)
+		}
+	}
 	if r.tick <= countdownTicks {
 		if r.tick == countdownTicks {
 			r.phase = "racing"
 		}
 		return
 	}
+	r.updateBalance()
 	for _, d := range r.cars {
 		if d == nil || d.finishMS != 0 {
 			continue
 		}
-		if d.seat.owner == nil || r.tick-d.lastInput > inputLifetime {
-			d.input = controls{}
-		}
-		if d.seat.owner == nil {
+		if !d.online() {
 			d.vel = d.vel.mul(.94)
 		}
-		d.drive(d.seat.car, d.input)
+		d.drive(tunedCar(d.seat.car, d.assist), d.input)
 		d.points += d.drifting * d.vel.length() * 10 * dt
 	}
 	for i, a := range r.cars {
-		if a == nil || a.finishMS != 0 || a.seat.owner == nil {
+		if a == nil || a.finishMS != 0 || !a.online() {
 			continue
 		}
 		for _, b := range r.cars[i+1:] {
-			if b != nil && b.finishMS == 0 && b.seat.owner != nil {
+			if b != nil && b.finishMS == 0 && b.online() {
 				collide(&a.body, &b.body)
 			}
 		}
@@ -189,6 +209,7 @@ func (r *race) step() {
 
 func (d *racer) finish(timeMS int) {
 	d.finishMS = timeMS
+	d.input, d.held = controls{}, 0
 	d.vel, d.vy, d.spin, d.yawRate, d.drifting = vec{}, 0, 0, 0, 0
 	d.braking, d.crash, d.stun, d.protect = false, 0, 0, 0
 }
@@ -259,6 +280,9 @@ func (r *race) snapshot() event {
 		remaining = 0
 	}
 	frame := &RaceFrame{Tick: r.tick, TimeMS: t, RemainingMS: remaining}
+	for i, p := range r.drivers {
+		frame.Acks[i] = p.seq
+	}
 	for _, d := range r.cars {
 		if d == nil {
 			continue
@@ -271,7 +295,9 @@ func (r *race) snapshot() event {
 		}
 		cleared := max(0, d.gates-1)
 		frame.Cars = append(frame.Cars, carState{
-			ID: d.seat.id, Seq: d.seq, X: rounded(d.pos.x), Z: rounded(d.pos.z),
+			ID: d.seat.id, Seq: frame.Acks[d.seat.id-1], X: rounded(d.pos.x), Z: rounded(d.pos.z),
+			Throttle: rounded(d.input.throttle), Steering: rounded(d.input.steer),
+			Handbrake: d.input.handbrake, Held: d.held, Assist: rounded(d.assist),
 			Y: rounded(d.y), VY: rounded(d.vy), Pitch: rounded(d.pitch),
 			Air: rounded(d.air), Fall: rounded(d.fall), Offroad: d.offroad, Gate: d.gates % gateCount,
 			VX: rounded(d.vel.x), VZ: rounded(d.vel.z), Yaw: rounded(d.yaw),

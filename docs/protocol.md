@@ -1,4 +1,4 @@
-# Slimmy Drift multiplayer protocol v2
+# Slimmy Drift multiplayer protocol v3
 
 Each game client owns one WebSocket and controls one seat. The Go server owns
 the room, clock, cars, collisions, checkpoints and results. Clients send driving
@@ -18,9 +18,9 @@ values and unsupported versions. Send one of these opening messages within
 10 seconds of the upgrade. Each line is a separate example.
 
 ```jsonl
-{"v":2,"type":"create","name":"Lime","car":"grt","paint":0}
-{"v":2,"type":"join","name":"Boba","code":"ABCD23","car":"bison","paint":4}
-{"v":2,"type":"resume","token":"<private-token>"}
+{"v":3,"type":"create","name":"Lime","car":"grt","paint":0}
+{"v":3,"type":"join","name":"Boba","code":"ABCD23","car":"bison","paint":4}
+{"v":3,"type":"resume","token":"<private-token>"}
 ```
 
 - `name` is 1–16 printable Unicode code points after trimming. Names can repeat.
@@ -34,22 +34,23 @@ values and unsupported versions. Send one of these opening messages within
   in memory and out of logs, URLs, invite links and save files.
 
 ```json
-{"v":2,"type":"welcome","id":1,"token":"<private-token>"}
+{"v":3,"type":"welcome","id":1,"token":"<private-token>"}
 ```
 
 ## Manage the room
 
 A `room` message replaces the entire roster and settings. This example shows
-two players after they have both readied up. Use `id` to match players to cars.
-Seat IDs range from 1 to `capacity` and may have gaps.
+two players ready in Classic. Each `id` identifies a seat and its `team`
+identifies the car. Seat IDs range from 1 to `capacity` and may have gaps.
 
 ```json
 {
-  "v":2, "type":"room", "code":"ABCD23", "capacity":8, "host":1,
+  "v":3, "type":"room", "code":"ABCD23", "capacity":8, "host":1,
   "track":"tide", "laps":3, "phase":"lobby",
+  "mode":"classic", "adaptive":true, "revision":0,
   "players":[
-    {"id":1,"name":"Lime","ready":true,"online":true,"car":"grt","paint":0},
-    {"id":2,"name":"Boba","ready":true,"online":true,"car":"bison","paint":4}
+    {"id":1,"team":1,"controls":63,"name":"Lime","ready":true,"online":true,"car":"grt","paint":0},
+    {"id":2,"team":2,"controls":63,"name":"Boba","ready":true,"online":true,"car":"bison","paint":4}
   ]
 }
 ```
@@ -60,19 +61,53 @@ the new host keeps control. Rooms start with `tide` and three laps.
 
 | Command sent by a client | When and what changes |
 | --- | --- |
-| `{"v":2,"type":"car","car":"sprint","paint":1}` | In the lobby, changing car or paint clears that driver's ready flag. Omit paint to use the model default. |
-| `{"v":2,"type":"settings","track":"grove","laps":2}` | The host chooses a circuit and 1–5 laps in the lobby. A change clears everyone's ready flag. |
-| `{"v":2,"type":"ready","ready":true,"track":"tide","laps":3}` | Everyone, including the host, acknowledges the exact circuit and lap count on screen. Send `ready:false` to withdraw, with no settings required. |
-| `{"v":2,"type":"start"}` | The host starts when at least two seats are occupied and every occupied seat is online and ready. |
-| `{"v":2,"type":"wave"}` | The server broadcasts `{"v":2,"type":"wave","id":1}` to the room, including the sender. |
-| `{"v":2,"type":"horn"}` | During countdown or racing, an unfinished driver can honk once per 60 simulation ticks. The server broadcasts `{"v":2,"type":"horn","id":1}` only to that room. |
-| `{"v":2,"type":"reset"}` | During a race, recover at the last validated checkpoint with a two-second penalty. |
-| `{"v":2,"type":"rematch"}` | In results, the host returns everyone to the lobby with the same selections. All ready flags clear. |
-| `{"v":2,"type":"leave"}` | At any time after joining, release the seat, invalidate the token and close normally. |
+| `{"v":3,"type":"car","car":"sprint","paint":1}` | In the lobby, changing car or paint clears that driver's ready flag. Omit paint to use the model default. |
+| `{"v":3,"type":"settings","track":"grove","laps":2}` | The host chooses a circuit and 1–5 laps in the lobby. A change clears everyone's ready flag. |
+| `{"v":3,"type":"rules","mode":"pairs","adaptive":true,"revision":0}` | The host sets the car sharing mode and adaptive racing together in the lobby. |
+| `{"v":3,"type":"ready","ready":true,"track":"tide","laps":3,"revision":0}` | Everyone, including the host, acknowledges the exact circuit, lap count and revision on screen. Send `ready:false` to withdraw, with no settings required. |
+| `{"v":3,"type":"start"}` | The host starts when at least two seats are occupied and every occupied seat is online and ready. |
+| `{"v":3,"type":"wave"}` | The server broadcasts `{"v":3,"type":"wave","id":1}` to the room, including the sender. |
+| `{"v":3,"type":"horn"}` | During countdown or racing, an unfinished driver can honk once per 60 simulation ticks. The server broadcasts `{"v":3,"type":"horn","id":1}` only to that room. |
+| `{"v":3,"type":"reset"}` | Only the seat with Recover can reset the car to the last validated checkpoint. This adds a two-second penalty. |
+| `{"v":3,"type":"ping","seq":71}` | Only the sender receives `{"v":3,"type":"pong","seq":71}`. The game measures round-trip time with a separate sequence from driving input. |
+| `{"v":3,"type":"rematch"}` | In results, the host returns everyone to the lobby with the same selections. All ready flags clear. |
+| `{"v":3,"type":"leave"}` | At any time after joining, release the seat, invalidate the token and close normally. |
 
 Use the IDs in [cars.json](../server/data/cars.json) and
 [tracks.json](../server/data/tracks.json). Godot loads both files and Go embeds
 them at build time. Rebuild both when changing the catalog.
+
+### Share the controls
+
+Every car has one captain, the seat whose `id` equals `team`. Its model and
+paint determine the car. Any seat can be captain regardless of who hosts.
+The server groups occupied seats in ascending order. Classic assigns each
+player one car. Pairs uses pairs plus a final trio for an odd number of
+players. Trios assigns pairs until the remaining count divides by three.
+A single seat keeps all controls while waiting for more players.
+
+The bit values in `controls` are Gas 1, Brake 2, Left 4, Right 8, Drift 16 and
+Recover 32. Classic uses 63, pairs default to 19 and 44, and trios default to
+33, 12 and 18. All players have their own horn, camera and menus.
+
+After switching the example room to Pairs, the host can make Boba captain and
+give them Gas and both turns. Lime now handles Brake, Drift and Recover.
+
+```json
+{"v":3,"type":"crew","revision":1,"assignments":[{"id":1,"team":2,"controls":50},{"id":2,"team":2,"controls":13}]}
+```
+
+Submit the full roster exactly once per seat. Each captain must be in their
+own crew. Every car must have all six actions exactly once, divided equally,
+and the group sizes must match the mode. The server accepts the entire
+assignment or rejects it with `invalid_crew`.
+
+Changes to rules, assignments or shared lobby membership increment `revision`
+and clear everyone's readiness. A mode or membership change also rebuilds
+default crews. A captain changing model or paint in a shared lobby increments
+the revision and clears that crew's readiness. Send the current revision with
+`rules`, `crew` and a positive `ready`. Only `ready` can omit it at revision
+zero. Track and lap changes are checked independently.
 
 ## Drive and read snapshots
 
@@ -87,23 +122,29 @@ enters `racing` with `time_ms = 0`. The first movement occurs on tick 181.
 Send a fresh set of controls every three ticks while driving, even if unchanged.
 
 ```json
-{"v":2,"type":"input","seq":23,"throttle":0.95,"steer":-0.32,"handbrake":true}
+{"v":3,"type":"input","seq":23,"throttle":0.95,"steer":-0.32,"handbrake":true}
 ```
 
-- `seq` is a strictly increasing integer from 1 through 2147483647. Each
-  car's snapshot echoes its last accepted sequence, initially 0. The server
+- `seq` is a strictly increasing integer from 1 through 2147483647 per seat.
+  The eight entries in `acks` echo the last accepted sequence at index
+  `id - 1`, initially 0. The car's `seq` echoes the captain's entry. The server
   ignores older and duplicate input. Resume clears that driver's server-side
   sequence and controls. A new race starts with fresh sequences for all seats.
 - Both axes range from −1 to 1. Positive throttle accelerates forward,
   negative throttle brakes into reverse and positive steering turns right.
   `handbrake` is a boolean.
+- The server filters each seat's input by its current action mask before
+  merging the crew's controls. Brake wins over Gas and opposing turns cancel.
+  Each car reports the merged `throttle`, `steering` and `handbrake` plus the
+  five permitted input bits in `held` before conflicts are resolved. Recover
+  is a separate command. The smoothed physical steering value is `steer`.
 - The server keeps the latest input and clears it after 18 ticks without an
   update (300 ms). It ignores input outside a race or after a car finishes.
   Countdown inputs can update the held controls but cannot move a car.
 - `reset` follows the recovery rules below. Repeated requests within 120 ticks
   of recovery and requests outside `racing` have no effect.
 - Play the local horn immediately and ignore the broadcast for your own ID.
-  Resolve a remote horn from the driver's car and position. The server ignores
+  Look up the sender's `team` to locate their car. The server ignores
   repeated honks during the cooldown, including after a reset or reconnect.
 
 The first grid snapshot for the example room is shown below. `time_ms` is
@@ -112,11 +153,13 @@ down to the start, then to the race deadline, and is zero during results.
 
 ```json
 {
-  "v":2, "type":"race", "phase":"countdown", "tick":0,
+  "v":3, "type":"race", "phase":"countdown", "tick":0,
   "time_ms":-3000, "remaining_ms":3000,
+  "acks":[0,0,0,0,0,0,0,0],
   "cars":[
     {
       "id":1, "seq":0, "x":-2.1, "y":0, "z":5, "vx":0, "vy":0, "vz":0,
+      "throttle":0, "steering":0, "handbrake":false, "held":0, "assist":0,
       "pitch":0, "air":0, "fall":0, "offroad":false, "gate":0,
       "yaw":0, "yaw_rate":0, "steer":0, "mass":1.1, "spin":0,
       "stun":0, "protect":0, "crash":0, "drifting":0, "braking":false,
@@ -125,6 +168,7 @@ down to the start, then to the race deadline, and is zero during results.
     },
     {
       "id":2, "seq":0, "x":2.1, "y":0, "z":5, "vx":0, "vy":0, "vz":0,
+      "throttle":0, "steering":0, "handbrake":false, "held":0, "assist":0,
       "pitch":0, "air":0, "fall":0, "offroad":false, "gate":0,
       "yaw":0, "yaw_rate":0, "steer":0, "mass":1.4, "spin":0,
       "stun":0, "protect":0, "crash":0, "drifting":0, "braking":false,
@@ -134,6 +178,23 @@ down to the start, then to the race deadline, and is zero during results.
   ]
 }
 ```
+
+### Adaptive racing
+
+There is one entry in `cars` per captain, in ascending seat order. The
+[server](../server/balance.go) evaluates each car once per tick. For each
+opponent, subtract this car's verified `progress` from the opponent's progress
+in laps. A gap within 0.5% of a lap contributes zero. At 9% the effect reaches
+full strength. For a gap `g`, set `x = clamp((abs(g) - 0.005) / 0.085, 0, 1)`
+and use `sign(g) × x × (2 - x)`. Average over other connected cars, including
+finishers and excluding DNFs. Move `assist` 1/60 of the way to that mean each
+tick. A car alone, offline, retired or finished has zero assist.
+
+With adaptive racing enabled, use `assist` directly when positive and half
+its value when negative. Multiply top speed, grip and steering by one plus
+14%, 18% and 10% of that strength, respectively. Acceleration and mass stay
+fixed. With adaptive racing off, `assist` stays at zero. Solo races with rivals
+use [the same rules](../client/driving/balance.gd). Time trials use fixed stats.
 
 ### Ice handling and drift points
 
@@ -179,10 +240,16 @@ separately. A car can face backward while it continues sliding down the road.
   server state, discard acknowledged inputs and replay the remaining ticks.
   Smooth small errors in the rendered pose. The client retains up to 24 pending
   ticks and stops predicting after 15 ticks (250 ms) without updates. Car
-  contacts and scoring come from the server.
+  contacts and scoring come from the server. Use the local seat's acknowledgement
+  for replay and combine its inputs with the last known teammate controls and
+  the server's latest `assist`.
 - Render opponents from timestamped snapshots. Adjust the playback delay
   between 3 and 8 simulation ticks to absorb uneven packet arrival. Coast
-  for up to 6 ticks (100 ms) if the next snapshot is late.
+  for up to 6 ticks (100 ms) if the next snapshot is late. Once the server
+  acknowledges local input, move nearby opponents' rendered positions toward
+  the prediction clock by up to 7 ticks along their velocity. This offset
+  changes by at most 0.08 m per tick, fades between 14 and 36 m and freezes
+  on stalls. It never changes collision or scoring data.
 
 ### Jumps, falls and recovery
 
@@ -243,8 +310,12 @@ ties. Results stay available until rematch or room removal.
 ## Reconnect or leave
 
 An unexpected disconnect reserves the seat for 30 seconds. The server marks
-the driver offline, releases their inputs, slows their car and excludes it
-from car contacts. The clock keeps running. Send `resume` on a new socket
+the driver offline and releases their inputs. The base `controls` in the
+roster stay intact during the race. Distribute missing actions in ascending
+bit order, cycling through connected teammates in ascending seat order.
+Restore the original masks when everyone returns. Newly acquired actions
+require fresh input. With nobody online the car slows and skips car contacts.
+The clock keeps running. Send `resume` on a new socket
 using the last welcome token. A valid token also permits takeover while the
 old socket still appears live. The old socket receives close code 4001.
 In the lobby both disconnect and takeover clear the driver's readiness.
@@ -262,7 +333,8 @@ only if that seat returns to the lobby with a different selection.
 
 An explicit `leave` or expired reservation removes the token. During a race,
 the roster keeps the departed driver's name, car, paint and final stats through
-results. An unfinished driver receives a DNF. The server removes an empty room
+results. An unfinished car receives a DNF only after its last connected or
+reserved seat leaves or expires. The server removes an empty room
 once no connected or reserved seats remain. Rooms and tokens exist only in
 memory and disappear on server restart.
 
@@ -270,13 +342,14 @@ memory and disappear on server restart.
 
 A `notice` rejects an action and keeps the connection open. Possible codes are
 `host_only`, `players_needed`, `not_ready`, `wrong_phase`, `invalid_car`,
-`settings_changed` and `invalid_track`. Invalid lap counts in a settings
+`invalid_crew`, `settings_changed` and `invalid_track`. Invalid lap counts in a settings
 change produce `invalid_track`. A ready command with stale or missing
-settings produces `settings_changed`. Show the latest room and wait for
+settings or a stale revision on a rules or crew change produces
+`settings_changed`. Show the latest room and wait for
 the driver to confirm it.
 
 ```json
-{"v":2,"type":"notice","code":"not_ready"}
+{"v":3,"type":"notice","code":"not_ready"}
 ```
 
 A rejected opening, invalid message or rate violation sends `error` and closes
@@ -284,7 +357,7 @@ with 1008. The close reason repeats the code because Godot may receive the
 close before reading the final text message. Handle either path once.
 
 ```json
-{"v":2,"type":"error","code":"room_not_found"}
+{"v":3,"type":"error","code":"room_not_found"}
 ```
 
 | Failure | Codes |

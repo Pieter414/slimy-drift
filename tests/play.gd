@@ -4,6 +4,7 @@ extends SceneTree
 const Data := preload("res://client/game/catalog.gd")
 const Pilot := preload("res://client/driving/pilot.gd")
 const Ghost := preload("res://client/driving/ghost.gd")
+const Crew := preload("res://client/game/crew.gd")
 
 var _errors := 0
 var _game: Node
@@ -40,7 +41,7 @@ func _run() -> void:
 	_check(_profile.model == "sprint" and _profile.paint == 4, "garage")
 	_game._settings()
 	var settings: Control = _game._options
-	for i in 4:
+	for i in settings.TABS.size():
 		settings._select(i)
 		_check(settings.get_node("%Controls").get_child_count() >= 4, "settings tab")
 	settings._select(2)
@@ -70,6 +71,19 @@ func _run() -> void:
 	race.set_physics_process(false)
 	_check(not menu.visible and race._driver.id == 1, "solo")
 	var hud := race.get_node("%HUD")
+	var mirror := race.get_node("Mirror") as SubViewport
+	var lens := mirror.get_node("Lens") as Camera3D
+	_check(hud.show_mirror and hud.mirror == mirror.get_texture(), "default mirror")
+	_check(lens.get_cull_mask_value(1) and not lens.get_cull_mask_value(2), "mirror hides own car")
+	_check(lens.get_world_3d() == race.get_world_3d(), "shared mirror environment")
+	_profile.mirror = false
+	_profile.update()
+	race._visuals(1.0 / 60.0)
+	_check(not hud.show_mirror and mirror.render_target_update_mode == SubViewport.UPDATE_DISABLED, "disable mirror")
+	_profile.mirror = true
+	_profile.update()
+	race._visuals(1.0 / 60.0)
+	_check(hud.show_mirror and mirror.render_target_update_mode == SubViewport.UPDATE_ONCE, "enable mirror")
 	var approach := {"segment": int(race._sim.track.ramps[0]) - 2, "t": 0.5, "tangent": Vector2.UP}
 	hud.approach(approach, Vector2.RIGHT * 25.0)
 	_check(hud._to_lip in [4, 5] and not hud._on_pace, "sideways speed cannot clear a gap")
@@ -86,21 +100,34 @@ func _run() -> void:
 	var controls: Control = race.get_node("%Controls")
 	controls._pointer(0, controls._areas.left.get_center(), true)
 	controls._pointer(1, controls._areas.gas.get_center(), true)
-	controls._pointer(2, controls._areas.drift.get_center(), true)
+	controls._pointer(2, controls.size * 0.5, true)
 	controls.poll()
 	_check(controls.axes.x < 0 and controls.axes.y == 1 and controls.drifting, "three independent touches")
 	race._cycle()
 	controls.poll()
 	_check(controls.axes.x < 0 and controls.axes.y == 1, "camera keeps held inputs")
-	_profile.auto_gas = true
 	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	controls.poll()
 	_check(controls.axes == Vector2.ZERO and not controls.drifting, "neutral when backgrounded")
 	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
-	_profile.auto_gas = false
+	controls.set_actions(Crew.LEFT | Crew.RIGHT | Crew.RECOVER)
+	controls._pointer(0, controls._areas.gas.get_center(), true)
+	controls._pointer(1, controls.size * 0.5, true)
+	controls._pointer(2, controls._areas.right.get_center(), true)
+	controls.poll()
+	_check(controls.axes == Vector2.RIGHT and not controls.drifting, "touch role filters gas and drift")
+	controls.set_actions(Crew.GAS | Crew.LEFT)
+	controls._pointer(1, controls._areas.gas.get_center(), true)
+	controls._pointer(0, controls._areas.brake.get_center(), true)
+	controls.poll()
+	_check(controls.axes == Vector2.DOWN, "unassigned brake cannot cancel gas")
 	for i in 180:
 		race._sim.step(Vector2.ZERO, false)
 	_check(race._sim.frame.phase == "racing", "start")
+	controls._pointer(0, controls._areas.reset.get_center(), true)
+	race._recover()
+	_check(race._driver.penalty_ms == 0, "recover requires permission")
+	controls.set_actions(Crew.ALL)
 	race._recover()
 	_check(race._driver.penalty_ms == 2000, "recover")
 	var pilot := Pilot.new(1, 1, race._sim.track)

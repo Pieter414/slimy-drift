@@ -45,6 +45,10 @@ The helper starts its own server
 on a free loopback port for the lobby, race preparation, reconnect and full
 online race tests. Allow about three minutes for the real-time lap.
 
+Run `node --test tests/web_motion.mjs` with Node.js 20+ to check browser
+motion permissions, rotation and stale readings without a phone. This test
+uses only Node's standard library. The exported game runs without Node.
+
 For a fast server-only pass, run `go -C server test ./...`. To run the
 interactive part of the test suite individually, start `go -C server run .`
 and use e.g. `godot --headless --path . --script res://tests/room_play.gd`.
@@ -88,7 +92,7 @@ Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
 python -m unittest discover -s tools -p test_release.py
-python tools/release.py v0.2.0
+python tools/release.py v0.3.0
 ```
 
 The packager checks the exported game data, version and empty public server
@@ -137,14 +141,21 @@ No team ID or certificates are bundled here.
 1. Open a fresh install. Confirm the slime artwork, garage turntable and sound
    after the first interaction. Check volume, camera and keyboard changes after
    relaunch.
-2. Check landscape and portrait, a narrow phone, a wide desktop, a gamepad and
-   a browser. Hold steering, gas and drift together. Switch cameras while held.
+2. Test both landscape orientations and a mobile browser held upright. The
+   game stays horizontal. Check the five layouts under Settings → Mobile
+   at minimum and maximum spacing. Hold gas, steering and the open road
+   together. Verify the FPS panel clears cutouts and the mirror can be disabled.
+   For Gyro, test left and right with the device upright and angled, recenter,
+   then rotate the phone 180° without restarting. Test a Web permission
+   denial, touch override and a seat with only one steering direction.
 3. Start a cold race on each track. Watch the real stage labels. Confirm the
    countdown starts with the circuit visible, the next ring lights up and a
    fall costs two seconds. Check restart and local replay.
-4. Host and join on different platforms. Change the track during preparation,
-   check that everyone must ready again, drive into another car and confirm
-   both displays agree. Test short reconnects, a host leaving, results and rematch.
+4. Host and join on different platforms. Test Classic, Pairs and Trios. Swap
+   seats and actions, check the captain's car and every driver's permissions.
+   Change the track during preparation, check that everyone must ready again
+   and verify the rear car is visible before a bump. Check live ping, adaptive
+   and fixed races, reconnect handoffs, host changes, results and rematch.
 5. Verify public HTTPS and WSS on a staging hostname before sharing a release.
 
 ## Regenerate source assets

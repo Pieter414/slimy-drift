@@ -14,7 +14,7 @@ func BenchmarkRaceUpdates(b *testing.B) {
 			for range count {
 				r := l.newRoom()
 				for i := range r.seats {
-					r.seats[i] = &seat{room: r, id: i + 1, owner: newPeer(), ready: true, car: cars[defaultCar]}
+					r.seats[i] = &seat{room: r, id: i + 1, owner: newPeer(), ready: true, car: cars[defaultCar], team: i + 1, controls: allActions}
 				}
 				if code := r.start(); code != "" {
 					b.Fatal(code)
@@ -35,7 +35,8 @@ func BenchmarkRaceUpdates(b *testing.B) {
 					if r.race.timeMS() >= 60000 {
 						r.race.tick = countdownTicks
 					}
-					for i, d := range r.race.cars {
+					for i := range r.race.drivers {
+						d := &r.race.drivers[i]
 						d.lastInput = r.race.tick
 						d.seq++
 						d.input = controls{throttle: 1, steer: float64(i%3-1) * .3}

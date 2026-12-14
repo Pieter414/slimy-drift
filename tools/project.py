@@ -16,8 +16,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
-OFFLINE = ("network", "net_motion", "vehicles", "audio", "gamepad", "solo", "play")
-ONLINE = ("multiplayer", "lobby", "room_play", "online_race")
+OFFLINE = ("network", "net_motion", "crew", "balance", "vehicles", "audio",
+           "touch", "gamepad", "solo", "play", "presentation")
+ONLINE = ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "online_race")
 
 
 def run(*args, timeout=180, capture=False):
@@ -138,11 +139,27 @@ def check_package(preset):
         raise RuntimeError(f"{preset} unexpectedly includes editor tooling")
 
 
+def configure_web(index):
+    """Keep the exported splash and loader inert until we choose their viewport."""
+    html = index.read_text(encoding="utf-8")
+    head, marker, body = html.partition("</noscript>")
+    loader, end, tail = body.partition("</body>")
+    if not marker or not end or loader.count("<script") != 2 or '<script src="index.js">' not in loader:
+        raise RuntimeError("Unexpected Godot Web loader. Review tools/web/landscape.js")
+    web = ROOT / "tools/web"
+    script = "\n".join((web / filename).read_text(encoding="utf-8")
+                       for filename in ("motion.js", "landscape.js"))
+    index.write_text(f'{head}{marker}\n<template id="game-loader">{loader}</template>\n'
+                     f'<script>\n{script}</script>\n{end}{tail}', encoding="utf-8")
+
+
 def export(presets):
     for preset in presets:
         (BUILD / preset.lower()).mkdir(exist_ok=True)
         mode = "--export-debug" if preset == "Android" else "--export-release"
         godot(mode, preset, timeout=600)
+        if preset == "Web":
+            configure_web(BUILD / "web/index.html")
         check_package(preset)
         print(f"Exported {preset} to {BUILD / preset.lower()}")
 
