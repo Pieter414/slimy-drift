@@ -40,9 +40,10 @@ cannot build 64-bit Go programs with cgo.
 The checks run Go formatting, dependency verification, vet, server tests and
 a cross-language physics comparison. Headless Godot tests cover the network
 parser, all 18 car/track combinations, bot grids, vehicle suspension and crash
-reactions, settings, touch, ghosts and restart. The helper starts its own server
+reactions, controller input, audio, touch, ghosts, settings and restart.
+The helper starts its own server
 on a free loopback port for the lobby, race preparation, reconnect and full
-online race tests. Expect a real lap to take around a minute.
+online race tests. Allow about three minutes for the real-time lap.
 
 For a fast server-only pass, run `go -C server test ./...`. To run the
 interactive part of the test suite individually, start `go -C server run .`
@@ -73,8 +74,34 @@ versions, ownership, platform permissions and signing before store submission.
 The export helper checks desktop, Web and Android packages for the startup
 art, audio bus, baked scenes, game data and licenses. It also checks that the
 editor assistant and its debugger have been stripped.
-The GitHub workflow runs tests and provides a Web artifact for seven days.
-It has no deployment step or signing credentials.
+
+## GitHub Releases
+
+[Game and server](../.github/workflows/ci.yml) runs the checks with Go race
+detection and exercises the exported Web build through a local proxy on pull
+requests, pushes to main, version tags and manual runs. Non-tag runs retain
+the Web artifact for seven days. Main builds all packages. A manual run also
+retains those packages as an Actions artifact for two days.
+
+For a local rehearsal, export Web, Windows, Linux, macOS and Android as above.
+Use the version in `project.godot` prefixed with `v` when packaging.
+
+```sh
+python -m unittest discover -s tools -p test_release.py
+python tools/release.py v0.2.0
+```
+
+The packager checks the exported game data, version and empty public server
+setting, then builds both Linux servers and writes the archives with
+`SHA256SUMS.txt` in `build/release/`. From that folder, run
+`sha256sum --check SHA256SUMS.txt` or use `Get-FileHash` on Windows.
+
+To publish, update `config/version` in `project.godot` and increment the
+Android version code in `export_presets.cfg`. Wait for green checks on the
+release commit. Push an annotated `vX.Y.Z` tag on that commit. The tag must
+match the game version. The workflow rebuilds and verifies the packages.
+Only the final job has write permission and creates a GitHub Release. No
+server is deployed. Clients and servers must use the same release.
 
 ### Android
 
@@ -91,7 +118,11 @@ testing with `adb reverse --remove tcp:8787`.
 For a store release use a separate release keystore and the required signed
 bundle format in Godot. Keep passwords, keys and export credentials out of
 version control. A debug APK cannot update an installed copy signed by a
-different key.
+different key. CI generates a fresh temporary key per build. If Android
+requires removing an earlier test install, uninstalling will erase its local
+settings, times and ghosts. For emulator testing use hardware graphics. The
+SwiftShader renderer can hit a [shader uniform limit](https://github.com/godotengine/godot/issues/109550)
+and display a blank screen.
 
 ### iOS
 
@@ -122,6 +153,7 @@ No team ID or certificates are bundled here.
   JSON. Refresh the 720×360 circuit previews after visual changes. Re-bake
   and rebuild the server and all clients together.
 - `python tools/compose.py` regenerates the original audio bank with NumPy,
-  SciPy and FFmpeg installed. The rendered audio is tracked.
+  SciPy and FFmpeg installed. Use `python tools/compose.py --vehicles-only`
+  to regenerate just the six engines and six horns. The rendered audio is tracked.
 - `godot --path . --script tools/render_boot.gd` regenerates the startup PNG
   from the game's logo and mascot. Use a graphical Godot process.

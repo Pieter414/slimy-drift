@@ -7,8 +7,15 @@ your friends and try to hold an icy racing line while they try to shove you off 
 
 ## Start playing
 
-**Solo** — Open `project.godot` in Godot 4.7.2 and press **F5**. Pick a car
-in **Garage**, then **Solo race**. Choose 1–5 laps and up to seven rivals.
+**[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)** from GitHub Releases.
+On Windows, extract the entire ZIP, then run `SlimmyDrift.exe` next to
+`SlimmyDrift.pck`. Linux, macOS, Android test builds, Web and the multiplayer
+server are available under **Assets**. Private downloads require repository
+access. To play from source, open `project.godot` in Godot 4.7.2 and press **F5**.
+
+**Solo** — Pick a car in **Garage**, then **Solo race**. Each of the six cars
+has its own engine and horn. Try **Rev engine** and **Test horn** before choosing.
+Choose 1–5 laps and up to seven rivals.
 Set **Rivals** to **Time trial** to chase a local best-time ghost. No server is
 needed. A fresh checkout can generate the scenery on first use.
 
@@ -47,6 +54,11 @@ WSS. The [VPS guide](docs/deployment.md) covers that separate step.
 
 - Drive through the **bright ring** in order. The minimap marks the next one.
   Seven gates and the lap line make eight scored crossings each lap.
+- Tidepool Bay, Soda Mesa and Moonlight Pines have linked hairpins, steep
+  hills and eight jumps between them. Aim straight at the ramp and watch the
+  speed target turn green. The lip gives slower cars a small boost, with the
+  biggest kick for the Bison. Approach too slowly or sideways and you can
+  still drop into the gap.
 - **Brake before the turn.** On ice, lifting off barely slows the car and
   the nose turns long before your momentum does. Steer in short taps and
   countersteer to catch a slide. Hold the handbrake and turn for a full spin.
@@ -69,14 +81,20 @@ or the online lobby. The race clock waits for preparation to finish.
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
 | Accelerate / brake and reverse | W / S or ↑ / ↓ | RT / LT |
-| Steer | A / D or ← / → | Left stick |
+| Steer | A / D or ← / → | Left stick or D-pad |
 | Handbrake | Space | A |
+| Horn | H | LB |
 | Recover | R | Y |
 | Change camera / look back | C / Q | X / RB |
 | Race menu | Esc | Start |
 
+Use the D-pad or left stick in menus, **A** to select and **B** to go back.
+Use **LB / RB** to cycle cars or switch settings tabs. Select a text field
+to enter a name or room code with the controller.
+
 Touch buttons support steering, throttle and drifting together. **Settings**
-includes auto-accelerate, steering sensitivity, rebinding, three cameras, FPS
+includes auto-accelerate, steering sensitivity, stick deadzone, keyboard
+rebinding, three cameras, FPS
 limits, 3D resolution, effects and separate volume controls. The race menu
 pauses solo play. An online race continues while the menu is open.
 
@@ -95,7 +113,8 @@ pauses solo play. An online race continues while the menu is open.
 Run `python tools/project.py check` for the full local test suite. It imports
 the client, builds the track cache, compares Godot and Go physics, checks all
 six cars on three circuits and runs an isolated two-client race. GitHub Actions
-runs the checks, builds the Web client and exercises a local proxy.
+tests the Web client behind a local proxy, builds the clients and servers on
+main and [publishes tagged builds](docs/builds.md#github-releases).
 
 The Godot client and Go server share [car tuning](server/data/cars.json)
 and [track samples](server/data/tracks.json). Rooms and reconnect tokens live

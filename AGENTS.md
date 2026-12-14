@@ -39,6 +39,7 @@ From the repository root, set `GODOT_BIN` to the Godot console executable if
 ```sh
 python tools/project.py prepare
 python tools/project.py check
+python -m unittest discover -s tools -p test_release.py
 python tools/project.py export Web
 docker compose --profile web config --quiet
 ```
@@ -49,6 +50,7 @@ Use `check --race` with a supported Go race detector toolchain for concurrency
 changes. Look for Godot script errors even when an editor command exits 0.
 Run `gofmt` on changed Go files. For a UI or graphics change also inspect an
 actual rendered build. For proxy changes test the containers locally.
+Release packages and tag checks are documented in [the build guide](docs/builds.md#github-releases).
 
 ## Repository boundaries
 

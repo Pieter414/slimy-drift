@@ -1,0 +1,27 @@
+Slimmy Drift multiplayer server
+
+Extract the archive on a Linux host of the matching architecture. The
+executable includes the cars and circuits. Use the client from the same
+release. Rooms and reconnect tokens live in memory until the server stops.
+
+Run ./slimmy-server as an unprivileged user. The default listener accepts
+local connections on 127.0.0.1 port 8787. In a second terminal run
+./slimmy-server healthcheck to check readiness. Press Ctrl+C to shut down.
+
+For public play, put a TLS reverse proxy in front of the private listener.
+Forward WebSocket upgrades at /ws and serve the web client from the same
+origin. Native players enter your public hostname in the game's online menu.
+
+The executable reads process environment variables at startup.
+
+  LISTEN_ADDR       Bind address, default 127.0.0.1:8787
+  ALLOWED_ORIGINS   Comma-separated browser origins, default same origin
+  TRUST_PROXY       Default false. Enable only behind a trusted reverse
+                    proxy that overwrites X-Real-IP and X-Forwarded-Proto.
+  MAX_CONNECTIONS   Default 512
+  MAX_ROOMS         Default 128
+  ROOM_CAPACITY     Players per room, 2 through 8, default 8
+
+See docs/deployment.md and docs/protocol.md in the matching source release
+for proxy configuration, monitoring and multiplayer protocol details.
+Redistribution notices for Go and its dependencies are in licenses/.
