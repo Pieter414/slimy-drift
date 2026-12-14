@@ -37,7 +37,9 @@ func display(id: String, laps: int, editable := true) -> void:
 	var route: Dictionary = Data.tracks[id]
 	_count.text = str(laps)
 	_title.text = route.name
-	_caption.text = "%s   ·   %.2f km" % [Data.ROUTES[id], route.distance * 0.001]
+	_caption.text = "%s  ·  %.2f km  ·  %d jumps" % [
+		Data.ROUTES[id], route.distance * 0.001, route.ramps.size(),
+	]
 	_preview.texture = load("res://client/world/previews/%s.png" % id)
 	for line in [_track_row, _lap_row]:
 		line.get_node("Previous").disabled = not editable

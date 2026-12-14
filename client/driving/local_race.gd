@@ -5,6 +5,7 @@ const Data := preload("res://client/game/catalog.gd")
 const Pilot := preload("res://client/driving/pilot.gd")
 const STEP := 1.0 / 60.0
 const COUNTDOWN := 180
+const LAP_SECONDS := 240
 const FINISH_BUDGET_US := 8500 # About half a 60 Hz tick once controls are disabled.
 const NAMES := ["Mochi", "Bloop", "Pudding", "Fizz", "Juju", "Taffy", "Boba"]
 
@@ -29,7 +30,7 @@ func _init(
 	track = circuit
 	laps = count
 	_path = track.path
-	_frame_limit = COUNTDOWN + laps * 120 * 60
+	_frame_limit = COUNTDOWN + laps * LAP_SECONDS * 60
 	players.append(driver)
 	var models := Data.cars.keys()
 	models.erase(driver.car)

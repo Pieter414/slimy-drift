@@ -9,11 +9,11 @@ const FPS_LIMITS := [30, 60, 90, 120, 0]
 const RESOLUTIONS := [0.65, 0.80, 1.0]
 const DEFAULT_KEYS := {
 	"gas": KEY_W, "brake": KEY_S, "left": KEY_A, "right": KEY_D,
-	"drift": KEY_SPACE, "reset": KEY_R, "camera": KEY_C, "rear": KEY_Q,
+	"drift": KEY_SPACE, "reset": KEY_R, "camera": KEY_C, "rear": KEY_Q, "horn": KEY_H,
 }
 const ACTIONS := {
 	"gas": "Accelerate", "brake": "Brake / reverse", "left": "Steer left", "right": "Steer right",
-	"drift": "Handbrake", "reset": "Recover car", "camera": "Camera", "rear": "Look back",
+	"drift": "Handbrake", "reset": "Recover car", "camera": "Camera", "rear": "Look back", "horn": "Horn",
 }
 
 var driver_name := ""
@@ -35,6 +35,7 @@ var shake := true
 var touch := 0
 var auto_gas := false
 var sensitivity := 100
+var deadzone := 13
 var master := 80
 var music := 45
 var sfx := 75
@@ -50,7 +51,7 @@ var _applying := false
 const LIMITS := {
 	"paint": [0, 7], "laps": [1, 5], "rivals": [0, 7], "difficulty": [0, 2],
 	"quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
-	"camera": [0, 2], "touch": [0, 2], "sensitivity": [50, 150],
+	"camera": [0, 2], "touch": [0, 2], "sensitivity": [50, 150], "deadzone": [0, 45],
 	"master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
 }
 const TOGGLES := ["vsync", "fullscreen", "show_fps", "effects", "shake", "auto_gas", "show_ghost"]

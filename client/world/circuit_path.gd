@@ -9,6 +9,7 @@ var id: String
 var half_width: float
 var count: int
 var ramps := PackedInt32Array()
+var landings := PackedInt32Array()
 var points := PackedVector3Array()
 var right := PackedVector3Array()
 var center := Vector3.ZERO
@@ -19,6 +20,7 @@ func _init(track: Dictionary) -> void:
 	id = track.id
 	half_width = track.half_width
 	ramps = PackedInt32Array(track.ramps)
+	landings = PackedInt32Array(track.get("landings", []))
 	for raw: Variant in track.points:
 		var point := Vector3(raw[0], raw[1], raw[2])
 		points.append(point)
@@ -57,9 +59,33 @@ func ramp_step(index: int) -> int:
 	return -1
 
 
+## The simulation keeps a guide path through the air. Never lay road,
+## shoulders, bridge timbers or signs across these missing segments.
+func is_gap(index: int, margin := 0) -> bool:
+	for i in landings.size():
+		if index >= ramps[i] - margin and index < landings[i] + margin:
+			return true
+	return false
+
+
+func landing_step(index: int) -> int:
+	for bank in landings:
+		if index >= bank and index < bank + RAMP_SEGMENTS:
+			return index - bank
+	return -1
+
+
 func is_pier(index: int) -> bool:
 	var t := float(posmod(index, count)) / count
-	return id == "tide" and ((t > .32 and t < .452) or (t > .556 and t < .711))
+	return id == "tide" and not is_gap(index, 9) and (
+		(t > .245 and t < .34) or (t > .59 and t < .705) or (t > .84 and t < .91)
+	)
+
+
+## Check the whole footprint against nearby switchbacks, even when
+## a landmark is anchored relative to a different part of the same road.
+func fits(point: Vector3, radius: float) -> bool:
+	return clearance(point, nearest(point)) >= SHOULDER + radius + .5
 
 
 func nearest(point: Vector3) -> int:

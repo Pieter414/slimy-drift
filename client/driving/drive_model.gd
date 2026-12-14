@@ -100,8 +100,8 @@ static func step(
 	if longitudinal <= 0.0:
 		# A spin can send the car backwards faster than reverse gear. The
 		# gear limit cuts reverse thrust without instantly arresting the slide.
-		var reverse := minf(1.0, pow(speed / 12.0, 3))
-		drag = -accel * (0.58 * maxf(0.0, -throttle) * reverse + 0.02 * speed / 12.0)
+		var reverse := minf(1.0, pow(motion / 12.0, 3))
+		drag = -accel * (0.60 * maxf(0.0, -throttle) * reverse + 0.02 * speed / 12.0)
 	var thrust := drive - clampf(drag, -40.0, 40.0)
 	if s.offroad:
 		if not opposite:
@@ -131,7 +131,7 @@ static func step(
 	# the slide. Locking the rear wheels lets the nose rotate past sideways.
 	var target := wheel * longitudinal / (2.0 * AXLE)
 	if sliding:
-		target = s.steer * car.turn * 1.34 * minf(1.0, motion / 12.0)
+		target = s.steer * car.turn * 1.35 * minf(1.0, motion / 12.0)
 	var slip_ratio := clampf(lateral / rolling, -1.2, 1.2)
 	var assist := slip_ratio * absf(slip_ratio) * (0.0 if sliding else 1.35)
 	omega += dt * ((front - rear) * 0.19 + (target - omega) * 6.8 + assist)
@@ -139,6 +139,9 @@ static func step(
 	s.yaw = wrapf(s.yaw + (s.yaw_rate + s.spin) * dt, -PI, PI)
 	s.spin *= exp(-5.0 * dt)
 	longitudinal += thrust * dt
+	# Brake to a stop before switching direction under engine power.
+	if opposite and longitudinal * throttle > 0.0:
+		longitudinal = 0.0
 	var losses := (0.18 if absf(throttle) < 0.01 else 0.0) + (0.85 if handbrake else 0.0)
 	longitudinal = move_toward(longitudinal, 0.0, dt * (losses + absf(front * wheel) * 0.18))
 	var side_energy := lateral * lateral
@@ -271,6 +274,103 @@ static func _impact(s: Dictionary, power: float, spin: float, stun: float) -> vo
 	s.protect = 0.50
 
 
+static func _begin_fall(s: Dictionary, offset: float, dt: float) -> void:
+	s.air = maxf(s.air, dt)
+	s.fall = dt
+	s.offroad = false
+	s.crash = 1.0
+	s.spin = -7.5 if offset < -0.01 else 7.5
+	s.vy = minf(2.5, s.vy)
+
+
+# A near miss can cross the bank and drop below it in one tick. Check the
+# wheel height at the crossing before letting the car land on the deck.
+static func _hit_bank(
+	s: Dictionary, point: Vector2, normal: Vector2, height: float, offset: float, dt: float
+) -> bool:
+	var pos := Vector2(s.x, s.z)
+	var last: Vector2 = s._last_pos
+	var before := (last - point).dot(normal)
+	var after := (pos - point).dot(normal)
+	if before >= 0.0 or after < 0.0 or lerpf(s._last_y, s.y, -before / (after - before)) >= height:
+		return false
+	if s.fall == 0.0:
+		_begin_fall(s, offset, dt)
+	# A short jump bounces off the cliff face into the gap.
+	var velocity := Vector2(s.vx, s.vz)
+	pos -= normal * (1.25 * after)
+	velocity -= normal * (1.25 * velocity.dot(normal))
+	s.x = pos.x
+	s.z = pos.y
+	s.vx = velocity.x
+	s.vz = velocity.y
+	return true
+
+
+# The weakest launch stays above the landing for about a second. Give
+# short approaches one push at the lip, leaving faster runs unchanged.
+static func ramp_target(span: float) -> float:
+	return span + 0.4
+
+
+static func ramp_boost_limit(mass: float) -> float:
+	return 1.5 + 3.0 * clampf(mass - 1.0, 0.0, 0.4)
+
+
+# Keep the path for guidance across a gap, but ignore all the intermediate
+# heights. The missing road spans both grass shoulders as well.
+static func _ramp_contact(
+	s: Dictionary, track: Dictionary, near: Dictionary, along: float, dt: float
+) -> bool:
+	var path: PackedVector2Array = track.path
+	var heights: PackedFloat32Array = track.heights
+	var ramps: Array = track.get("ramps", [])
+	var landings: Array = track.get("landings", [])
+	for index in ramps.size():
+		var lip := int(ramps[index])
+		var bank := lip if landings.is_empty() else int(landings[index])
+		if near.segment < lip - 1 or near.segment > bank:
+			continue
+		var pos := Vector2(s.x, s.z)
+		var last: Vector2 = s._last_pos
+		var tangent := (path[lip + 1] - path[lip]).normalized()
+		var before := (last - path[lip]).dot(tangent)
+		var after := (pos - path[lip]).dot(tangent)
+		if (
+			s.air == 0.0 and along >= 8.0 and absf(near.offset) <= track.half_width
+			and before <= 0.0 and after >= 0.0 and after > before
+		):
+			if bank != lip:
+				var span := path[lip].distance_to(path[bank])
+				var boost := clampf(ramp_target(span) - along, 0.0, ramp_boost_limit(s.mass))
+				s.vx += tangent.x * boost
+				s.vz += tangent.y * boost
+				along += boost
+			s.air = dt
+			s.y = heights[lip]
+			s.vy = clampf(along * 0.28, 5.5, 9.0)
+			s.offroad = false
+			s.pitch = atan2(s.vy, along)
+			return true
+		if bank == lip:
+			continue
+		var normal := (path[(bank + 1) % path.size()] - path[bank]).normalized()
+		if s.air > 0.0 and absf(near.offset) <= track.half_width + SHOULDER:
+			if _hit_bank(s, path[bank], normal, heights[bank], near.offset, dt):
+				return true
+			if _hit_bank(s, path[lip], -tangent, heights[lip], near.offset, dt):
+				return true
+		if after < 0.0 or (pos - path[bank]).dot(normal) >= 0.0:
+			continue
+		if s.fall == 0.0:
+			if s.air == 0.0 or s.y <= heights[bank]:
+				_begin_fall(s, near.offset, dt)
+			else:
+				s.pitch = atan2(s.vy, maxf(8.0, Vector2(s.vx, s.vz).length()))
+		return true
+	return false
+
+
 static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: float) -> void:
 	var path: PackedVector2Array = track.path
 	var heights: PackedFloat32Array = track.heights
@@ -288,41 +388,21 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 		if s.fall > 0.0:
 			s.fall += dt
 			s.pitch = wrapf(s.pitch - 5.5 * dt, -PI, PI)
-			return
-		if s.y > height:
-			s.pitch = atan2(s.vy, maxf(8.0, velocity.length()))
-			return
+	if _ramp_contact(s, track, near, along, dt) or s.fall > 0.0:
+		return
+	if s.air > 0.0 and s.y > height:
+		s.pitch = atan2(s.vy, maxf(8.0, velocity.length()))
+		return
 	# No barriers. Once the wheels lose the last strip of grass, the car
 	# tumbles until the authoritative race restores its last validated gate.
 	if offset > track.half_width + SHOULDER:
-		s.air = maxf(s.air, dt)
-		s.fall = dt
-		s.offroad = false
-		s.crash = 1.0
-		s.spin = 7.5 * signf(near.offset)
-		s.vy = minf(2.5, s.vy)
+		_begin_fall(s, near.offset, dt)
 		return
 	s.air = 0.0
 	s.y = height
 	s.vy = along * slope
 	s.pitch = atan(slope * forward(s.yaw).dot(near.tangent))
 	s.offroad = offset > track.half_width
-	if s.offroad or along < 8.0:
-		return
-	# Launch only while crossing a lip in the forward direction.
-	for lip in track.get("ramps", []):
-		var k := int(lip)
-		if k != i and k != j:
-			continue
-		var tangent := (path[(k + 1) % path.size()] - path[k - 1]).normalized()
-		var pos := Vector2(s.x, s.z)
-		var before: Vector2 = s.get("_last_pos", pos - velocity * dt)
-		if (before - path[k]).dot(tangent) < 0.0 and (pos - path[k]).dot(tangent) >= 0.0:
-			s.air = dt
-			s.y = heights[k]
-			s.vy = clampf(along * 0.28, 5.5, 9.0)
-			s.pitch = atan2(s.vy, along)
-			return
 
 
 static func collide(a: Dictionary, b: Dictionary) -> float:

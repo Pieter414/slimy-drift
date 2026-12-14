@@ -1,0 +1,239 @@
+extends SceneTree
+## Deterministic 60 Hz client, 20 Hz server and delayed, ordered socket delivery.
+## Run with --headless --path . --script res://tests/net_motion.gd.
+const Race := preload("res://client/driving/online_race.gd")
+const Drive := preload("res://client/driving/drive_model.gd")
+const Data := preload("res://client/game/catalog.gd")
+const DELAY := [3, 2, 5, 1, 3, 5, 4, 2, 4, 3, 6, 2, 3, 7, 1, 3]
+const BURSTS := [3, 2, 5, 1, 3, 5, 4, 2, 4, 3, 6, 2, 3, 14, 1, 3]
+var _errors: Array[String] = []
+
+
+class Link extends "res://client/network/game_session.gd":
+	var now := 0
+	var delays: Array
+	var sent: Array[Dictionary] = []
+
+	func _init(pattern := DELAY) -> void:
+		delays = pattern
+		state = "in_room"
+		phase = "racing"
+		track_id = "straight"
+		player_id = 3
+		players.assign([{"id": 3, "car": "grt", "online": true}, {"id": 6, "car": "grt", "online": true}])
+
+	func drive(throttle: float, steer: float, handbrake: bool) -> int:
+		sequence += 1
+		sent.append({"tick": now + delays[(sequence + 3) % delays.size()], "seq": sequence,
+			"throttle": throttle, "steer": steer, "drift": handbrake})
+		return sequence
+
+	func deliver(packet: Dictionary) -> void:
+		snapshot = packet
+		snapshot_received.emit(packet)
+
+
+func _initialize() -> void:
+	# Isolate packet jitter from changes in speed, surface height or track design.
+	Data.tracks.straight = {
+		"path": PackedVector2Array([Vector2(0, 10), Vector2(0, -1500), Vector2(500, -1500), Vector2(500, 10)]),
+		"heights": PackedFloat32Array([0, 0, 0, 0]), "half_width": 100.0,
+	}
+	_traffic("Jitter", DELAY, 8)
+	_traffic("233 ms bursts", BURSTS, 12)
+	_countdown()
+	_rotation()
+	_recovery()
+	Data.tracks.erase("straight")
+	for error in _errors:
+		push_error(error)
+	quit(0 if _errors.is_empty() else 1)
+
+
+func _check(ok: bool, message: String) -> void:
+	if not ok and message not in _errors:
+		_errors.append(message)
+
+
+func _car(id: int) -> Dictionary:
+	var car := Drive.spawn(Vector2(-2 if id == 3 else 2, 0), 0)
+	car.id = id
+	car.seq = 0
+	car.vz = -Data.cars.grt.speed
+	return car
+
+
+func _packet(tick: int, local: Dictionary, remote: Dictionary) -> Dictionary:
+	return {"tick": tick + 180, "time_ms": tick * 1000 / 60, "remaining_ms": 120000 - tick * 1000 / 60,
+		"phase": "racing", "cars": [local.duplicate(), remote.duplicate()]}
+
+
+func _traffic(label: String, delays: Array, max_lag: int) -> void:
+	var link := Link.new(delays)
+	var local := _car(3)
+	var remote := _car(6)
+	link.snapshot = _packet(0, local, remote)
+	var race := Race.new(link)
+	var packets: Array[Dictionary] = []
+	var travel: float = Data.cars.grt.speed * Race.STEP
+	var errors := Vector2.ZERO
+	var peaks := Vector2.ZERO
+	var previous := Vector2.ZERO
+	var lead := Vector2.ZERO
+	var previous_time := 0
+	for tick in range(1, 661):
+		link.now = tick
+		while not link.sent.is_empty() and link.sent.front().tick <= tick:
+			local.seq = link.sent.pop_front().seq
+		local.z = -tick * travel
+		remote.z = local.z
+		if tick % 3 == 0:
+			var delay: int = delays[(tick / 3) % delays.size()]
+			packets.append({"due": tick + delay, "data": _packet(tick, local, remote)})
+		# Multiple snapshots can arrive together after a blocked WebSocket read.
+		var latest := {}
+		while not packets.is_empty() and packets.front().due <= tick:
+			latest = packets.pop_front().data
+		if not latest.is_empty():
+			link.deliver(latest)
+		race.step(Vector2.DOWN, false)
+		var pos := Vector2(race.frame.cars[0].z, race.frame.cars[1].z)
+		if tick > 60:
+			var error := (previous - pos - Vector2.ONE * travel).abs()
+			errors += error
+			peaks = peaks.max(error)
+			lead += (Vector2.ONE * local.z - pos) / travel
+			_check(race.frame.time_ms >= previous_time, "Clock moved backward on a delayed snapshot")
+		previous_time = race.frame.time_ms
+		previous = pos
+	print(label, " local / remote per-step error in meters, mean ", errors / 600.0,
+		", peak ", peaks, ", mean lead in ticks ", lead / 600.0)
+	_check(link.sequence == 220, "Expected one input every third tick")
+	_check(errors.x / 600.0 < 0.025 and errors.y / 600.0 < 0.025, "Unsteady motion under jitter")
+	_check(peaks.x < travel * 0.30 and peaks.y < travel * 0.30, "Visible speed spike")
+	_check(absf(lead.x / 600.0) < 6 and absf(lead.y / 600.0) < max_lag, "Cars drifted off the server timeline")
+	link.free()
+
+
+func _countdown() -> void:
+	var link := Link.new()
+	var local := _car(3)
+	var remote := _car(6)
+	link.snapshot = _packet(-63, local, remote)
+	link.snapshot.phase = "countdown"
+	var race := Race.new(link)
+	for i in 7:
+		race.step(Vector2.DOWN, false)
+	var before := int(race.frame.time_ms)
+	var late := _packet(-60, local, remote)
+	late.phase = "countdown"
+	link.deliver(late)
+	_check(race.frame.time_ms >= before and link.sequence == 0, "Repeated a countdown beat")
+	link.free()
+
+
+func _rotation() -> void:
+	var link := Link.new()
+	var local := _car(3)
+	var remote := _car(6)
+	for s in [local, remote]:
+		s.air = 0.2
+		s.fall = 0.2
+		s.y = 8.0
+		s.yaw = PI - 0.4
+		s.pitch = -PI + 0.4
+		s.spin = 7.5
+	link.snapshot = _packet(0, local, remote)
+	var race := Race.new(link)
+	var hits := [0, 0]
+	for tick in range(1, 37):
+		var prev: Array = race.frame.cars.duplicate(true)
+		for s in [local, remote]:
+			Drive.step(s, Data.cars.grt, 0, 0, false, Race.STEP)
+			Drive.surface(s, race.track, Drive.nearest(s, race.track.path), Race.STEP)
+			if tick == 3:
+				s.crash = 0.85
+				s.protect = 0.5
+				s.stun = 0.25
+				s.hits = 1
+		if tick == 12:
+			# Correct an unpredicted displacement without teleporting on receipt.
+			local.x += 2.0
+			local.y += 0.65
+			local.yaw += 0.28
+			local.pitch += 0.24
+		if tick % 3 == 0:
+			local.seq = link.sequence
+			var packet := _packet(tick, local, remote)
+			link.deliver(packet)
+			link.deliver(packet) # Same-tick roster notification.
+		race.step(Vector2.ZERO, false)
+		for i in 2:
+			var s: Dictionary = race.frame.cars[i]
+			_check(absf(prev[i].x - s.x) < 0.35, "Correction teleported the driver")
+			_check(absf(angle_difference(prev[i].yaw, s.yaw)) < 0.20, "Yaw jumped at wrap")
+			_check(absf(angle_difference(prev[i].pitch, s.pitch)) < 0.20, "Pitch jumped at wrap")
+			_check(absf(prev[i].y - s.y) < 0.3 and s.fall >= prev[i].fall, "Airborne motion jumped")
+			_check(s.stun <= prev[i].stun or prev[i].hits == 0 or prev[i].crash == 0, "Stun restarted")
+			if s.crash > prev[i].crash + 0.08:
+				hits[i] += 1
+	_check(hits == [1, 1], "Duplicate or lost collision event")
+	_check(absf(race.frame.cars[0].x - local.x) < 0.05, "Reconciliation failed to converge")
+	_check(link.snapshot.cars[0].z == local.z, "Prediction modified a server snapshot")
+	link.free()
+
+
+func _recovery() -> void:
+	var link := Link.new()
+	var local := _car(3)
+	var remote := _car(6)
+	var original := _packet(0, local, remote)
+	link.snapshot = original
+	var race := Race.new(link)
+	var driver: Dictionary = race.frame.cars[0]
+	var rival: Dictionary = race.frame.cars[1]
+	race.step(Vector2(1, 1), true)
+	_check(driver.steer > 0 and driver.yaw < 0 and driver.braking, "Steering waited for a round trip")
+	for i in 45:
+		race.step(Vector2.DOWN, false)
+	_check(race._pending.size() <= 24, "Unbounded input history during stall")
+	var parked := Vector2(driver.z, rival.z)
+	race.step(Vector2.DOWN, false)
+	_check(parked == Vector2(driver.z, rival.z), "Cars coasted indefinitely on a stalled connection")
+	var speed: float = Data.cars.grt.speed
+	_check(absf(driver.z) <= speed * 0.25 + 0.1, "Predicted beyond 250 ms")
+	_check(absf(rival.z) <= speed * 0.1 + 0.1, "Extrapolated beyond 100 ms")
+	for s in [local, remote]:
+		s.z = -90.0
+		s.vz = 0.0
+		s.penalty_ms = 2000
+	link.deliver(_packet(48, local, remote))
+	link.deliver(original)
+	race.step(Vector2.ZERO, false)
+	_check(driver.z == -90 and rival.z == -90 and driver.penalty_ms == 2000, "Stale packet undid reset")
+	for s in [local, remote]:
+		s.z = -120.0
+		s.penalty_ms += 2000
+	link.deliver(_packet(51, local, remote))
+	race.step(Vector2.ZERO, false)
+	_check(driver.z == -120 and rival.z == -120, "Interpolated through a checkpoint recovery")
+	link.state = "reconnecting"
+	link.state_changed.emit()
+	link.state = "in_room"
+	link.state_changed.emit()
+	var sequence := link.sequence
+	race.step(Vector2.DOWN, false)
+	_check(sequence == link.sequence, "Input sent before resumed snapshot")
+	local.z = -140.0
+	link.deliver(_packet(100, local, remote))
+	_check(driver.z == local.z and driver.steer == 0, "Resume carried stale prediction")
+	local.finish_ms = 5050
+	local.place = 2
+	var results := _packet(101, local, remote)
+	results.phase = "results"
+	results.remaining_ms = 0
+	link.deliver(results)
+	race.step(Vector2.DOWN, false)
+	_check(driver.place == 2 and driver.finish_ms == 5050 and driver.z == local.z, "Results diverged")
+	_check(link.sequence == sequence, "Sent input after finish")
+	link.free()

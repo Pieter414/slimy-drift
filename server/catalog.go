@@ -35,6 +35,7 @@ type circuit struct {
 	HalfWidth float64 `json:"half_width"`
 	Points    [][3]float64
 	Ramps     []int
+	Landings  []int
 	segments  []segment
 }
 
@@ -77,9 +78,24 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 			len(path.Points) < gateCount || len(path.Points)%gateCount != 0 {
 			panic(fmt.Sprintf("invalid or duplicate track %q", path.ID))
 		}
-		for _, lip := range path.Ramps {
+		if len(path.Landings) != 0 && len(path.Landings) != len(path.Ramps) {
+			panic(fmt.Sprintf("unpaired ramp on %s", path.ID))
+		}
+		for j, lip := range path.Ramps {
 			if lip < 1 || lip >= len(path.Points)-1 {
 				panic(fmt.Sprintf("invalid ramp index %d on %s", lip, path.ID))
+			}
+			if len(path.Landings) == 0 {
+				continue
+			}
+			bank := path.Landings[j]
+			if bank <= lip || bank >= len(path.Points) || j > 0 && lip <= path.Landings[j-1] {
+				panic(fmt.Sprintf("invalid ramp gap %d to %d on %s", lip, bank, path.ID))
+			}
+			for k := lip; k < bank; k++ {
+				if k%(len(path.Points)/gateCount) == 0 {
+					panic(fmt.Sprintf("checkpoint %d inside gap on %s", k, path.ID))
+				}
 			}
 		}
 		for j, p := range path.Points {

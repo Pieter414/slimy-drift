@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	version      = 1
+	version      = 2
 	codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	codeLength   = 6
 	maxPlayers   = 8
@@ -111,7 +111,7 @@ func decode(data []byte) (command, string) {
 			*cmd.Steer < -1 || *cmd.Steer > 1 {
 			return cmd, "invalid_message"
 		}
-	case "resume", "wave", "leave", "car", "settings", "start", "rematch", "reset":
+	case "resume", "wave", "horn", "leave", "car", "settings", "start", "rematch", "reset":
 	default:
 		return cmd, "invalid_message"
 	}

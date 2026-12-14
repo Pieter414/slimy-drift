@@ -206,7 +206,7 @@ func (l *lobby) handle(p *peer, cmd command, now time.Time) string {
 		return "session_replaced"
 	}
 	switch cmd.Type {
-	case "ready", "car", "settings", "start", "rematch", "input", "reset":
+	case "ready", "car", "settings", "start", "rematch", "input", "reset", "horn":
 		if code := s.room.action(s, cmd); code != "" {
 			p.send(event{Type: "notice", Code: code}.encode())
 		}
@@ -241,17 +241,28 @@ func (r *room) action(s *seat, cmd command) string {
 		return "host_only"
 	}
 	switch cmd.Type {
-	case "input", "reset":
+	case "input", "reset", "horn":
 		// Ignore in-flight input after results instead of spamming notices.
-		if r.race == nil || r.race.phase == "results" {
+		if r.race == nil || (r.race.phase != "countdown" && r.race.phase != "racing") {
 			return ""
 		}
 		d := r.race.cars[s.id-1]
-		if cmd.Type == "reset" {
+		if d.finishMS != 0 {
+			return ""
+		}
+		switch cmd.Type {
+		case "horn":
+			if r.race.tick >= d.nextHorn {
+				d.nextHorn = r.race.tick + hornCooldown
+				r.broadcast(event{Type: "horn", ID: s.id})
+			}
+		case "reset":
 			r.race.reset(d)
-		} else if cmd.Seq > d.seq && d.finishMS == 0 {
-			d.seq, d.lastInput = cmd.Seq, r.race.tick
-			d.input = controls{*cmd.Throttle, *cmd.Steer, *cmd.Handbrake}
+		case "input":
+			if cmd.Seq > d.seq {
+				d.seq, d.lastInput = cmd.Seq, r.race.tick
+				d.input = controls{*cmd.Throttle, *cmd.Steer, *cmd.Handbrake}
+			}
 		}
 		return ""
 	case "rematch":

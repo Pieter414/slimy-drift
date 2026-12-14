@@ -25,12 +25,12 @@ func TestGodotParity(t *testing.T) {
 		Handbrake bool    `json:"handbrake"`
 	}{
 		// Sample a steering flick on ice, including the two-second coast.
-		{110, 1, 0, false}, {24, 0, 1, false}, {30, 0, 0, false},
+		{210, 1, 0, false}, {24, 0, 1, false}, {30, 0, 0, false},
 		{30, 0, 0, false}, {60, 0, 0, false},
 		// Power through a full spin, then countersteer and brake into reverse.
-		{180, 1, 0, false}, {25, 1, .7, false}, {57, 1, .96, true},
+		{320, 1, 0, false}, {25, 1, .7, false}, {57, 1, .96, true},
 		{43, 1, .96, true}, {80, 1, .96, true},
-		{18, .85, -.65, false}, {64, .9, 0, false}, {240, -1, 0, false},
+		{18, .85, -.65, false}, {64, .9, 0, false}, {360, -1, 0, false},
 		{60, -1, -.8, false}, {60, 0, 0, false},
 	}
 	raw, err := json.Marshal(segments)
@@ -99,8 +99,9 @@ func TestGodotParity(t *testing.T) {
 		b.pos.x, b.vel = c.HalfWidth+1, vec{20, -16}
 		b.surface(c, c.nearest(b.pos))
 		check(id, 1, b)
+		model := cars[defaultCar]
 		step := func() {
-			b.drive(cars[defaultCar], controls{})
+			b.drive(model, controls{})
 			b.surface(c, c.nearest(b.pos))
 		}
 		for range 45 {
@@ -113,13 +114,18 @@ func TestGodotParity(t *testing.T) {
 		check(id, 3, d.body)
 		sample := 4
 		for _, lip := range c.Ramps {
-			ramp := c.segments[lip]
-			b = body{pos: ramp.start.sub(ramp.tangent.mul(.1)), vel: ramp.tangent.mul(26), yaw: math.Atan2(-ramp.tangent.x, -ramp.tangent.z)}
-			for tick := range 76 {
-				step()
-				if tick == 0 || tick == 22 || tick == 75 {
-					check(id, sample, b)
-					sample++
+			for _, trial := range []struct {
+				car   string
+				speed float64
+			}{{defaultCar, 10}, {"bison", 12}, {"bison", 16.5}, {"bison", 19}, {defaultCar, 26}} {
+				model = cars[trial.car]
+				b = approach(c.segments[lip], trial.speed)
+				for tick := range 127 {
+					step()
+					if tick == 0 || tick == 22 || tick == 75 || tick == 126 {
+						check(id, sample, b)
+						sample++
+					}
 				}
 			}
 		}

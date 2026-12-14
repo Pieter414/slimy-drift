@@ -4,6 +4,7 @@ extends Node
 signal state_changed
 signal error_received(message: String)
 signal wave_received(player_id: int)
+signal horn_received(player_id: int)
 signal snapshot_received(frame: Dictionary)
 
 const Protocol := preload("res://client/network/lobby_protocol.gd")
@@ -129,6 +130,11 @@ func wave() -> void:
 		_send({"type": "wave"})
 
 
+func honk() -> void:
+	if state == "in_room" and phase in ["countdown", "racing"]:
+		_send({"type": "horn"})
+
+
 func leave_room() -> void:
 	if state == "idle":
 		return
@@ -217,6 +223,10 @@ func _check_deadlines(now: int) -> void:
 func _read_messages() -> void:
 	var peer := _socket
 	if not _opening_message.is_empty():
+		# Send small steering updates immediately, even with an outstanding
+		# TCP acknowledgement. Browsers manage their own socket options.
+		if not OS.has_feature("web"):
+			peer.set_no_delay(true)
 		var request := _opening_message
 		_opening_message = {}
 		_send(request)
@@ -321,6 +331,17 @@ func _receive(message: Variant) -> void:
 				_fail("invalid_message")
 				return
 			wave_received.emit(int(message.id))
+		"horn":
+			if (
+				state != "in_room" or phase not in ["countdown", "racing"]
+				or not Protocol.valid_id(message.get("id"))
+				or not players.any(func(peer): return peer.id == message.id)
+			):
+				_fail("invalid_message")
+				return
+			# The sender already played its own horn immediately on press.
+			if player_id != int(message.id):
+				horn_received.emit(int(message.id))
 		_:
 			_fail("invalid_message")
 

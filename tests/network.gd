@@ -29,6 +29,7 @@ func _run() -> void:
 	_client.error_received.connect(_errors.append)
 	_test_endpoints()
 	_test_messages()
+	_test_horn()
 	_test_retries()
 	_test_watchdog()
 	_test_car_choice()
@@ -59,10 +60,10 @@ func _test_endpoints() -> void:
 
 func _test_messages() -> void:
 	for bad in [
-		null, [], {}, {"v": "1", "type": "welcome"}, {"v": 2, "type": "room"},
-		{"v": 1, "type": "unknown"}, {"v": 1, "type": "wave", "id": 1},
-		{"v": 1, "type": "welcome", "id": 1.5, "token": "test"},
-		{"v": 1, "type": "welcome", "id": 1}, _room(),
+		null, [], {}, {"v": "2", "type": "welcome"}, {"v": 1, "type": "room"},
+		{"v": Protocol.VERSION, "type": "unknown"}, {"v": Protocol.VERSION, "type": "wave", "id": 1},
+		{"v": Protocol.VERSION, "type": "welcome", "id": 1.5, "token": "test"},
+		{"v": Protocol.VERSION, "type": "welcome", "id": 1}, _room(),
 	]:
 		_errors.clear()
 		_client.state = "connecting"
@@ -82,6 +83,28 @@ func _test_messages() -> void:
 	_check(not Protocol.valid_room(room, 1), "Invalid ready value")
 
 
+func _test_horn() -> void:
+	var client := RecordingSession.new()
+	var received: Array[int] = []
+	client.horn_received.connect(received.append)
+	_admit(client)
+	client.honk()
+	_check(client.sent.is_empty(), "Lobby horns suppressed")
+	var countdown := _room("countdown")
+	var peer: Dictionary = countdown.players[0].duplicate()
+	peer.id = 2
+	countdown.players.append(peer)
+	client._receive(countdown)
+	client.honk()
+	_check(client.sent == [{"type": "horn"}], "Horns contain no user-provided seat")
+	for id in [1, 2]:
+		client._receive({"v": Protocol.VERSION, "type": "horn", "id": id})
+	_check(received == [2], "Only rival horns play on receipt")
+	client._receive({"v": Protocol.VERSION, "type": "horn", "id": 3})
+	_check(client.state == "idle" and received == [2], "Reject unoccupied horn seat")
+	client.free()
+
+
 func _test_retries() -> void:
 	_errors.clear()
 	_client.state = "connecting"
@@ -90,7 +113,7 @@ func _test_retries() -> void:
 
 	_errors.clear()
 	_client.state = "connecting"
-	_client._receive({"v": 1, "type": "welcome", "id": 1, "token": "test"})
+	_client._receive({"v": Protocol.VERSION, "type": "welcome", "id": 1, "token": "test"})
 	_client._receive(_room())
 	_check(_client.state == "in_room" and _client.players[0].id is int, "Valid snapshot")
 	_client._disconnected()
@@ -173,7 +196,7 @@ func _test_car_choice() -> void:
 
 func _admit(client: Session, phase := "lobby") -> void:
 	client._welcomed = false
-	client._receive({"v": 1, "type": "welcome", "id": 1, "token": "test"})
+	client._receive({"v": Protocol.VERSION, "type": "welcome", "id": 1, "token": "test"})
 	client._receive(_room(phase))
 
 
@@ -182,14 +205,14 @@ func _frame(phase: String) -> Dictionary:
 	car.id = 1
 	car.seq = 0
 	return {
-		"v": 1, "type": "race", "phase": phase, "tick": 240,
+		"v": Protocol.VERSION, "type": "race", "phase": phase, "tick": 240,
 		"cars": [car], "time_ms": 1000, "remaining_ms": 0,
 	}
 
 
 func _room(phase := "lobby") -> Dictionary:
 	return {
-		"v": 1.0, "type": "room", "code": "ABC234", "capacity": 2.0,
+		"v": float(Protocol.VERSION), "type": "room", "code": "ABC234", "capacity": 2.0,
 		"host": 1, "phase": phase, "track": "tide", "laps": 3,
 		"players": [{"id": 1.0, "name": "A", "ready": false, "online": true,
 			"car": "grt", "paint": 0}],

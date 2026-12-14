@@ -3,7 +3,7 @@ extends RefCounted
 ## Replays contain only numbers and a known model id. They never join a grid.
 const Data := preload("res://client/game/catalog.gd")
 const MAGIC := "SDG2"
-const MAX_SAMPLES := 6100
+const MAX_SAMPLES := 12100 # Five four-minute laps at 10 Hz plus recoveries.
 const BYTES_PER_POSE := 32
 var model := ""
 var _filename: String

@@ -27,11 +27,11 @@ func build(scene: Scenery) -> void:
 	sky_material.set_shader_parameter("glow", Color(tones[2]))
 	sky_material.set_shader_parameter("disc", Color(tones[3]))
 	sky_material.set_shader_parameter("night", id == "grove")
-	var direction := Vector3(-0.64, 0.217, -1.0)
+	var direction := Vector3(-1., 0.235, -1.0)
 	if id == "mesa":
 		direction = Vector3(0.25, 0.33, -1.0)
 	if id == "grove":
-		direction = Vector3(0.06, 0.342, -1.0)
+		direction = Vector3(0.136, 0.36, -1.0)
 	sky_material.set_shader_parameter("direction", direction.normalized())
 
 	var environment := Environment.new()

@@ -12,6 +12,7 @@ const Pines := preload("res://client/world/moonlight_pines.gd")
 const View := preload("res://client/world/track_view.gd")
 const CrashProps := preload("res://client/world/crash_props.gd")
 const BAKED_DIR := "res://client/world/baked"
+const BAKE_VERSION := 2  # Bump when changing meshes without changing the route.
 
 var props: CrashProps
 var _view: View
@@ -72,7 +73,7 @@ static func load_baked(track: Dictionary) -> View:
 
 static func _layout_hash(track: Dictionary) -> int:
 	# Keep the graphics aligned with the simulation after editing tracks.json.
-	return hash([track.id, track.half_width, track.points, track.ramps])
+	return hash([BAKE_VERSION, track.id, track.half_width, track.points, track.ramps, track.get("landings", [])])
 
 
 ## Always regenerate from source when baking, even if a prior export exists.

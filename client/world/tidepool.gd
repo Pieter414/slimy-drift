@@ -11,11 +11,12 @@ const TEAL := Color("#32d2d3")
 const YELLOW := Color("#ffd644")
 const ISLANDS := [
 	# X, Z, radius. The first island carries the lighthouse.
-	Vector3(-33, -116, 19), Vector3(82, -205, 14), Vector3(189, -198, 30),
-	Vector3(41, -115, 17), Vector3(304, -76, 19), Vector3(310, 20, 22),
-	Vector3(317, 146, 35), Vector3(132, 60, 25), Vector3(80, 201, 19),
-	Vector3(-67, 91, 26), Vector3(48, 42, 17), Vector3(-92, -24, 22),
-	Vector3(207, 45, 20), Vector3(263, -149, 25), Vector3(125, -81, 19),
+	Vector3(-31, -120, 19), Vector3(82, -205, 14), Vector3(176, -252, 26),
+	Vector3(41, -115, 16), Vector3(277, -39, 17), Vector3(385, -51, 22),
+	Vector3(364, 154, 25), Vector3(137, 62, 16), Vector3(85, 177, 19),
+	Vector3(-67, 91, 26), Vector3(-92, -24, 22), Vector3(224, 18, 20),
+	Vector3(270, -159, 21), Vector3(125, -81, 17), Vector3(245, 185, 16),
+	Vector3(410, 51, 24),
 ]
 
 
@@ -44,17 +45,21 @@ func build(scene: Scenery, land: Terrain) -> void:
 			scene.place(&"Palms", p, rng.randf_range(.9, 1.4), rng.randf() * TAU)
 	var earth := Geometry.new()
 	for island: Vector3 in ISLANDS:
-		_island(scene, earth, Vector3(island.x, Terrain.WATER_Y + 1.6, island.y), island.z)
-	earth.attach(scene.root, "Islands", false)
-	_lighthouse(scene)
+		var point := Vector3(island.x, Terrain.WATER_Y + 1.6, island.y)
+		if scene.path.fits(point, island.z * 1.16):
+			_island(scene, earth, point, island.z, island == ISLANDS[0])
 	for p: Vector3 in [
-		Vector3(53, 0, -78), Vector3(-48, 0, -50), Vector3(21, 0, -202),
-		Vector3(135, 0, -214), Vector3(240, 0, -120), Vector3(209, 0, 1),
-		Vector3(303, 0, 65), Vector3(163, 0, 193), Vector3(-43, 0, 142),
-		Vector3(-65, 0, 32), Vector3(90, 0, 71),
+		Vector3(-58, 0, -60), Vector3(21, 0, -202), Vector3(135, 0, -214),
+		Vector3(311, 0, -152), Vector3(271, 0, -2), Vector3(345, 0, -161),
+		Vector3(163, 0, 193), Vector3(-43, 0, 142), Vector3(-65, 0, 32),
+		Vector3(204, 0, 133), Vector3(409, 0, -5), Vector3(351, 0, 194),
+		Vector3(-105, 0, -112),
 	]:
 		p.y = Terrain.WATER_Y
-		scene.place(&"Sailboat", p, rng.randf_range(.86, 1.45), rng.randf_range(-1, 1))
+		if scene.path.fits(p, 28):
+			scene.place(&"Sailboat", p, rng.randf_range(.86, 1.45), rng.randf_range(-1, 1))
+	_outcrops(scene, earth)
+	earth.attach(scene.root, "Islands", false)
 	_festival(scene)
 	scene.thin_on_low([&"Palms", &"ShoreRocks"])
 
@@ -97,7 +102,7 @@ func _umbrella(tint: Color) -> Geometry:
 	return shade
 
 
-func _island(scene: Scenery, earth: Geometry, point: Vector3, radius: float) -> void:
+func _island(scene: Scenery, earth: Geometry, point: Vector3, radius: float, beacon: bool) -> void:
 	earth.column(point + Vector3.DOWN * 2.5, 1.1, radius * 1.16, radius * 1.12, Color("#c8fcdb"), 11)
 	earth.column(point + Vector3.DOWN * 1.42, 2.0, radius * 1.09, radius * .92, Color("#ffcb86"), 11)
 	earth.column(point + Vector3.UP * .53, 1.12, radius * .82, radius * .7, Color("#92d762"), 11)
@@ -108,8 +113,28 @@ func _island(scene: Scenery, earth: Geometry, point: Vector3, radius: float) -> 
 		var palm := point + spoke * radius * rng.randf_range(.48, .68) + Vector3.UP * 1.6
 		scene.place(&"Palms", palm, rng.randf_range(.8, 1.55), angle)
 		scene.place(&"ShoreRocks", point + spoke * radius * .96, rng.randf_range(.95, 3.6), angle)
-	if point.x != -33:
+	if beacon:
+		_lighthouse(scene, point + Vector3.UP * 1.6)
+	else:
 		scene.place(&"Cabanas", point + Vector3.UP * 1.65, radius / 15.0, rng.randf_range(-.5, .5))
+
+
+## Isolated stacks of coastal rock bring palms up to the higher turns.
+func _outcrops(scene: Scenery, earth: Geometry) -> void:
+	var rng := scene.random
+	for i in range(6, scene.path.count, 11):
+		if scene.path.points[i].y < 16. or scene.path.is_pier(i) or scene.path.is_gap(i, 14):
+			continue
+		var side := rng.randf_range(18., 24.) * (-1 if rng.randf() < .5 else 1)
+		var p := scene.path.at(i, side, -rng.randf_range(3.8, 9.5))
+		var radius := rng.randf_range(6.8, 9.6)
+		if not scene.path.fits(p, radius):
+			continue
+		var base := Vector3(p.x, Terrain.WATER_Y - 1, p.z)
+		earth.band(base, p.y - base.y - 3., radius, radius * .63, Color("#b57368"), 7)
+		earth.band(p + Vector3.DOWN * 3., 2.6, radius * .63, radius * .68, Color("#efb476"), 7)
+		earth.column(p + Vector3.DOWN * .4, .4, radius * .68, radius * .63, Color("#85c654"), 7)
+		scene.place(&"Palms", p, rng.randf_range(.8, 1.4), rng.randf() * TAU)
 
 
 func _boat() -> Geometry:
@@ -133,9 +158,8 @@ func _cabana() -> Geometry:
 	return house
 
 
-func _lighthouse(scene: Scenery) -> void:
+func _lighthouse(scene: Scenery, p: Vector3) -> void:
 	var tower := Geometry.new()
-	var p := Vector3(-33, Terrain.WATER_Y + 3.2, -116)
 	tower.column(p, 2, 6, 5.3, INK, 12)
 	for i in 5:
 		var radius := 4.4 - .4 * i
@@ -158,7 +182,9 @@ func _lighthouse(scene: Scenery) -> void:
 func _festival(scene: Scenery) -> void:
 	var bunting := Geometry.new()
 	var flags := [CORAL, YELLOW, TEAL, WHITE]
-	for i: int in [12, 81, 130, 174, 224, 260, 290, 366, 381]:
+	for i: int in [10, 64, 110, 170, 215, 283, 321, 362, 389, 458, 505, 552]:
+		if scene.path.is_gap(i, 8):
+			continue
 		var p := scene.path.at(i, 0, 1.9)
 		var right := scene.path.right[i]
 		var previous := p - right * 11.45 + Vector3.UP * 9.7

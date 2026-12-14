@@ -56,7 +56,7 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool)
 	var direction := Vector3(-sin(_yaw), 0, -cos(_yaw)) * (-1.0 if rear else 1.0)
 	var distance: float = [6.6, 4.95, 8.3][Profile.camera]
 	var height: float = [3.35, 2.55, 4.6][Profile.camera]
-	var pace := clampf(speed / 37.5, 0.0, 1.0)
+	var pace := clampf(speed / 31.7, 0.0, 1.0)
 	var goal := clampf(grade, -0.4, 0.4) * (-1.0 if rear else 1.0)
 	_grade = goal if snap else lerpf(_grade, goal, 1.0 - exp(-8.0 * delta))
 	var position_goal := car - direction * (distance + pace * 0.62)

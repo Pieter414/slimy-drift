@@ -19,39 +19,58 @@ class Plan:
     half_width: float
     corners: list[tuple[float, float, float]]  # X, Z and tangent arc radius
     hills: list[tuple[float, float]]  # distance along the lap and elevation
-    ramps: list[float]  # approximate distances to launch lips on flat straights
+    ramps: list[tuple[float, int]]  # lip distance in meters and missing road segments
 
 
 PLANS = [
     Plan(
         "tide", "Tidepool Bay", 5.5,
         [
-            (0, -171, 40), (84, -171, 40), (84, 7, 43), (171, 7, 40),
-            (171, -89, 39), (252, -89, 39), (252, 118, 61), (0, 118, 60),
+            (0, -130, 30), (60, -166, 28), (121, -128, 35), (189, -208, 25),
+            (236, -175, 20), (194, -114, 23), (329, -100, 31), (327, 53, 26),
+            (371, 92, 23), (275, 149, 31), (205, 60, 32), (146, 128, 36),
+            (71, 78, 28), (96, 28, 19), (181, 24, 23), (159, -34, 27),
+            (44, -65, 21), (43, 76, 20), (0, 92, 17),
         ],
-        [(0, 0), (115, 0), (273, 40), (445, -3), (579, 24),
-         (704, 2), (861, 28), (951, 28), (1068, 0)],
-        [64, 898],
+        [
+            (0, 0), (108, 0), (253, 34), (355, 21), (478, -2),
+            (620, 24), (718, 24), (869, 53), (1070, 5), (1247, 41),
+            (1412, 9), (1503, 18), (1616, 0),
+        ],
+        [(54, 5), (663, 6)],
     ),
     Plan(
         "mesa", "Soda Mesa", 5.2,
         [
-            (0, -219, 52), (-268, -219, 48), (-274, -128, 42),
-            (-92, -41, 38), (-184, 51, 39), (-130, 144, 55), (0, 95, 55),
+            (0, -136, 32), (-84, -155, 23), (-66, -217, 24), (-155, -240, 38),
+            (-215, -168, 25), (-282, -210, 33), (-343, -130, 34), (-308, -64, 29),
+            (-258, -76, 36), (-173, -151, 24), (-66, -63, 26), (-222, -8, 26),
+            (-245, 53, 26), (-329, 78, 23), (-265, 165, 35), (-183, 127, 31),
+            (-126, 178, 33), (0, 92, 33),
         ],
-        [(0, 0), (38, 0), (176, 30), (309, -2), (393, -2), (566, 40),
-         (672, 40), (824, 3), (945, 25), (1089, 0)],
-        [341, 619],
+        [
+            (0, 0), (32, 0), (202, 38), (352, 4), (559, 49),
+            (732, 16), (811, 16), (884, 4), (980, 22), (1062, 22),
+            (1210, 51), (1392, 8), (1516, 14), (1599, 14), (1675, 0),
+        ],
+        [(755, 5), (1008, 6), (1544, 6)],
     ),
     Plan(
         "grove", "Moonlight Pines", 5.0,
         [
-            (0, -145, 50), (123, -213, 42), (238, -170, 37), (84, -63, 36),
-            (84, 23, 36), (248, 3, 37), (235, 111, 49), (0, 135, 62),
+            (0, -91, 25), (41, -134, 29), (57, -180, 26), (218, -213, 23),
+            (227, -165, 18), (153, -158, 33), (73, -109, 20), (72, -72, 15),
+            (251, -130, 23), (271, -83, 18), (232, -80, 24), (169, -37, 31),
+            (127, -37, 18), (149, 12, 20), (215, -29, 36), (274, -38, 22),
+            (329, 3, 35), (258, 65, 31), (320, 139, 32), (195, 177, 34),
+            (152, 105, 31), (82, 166, 26), (0, 87, 33),
         ],
-        [(0, 0), (42, 0), (160, 28), (249, 28), (385, -5), (588, 48),
-         (699, 48), (888, 1), (983, 1), (1048, 13), (1116, 0)],
-        [197, 647, 932],
+        [
+            (0, 0), (34, 0), (183, 34), (245, 42), (329, 42),
+            (478, 8), (677, 56), (765, 56), (947, 13), (1097, 43),
+            (1292, 0), (1455, 40), (1594, 11), (1677, 11), (1738, 0),
+        ],
+        [(282, 7), (702, 6), (1620, 6)],
     ),
 ]
 
@@ -135,35 +154,36 @@ def build(plan: Plan) -> dict:
             (horizontal[i - 1] + 2 * p + horizontal[(i + 1) % count]) / 4
             for i, p in enumerate(horizontal)
         ]
-    ramps = [round(d / spacing) for d in plan.ramps]
-    for lip in ramps:
-        if min(abs(lip - i * count // 8) * spacing for i in range(9)) < 48:
+    ramps = [round(d / spacing) for d, _ in plan.ramps]
+    landings = [lip + gap for lip, (_, gap) in zip(ramps, plan.ramps)]
+    for lip, landing in zip(ramps, landings):
+        if min(abs(lip - i * count // 8) * spacing for i in range(9)) < 38:
             raise ValueError(f"Ramp too close to a gate in {plan.id}")
         start = lip - 6
-        end = lip + math.ceil(50 / spacing)
+        end = lip + math.ceil(45 / spacing)
         if any(y != heights[start] for y in heights[start:end]):
             raise ValueError(f"Ramp needs a level landing in {plan.id}")
-        if abs(horizontal[end] - horizontal[start]) < (end - start) * spacing - .05:
+        if abs(horizontal[end] - horizontal[start]) < (end - start) * spacing - .12:
             raise ValueError(f"Ramp needs a straight approach in {plan.id}")
-        # A six-segment takeoff reaches the same pitch as the launch velocity.
-        # Keep a continuous surface below for slow and reversing drivers.
+        # Only the approach is raised. The hidden centerline in the gap
+        # continues at the landing height for progress and camera tracking.
         for i in range(start, lip + 1):
             heights[i] += (i - start) * spacing * .28
-        for i in range(1, 9):
-            heights[lip + i] += 6 * spacing * .28 * math.cos(i * math.pi / 16) ** 2
+        if not (lip + 4 <= landing <= end):
+            raise ValueError(f"Bad landing at {landing} on {plan.id}")
 
     points = [
         [round(p.real, 3), round(y, 3), round(p.imag, 3)]
         for p, y in zip(horizontal, heights)
     ]
     for i, p in enumerate(horizontal):
-        if abs(heights[i] - heights[i - 1]) > spacing * .34:
+        if i - 1 not in ramps and abs(heights[i] - heights[i - 1]) > spacing * .34:
             raise ValueError(f"Grade exceeds 34% near {i} in {plan.id}")
         for j in range(i + 10, min(count, i + count - 9)):
             if abs(p - horizontal[j]) < 2 * (plan.half_width + 2.6) + 3:
                 raise ValueError(f"Insufficient road clearance at {i}, {j} in {plan.id}")
     print(f"{plan.name}: {count} points, {length:.0f} m, {spacing:.2f} m apart, ramps {ramps}")
-    return dict(id=plan.id, name=plan.name, half_width=plan.half_width, ramps=ramps, points=points)
+    return dict(id=plan.id, name=plan.name, half_width=plan.half_width, ramps=ramps, landings=landings, points=points)
 
 
 def main() -> None:

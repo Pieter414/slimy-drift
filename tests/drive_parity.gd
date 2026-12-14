@@ -32,14 +32,12 @@ func _initialize() -> void:
 		samples.append(_sample(state))
 		for lip in track.ramps:
 			var i := int(lip)
-			var tangent := (path[i + 1] - path[i]).normalized()
-			state = Drive.spawn(path[i] - tangent * 0.1, atan2(-tangent.x, -tangent.y))
-			state.vx = tangent.x * 26
-			state.vz = tangent.y * 26
-			for tick in 76:
-				_tick(state, track)
-				if tick in [0, 22, 75]:
-					samples.append(_sample(state))
+			for trial in [["grt", 10.0], ["bison", 12.0], ["bison", 16.5], ["bison", 19.0], ["grt", 26.0]]:
+				state = _approach(track.points, i, trial[1])
+				for tick in 127:
+					_tick(state, track, trial[0])
+					if tick in [0, 22, 75, 126]:
+						samples.append(_sample(state))
 		out[track.id] = samples
 	var a := Drive.spawn(Vector2(0, 4), 0)
 	var b := Drive.spawn(Vector2.ZERO, 0)
@@ -53,8 +51,23 @@ func _initialize() -> void:
 	quit()
 
 
-func _tick(s: Dictionary, track: Dictionary) -> void:
-	Drive.step(s, Data.cars.grt, 0, 0, false, 1.0/60.0)
+func _approach(points: Array, i: int, speed: float) -> Dictionary:
+	# Both simulations must start with the same velocity, including at
+	# distant locations where Vector2 would round the initial heading.
+	var dx: float = points[i + 1][0] - points[i][0]
+	var dz: float = points[i + 1][2] - points[i][2]
+	var length := sqrt(dx * dx + dz * dz)
+	var state := Drive.spawn(Vector2.ZERO, atan2(-dx, -dz))
+	state.x = points[i][0] - 0.1 * dx / length
+	state.z = points[i][2] - 0.1 * dz / length
+	state.y = points[i][1]
+	state.vx = speed * dx / length
+	state.vz = speed * dz / length
+	return state
+
+
+func _tick(s: Dictionary, track: Dictionary, model := "grt") -> void:
+	Drive.step(s, Data.cars[model], 0, 0, false, 1.0/60.0)
 	Drive.surface(s, track, Drive.nearest(s, track.path), 1.0/60.0)
 
 

@@ -80,6 +80,18 @@ func back() -> void:
 		back_requested.emit()
 
 
+func gamepad_default() -> Control:
+	if GameSession.state == "connecting":
+		return %Cancel
+	if GameSession.state == "reconnecting":
+		return %Leave
+	if %Room.visible:
+		return %Ready if _start_button.disabled else _start_button
+	if %PlayerName.text.strip_edges().is_empty():
+		return %PlayerName
+	return %Create if %InviteCode.text.is_empty() else %Join
+
+
 func _process(_delta: float) -> void:
 	var keyboard := DisplayServer.virtual_keyboard_get_height()
 	var focus := get_viewport().gui_get_focus_owner()

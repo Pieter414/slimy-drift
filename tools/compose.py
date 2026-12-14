@@ -1,4 +1,6 @@
 """Render the original Slimmy Drift sound bank. Requires NumPy, SciPy and ffmpeg."""
+import argparse
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from subprocess import run
@@ -149,12 +151,6 @@ def music(name):
 
 
 def effects():
-    t = time(1.0)
-    rev = TAU * 53 * t + 0.2 * np.sin(TAU * t * 8)
-    motor = sum(np.sin(k * rev + 0.7 * k) * c for k, c in
-                [(1, .46), (2, .62), (3, .21), (4, .33), (6, .27), (8, .13), (13, .08)])
-    motor += np.sin(rev * 0.5 + 0.1) * np.sin(np.pi * t) * .23
-    sample("motor", np.tanh(motor * 1.75))
     t = time(1.2)
     rubber = np.sin(TAU * 905 * t + 2.8 * np.sin(86*t) + np.cumsum(RNG.normal(0, 0.07, len(t))))
     rubber = rubber * 0.24 + noise(t, 1100, 5400) * 0.22 + noise(t, 380, 1450) * 0.30
@@ -200,8 +196,110 @@ def race_effects():
     sample("drop", whistle * (np.sin(np.pi*t/.85)**2) * np.exp(-1.7*t))
 
 
+@dataclass(frozen=True)
+class Motor:
+    cycles: int  # Full firing sequences per 1.5 s loop
+    pulses: tuple[float, ...]  # Relative contribution from each exhaust pulse
+    resonances: tuple[int, int, int]  # Exhaust, intake and mechanical body in Hz
+    whine: tuple[int, float]  # Gear harmonic and level
+    roughness: float
+
+
+MOTORS = {
+    # Smooth six with a turbo whistle, a syncopated triple and a raspy four.
+    "grt": Motor(32, (1, .68, .86, .94, .7, .9), (127, 390, 900), (61, .10), .38),
+    "sprint": Motor(46, (1, .57, .78), (182, 475, 1160), (23, .09), .84),
+    "tofu": Motor(42, (1, .74, .96, .81), (112, 660, 1580), (35, .055), .58),
+    # Bright twin, uneven V8 from one bank, then a high-revving flat six.
+    "comet": Motor(52, (1, .9), (208, 558, 1310), (13, .21), .24),
+    "bison": Motor(24, (1, .2, .24, .98, .22, .86, .91, .26), (72, 195, 525), (21, .04), 1.),
+    "rocket": Motor(45, (1, .52, .95, .49, 1, .54), (178, 534, 1435), (37, .16), .4),
+}
+
+
+def engine(spec):
+    """Excite damped exhaust resonances with a slightly uneven firing sequence."""
+    rng = np.random.default_rng(4186 + spec.cycles)
+    t = time(1.5) / 1.5
+    n = len(t)
+    # Circular filtering lets each pulse ring across the loop boundary.
+    freq = np.fft.rfftfreq(n, 1 / SR)
+
+    def resonance(hz, q):
+        x = freq / hz
+        return (1j * x / q) / (1 - x*x + 1j * x / q)
+
+    strength = np.tile(spec.pulses, spec.cycles)
+    pos = np.arange(len(strength)) / len(strength)
+    jitter = rng.normal(0, .016 * spec.roughness, len(pos))
+    jitter += .045 * np.sin(TAU * 7 * pos) + .052 * np.sin(TAU * 3 * pos)
+    samples = np.rint((pos + jitter / len(pos)) * n).astype(int) % n
+    strength *= 1 + rng.normal(0, .14 * spec.roughness, len(pos))
+    pressure = np.fft.rfft(np.bincount(samples, weights=strength, minlength=n))
+    pipe, intake, body = spec.resonances
+    response = resonance(pipe, 2.3) + .47 * resonance(intake, 3.1) + .15 * resonance(body, 2.7)
+    exhaust = np.fft.irfft(pressure * response)
+    exhaust /= exhaust.std()
+    # A quieter transmission tone and breath follow the combustion pulses.
+    tooth, level = spec.whine
+    phase = TAU * spec.cycles * tooth * t + .38 * np.sin(TAU * 7 * t)
+    air = np.fft.irfft(np.fft.rfft(rng.normal(size=n)) * resonance(body, 1.4))
+    air *= (.055 + .09 * spec.roughness) / air.std()
+    signal = exhaust + level * np.sin(phase) + air * (.6 + .4 * np.abs(exhaust))
+    signal = np.tanh(signal * (.56 + .19 * spec.roughness))
+    # Leave room for the runtime pitch shift and remove DC. Rotate to a
+    # quiet crossing so starting and repeating a loop are both click-free.
+    band = (1 - np.exp(-(freq / 36)**2)) / (1 + (freq / 5100)**8)
+    signal = np.fft.irfft(np.fft.rfft(signal) * band)
+    seam = np.argmin(np.abs(signal) + np.abs(np.roll(signal, 1)))
+    return np.roll(signal, -seam)
+
+
+# A horn is a pair of vibrating reeds. Each car has its own interval, bend
+# in semitones and sequence of (start, duration, MIDI pitch) blasts.
+HORNS = {
+    "grt":    (4,  .3, [(0, .14, 67), (.19, .32, 67)]),
+    "sprint": (7, 1.5, [(0, .12, 72), (.15, .19, 76)]),
+    "tofu":   (3, -3., [(0, .11, 70), (.16, .33, 65)]),
+    "comet":  (12, .9, [(0, .12, 69), (.14, .12, 73), (.28, .24, 76)]),
+    "bison":  (7, -.6, [(0, .65, 50)]),
+    "rocket": (5, 2.1, [(0, .17, 74), (.2, .105, 69), (.34, .23, 74)]),
+}
+
+
+def horn(interval, bend, blasts):
+    length = max(start + duration for start, duration, _ in blasts)
+    result = np.zeros(round(SR * (length + .08)))
+    for start, duration, midi in blasts:
+        t = time(duration)
+        pitch = midi + bend * (t / duration - np.exp(-65*t)) + .06 * np.sin(TAU * 11 * t)
+        phase = TAU * np.cumsum(440 * 2 ** ((pitch - 69) / 12)) / SR
+        voice = np.zeros_like(t)
+        for ratio, strength in [(1., 1.), (2 ** (interval / 12) * 1.003, .63)]:
+            reed = phase * ratio
+            voice += strength * (np.sin(reed) + .46 * np.sin(2*reed + .4)
+                                 + .34 * np.sin(3*reed) + .14 * np.sin(5*reed + .8))
+        env = np.minimum(1., 110*t) * np.minimum(1., (duration - t) * 28)
+        i = round(start * SR)
+        result[i:i+len(t)] += np.tanh(.88 * voice) * env * (1. + .28 * np.exp(-27*t))
+    delay = round(.057 * SR)
+    result[delay:] += result[:-delay] * .12
+    return result
+
+
+def vehicles():
+    (OUT / "vehicles").mkdir(parents=True, exist_ok=True)
+    for model, spec in MOTORS.items():
+        sample(f"vehicles/{model}_engine", engine(spec))
+        sample(f"vehicles/{model}_horn", horn(*HORNS[model]))
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--vehicles-only", action="store_true", help="Render only engines and horns")
     OUT.mkdir(parents=True, exist_ok=True)
-    for track in HOOKS:
-        music(track)
-    effects()
+    if not parser.parse_args().vehicles_only:
+        for track in HOOKS:
+            music(track)
+        effects()
+    vehicles()

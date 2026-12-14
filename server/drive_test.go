@@ -9,19 +9,47 @@ func TestForwardAndReverse(t *testing.T) {
 	for id, model := range cars {
 		t.Run(id, func(t *testing.T) {
 			b := body{}
-			for range 600 {
+			for range 60 {
+				b.drive(model, controls{throttle: 1})
+			}
+			if math.Abs(-b.vel.z-model.Accel) > .1 {
+				t.Fatalf("speed after 1s %.2f, expected %.2f", -b.vel.z, model.Accel)
+			}
+			for range 19 * 60 {
 				b.drive(model, controls{throttle: 1})
 			}
 			if math.Abs(-b.vel.z-model.Speed) > .2 || b.pos.x != 0 {
 				t.Fatalf("top speed %v, expected %.2f", b.vel, model.Speed)
 			}
-			for range 300 {
+			for range 10 * 60 {
 				b.drive(model, controls{throttle: -1})
 			}
 			if speed := b.vel.dot(forward(b.yaw)); speed >= -10 || speed < -12.1 {
 				t.Fatalf("reverse speed %.2f", speed)
 			}
 		})
+	}
+}
+
+func TestBrakingDoesNotPowerAChangeOfDirection(t *testing.T) {
+	for name, car := range cars {
+		for _, sign := range []float64{-1, 1} {
+			b := body{vel: vec{0, sign * 20}}
+			b.drive(car, controls{throttle: sign})
+			if !b.braking || b.vel.length() > 20-brake*dt {
+				t.Errorf("%s delayed braking at %.2f m/s", name, b.vel.z)
+			}
+			b = body{vel: vec{18, sign * .05}}
+			b.drive(car, controls{throttle: sign})
+			if b.vel.z != 0 || !b.braking {
+				t.Errorf("%s braking pushed through zero during spin, speed %.3f", name, b.vel.z)
+			}
+		}
+		b := body{vel: vec{18, .25}}
+		b.drive(car, controls{throttle: -1})
+		if b.vel.z > .25 {
+			t.Errorf("%s powered reverse at %.2f m/s during spin", name, b.vel.length())
+		}
 	}
 }
 
@@ -116,7 +144,7 @@ func TestGrassAndFall(t *testing.T) {
 	if b.vel.length() >= road.vel.length() {
 		t.Fatal("grass failed to slow car")
 	}
-	r := race{phase: "racing", tick: countdownTicks, deadlineMS: 120000, track: track, laps: 1}
+	r := race{phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS, track: track, laps: 1}
 	s := seat{id: 1, car: car, owner: newPeer()}
 	d := &racer{body: b, seat: &s, gates: 1, previous: .01}
 	r.cars[0] = d
@@ -140,14 +168,29 @@ func TestGrassAndFall(t *testing.T) {
 	}
 }
 
+func approach(ramp segment, speed float64) body {
+	return body{
+		pos: ramp.start.sub(ramp.tangent.mul(.1)), y: ramp.height,
+		vel: ramp.tangent.mul(speed), yaw: math.Atan2(-ramp.tangent.x, -ramp.tangent.z),
+	}
+}
+
 func TestLaunchAndLanding(t *testing.T) {
 	for id, track := range tracks {
-		for _, lip := range track.Ramps {
-			for _, speed := range []float64{16, 25, 37.5} {
+		for index, lip := range track.Ramps {
+			for _, speed := range []float64{21, 25, 37.5, 45} {
 				ramp := track.segments[lip]
-				b := body{pos: ramp.start.sub(ramp.tangent.mul(.1)), vel: ramp.tangent.mul(speed), yaw: math.Atan2(-ramp.tangent.x, -ramp.tangent.z)}
+				b := approach(ramp, speed)
 				b.drive(cars[defaultCar], controls{})
-				b.surface(track, track.nearest(b.pos))
+				near := track.nearest(b.pos)
+				if near.segment != lip {
+					t.Fatalf("expected to clear the lip in one tick, segment %d", near.segment)
+				}
+				before := b.vel
+				b.surface(track, near)
+				if b.vel != before {
+					t.Errorf("%s lip %d accelerated a fast approach", id, lip)
+				}
 				if b.air <= 0 || b.vy < 5.5 || b.y != ramp.height {
 					t.Fatalf("%s lip %d no launch %.1f %+v", id, lip, speed, b)
 				}
@@ -158,10 +201,137 @@ func TestLaunchAndLanding(t *testing.T) {
 					b.surface(track, track.nearest(b.pos))
 					peak = max(peak, b.y-takeoff.y)
 				}
-				if b.air != 0 || b.fall != 0 || peak < .65 || b.vel != takeoff.vel || b.y != track.nearest(b.pos).height {
+				landing := track.nearest(b.pos)
+				if b.air != 0 || b.fall != 0 || peak < .65 || b.vel != takeoff.vel || b.y != landing.height ||
+					landing.segment < track.Landings[index] {
 					t.Fatalf("%s lip %d landing failed %.1f %+v", id, lip, speed, b)
 				}
 			}
+		}
+	}
+}
+
+func TestTakeoffAssist(t *testing.T) {
+	for name, track := range tracks {
+		for i, lip := range track.Ramps {
+			ramp := track.segments[lip]
+			bank := track.segments[track.Landings[i]]
+			span := bank.start.sub(ramp.start).length()
+			for id, model := range cars {
+				// Deliberately approach below the unassisted distance.
+				// The truck would still fall short with a hatchback's boost.
+				deficit := 1.0
+				if id == "bison" {
+					deficit = 2.2
+				}
+				b := approach(ramp, span-deficit)
+				b.drive(model, controls{})
+				incoming := b.vel
+				b.surface(track, track.nearest(b.pos))
+				change := b.vel.sub(incoming)
+				if b.air == 0 || change.length() <= deficit || change.length() > 2.701 ||
+					math.Abs(change.dot(ramp.tangent.right())) > .00001 {
+					t.Fatalf("%s/%s lip %d invalid boost %+v", name, id, lip, change)
+				}
+				takeoff := b.vel
+				for tick := 0; tick < 120 && b.air > 0; tick++ {
+					b.drive(model, controls{throttle: 1})
+					b.surface(track, track.nearest(b.pos))
+				}
+				if b.air != 0 || b.fall != 0 || b.vel != takeoff || track.nearest(b.pos).segment < track.Landings[i] {
+					t.Fatalf("%s/%s lip %d assisted landing failed", name, id, lip)
+				}
+			}
+			slow := approach(ramp, 10)
+			for tick := 0; tick < 90 && slow.fall == 0; tick++ {
+				slow.drive(cars["bison"], controls{})
+				slow.surface(track, track.nearest(slow.pos))
+			}
+			if slow.fall == 0 {
+				t.Errorf("%s lip %d truck cleared a gap at crawling speed", name, lip)
+			}
+		}
+	}
+}
+
+func TestShortJumpsFallAndRecover(t *testing.T) {
+	for id, track := range tracks {
+		for index, lip := range track.Ramps {
+			landing := track.segments[track.Landings[index]]
+			stride := len(track.segments) / gateCount
+			last := lip / stride
+			start := track.segments[last*stride]
+			r := race{phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS, track: track, laps: 1}
+			d := &racer{
+				body: approach(track.segments[lip], 10), gates: last + 1,
+				seat: &seat{id: 1, car: cars[defaultCar], owner: newPeer()},
+			}
+			d.previous = track.nearest(d.pos).progress
+			r.cars[0] = d
+			r.step()
+			if d.air <= 0 || d.fall != 0 || d.vy != 5.5 {
+				t.Fatalf("%s lip %d, slow approach must still launch", id, lip)
+			}
+			for tick := 0; tick < 90 && d.fall == 0; tick++ {
+				r.step()
+			}
+			if d.fall == 0 || d.y > landing.height || d.vy >= 0 || d.crash != 1 || d.spin == 0 {
+				t.Fatalf("%s lip %d, expected a tumble below the bank %+v", id, lip, d)
+			}
+			ricochet := false
+			for tick := 0; tick < 90 && d.penaltyMS == 0; tick++ {
+				if d.fall == 0 || d.pos.sub(landing.start).dot(landing.tangent) > 0 || d.gates != last+1 {
+					t.Fatalf("%s lip %d, fell through cliff or advanced a gate", id, lip)
+				}
+				ricochet = ricochet || d.vel.dot(landing.tangent) < 0
+				r.step()
+				if float64(tick+2)*dt < fallTime && d.penaltyMS != 0 {
+					t.Fatalf("%s lip %d, restored too early", id, lip)
+				}
+			}
+			if !ricochet || d.pos != start.start || d.y != start.height || d.air != 0 || d.fall != 0 ||
+				d.gates != last+1 || d.penaltyMS != 2000 || d.protect != 1.25 {
+				t.Fatalf("%s lip %d, failed to recover at ring %d %+v", id, lip, last, d)
+			}
+		}
+	}
+}
+
+func TestGapHasNoSurface(t *testing.T) {
+	track := tracks[defaultTrack]
+	lip := track.segments[track.Ramps[0]]
+	bank := track.segments[track.Landings[0]]
+	for _, tc := range []struct {
+		name          string
+		edge          segment
+		speed, offset float64
+	}{
+		{"crawl", lip, 1, 0},
+		{"left grass", lip, 25, -track.HalfWidth - 1},
+		{"right grass", lip, 25, track.HalfWidth + 1},
+		{"reverse", bank, -10, 0},
+	} {
+		b := approach(tc.edge, tc.speed)
+		b.pos = tc.edge.start.add(tc.edge.tangent.right().mul(tc.offset))
+		b.drive(cars[defaultCar], controls{})
+		b.surface(track, track.nearest(b.pos))
+		if b.fall <= 0 || b.y != tc.edge.height || b.offroad {
+			t.Errorf("%s could drive on missing road %+v", tc.name, b)
+		}
+	}
+
+	// Both cars finish the step lower than the bank. Only the car which
+	// was high enough at the crossing may land.
+	for _, clear := range []bool{false, true} {
+		height := bank.height + .04
+		if clear {
+			height += .10
+		}
+		b := body{pos: bank.start.sub(bank.tangent.mul(.15)), vel: bank.tangent.mul(18), air: 1, y: height, vy: -12}
+		b.drive(cars[defaultCar], controls{})
+		b.surface(track, track.nearest(b.pos))
+		if clear && (b.air != 0 || b.y != bank.height) || !clear && (b.fall == 0 || b.y >= bank.height) {
+			t.Errorf("bank crossing clear=%t %+v", clear, b)
 		}
 	}
 }
@@ -209,49 +379,96 @@ func TestRamming(t *testing.T) {
 	}
 }
 
-// Preview the upcoming curve and brake before turning. The target sits
-// farther down the road at speed, and steering accounts for sideways slip.
-func testDriver(d *racer, track *circuit) controls {
+func angle(a, b vec) float64 {
+	return math.Atan2(b.dot(a.right()), b.dot(a))
+}
+
+// Aim for a steady turn rate on ice. Plan speeds in both directions so
+// the driver slows down before a corner and accelerates gradually out of
+// it. Each pass wraps the track twice to handle the start/finish seam.
+func testSpeedPlan(track *circuit) []float64 {
+	n := len(track.segments)
+	limits := make([]float64, n)
+	const spacing = 2.8 // meters between centerline samples
+	for i, s := range track.segments {
+		a := s.start.sub(track.segments[(i+n-3)%n].start)
+		b := track.segments[(i+3)%n].start.sub(s.start)
+		curvature := math.Abs(angle(a, b)) / (3 * spacing)
+		speed := clamp(.24/max(.001, curvature), 4.5, 23)
+		limits[(i+n-5)%n] = speed * speed
+	}
+	// Squared speed changes by 2ad under constant acceleration.
+	for j := range 2 * n {
+		i := j % n
+		limits[(i+1)%n] = min(limits[(i+1)%n], limits[i]+2*4*spacing)
+	}
+	for j := 2*n - 1; j >= 0; j-- {
+		i := j % n
+		limits[i] = min(limits[i], limits[(i+1)%n]+2*8*spacing)
+		for k, lip := range track.Ramps {
+			if i <= track.Landings[k] {
+				// Commit to the jump early, leaving room for weaker engines.
+				distance := float64(max(0, lip-i)) * spacing
+				limits[i] = max(limits[i], 23*23-2*3.6*distance)
+			}
+		}
+	}
+	for i := range limits {
+		limits[i] = math.Sqrt(limits[i])
+	}
+	return limits
+}
+
+func testDriver(d *racer, track *circuit, limits []float64) controls {
 	speed := d.vel.length()
 	n := len(track.segments)
 	at := d.previous * float64(n)
-	look := at + 2.6 + speed*.44
+	i := int(at)
+	goal := limits[i] + (limits[(i+1)%n]-limits[i])*(at-float64(i))
+	look := at + (8+speed*1.3)/2.8
 	segment := track.segments[int(look)%n]
 	target := segment.start.add(segment.delta.mul(look - math.Floor(look))).sub(d.pos)
 	front := forward(d.yaw)
-	heading := math.Atan2(target.dot(front.right()), target.dot(front))
-	slip := 0.0
-	if speed > 1 {
-		slip = math.Atan2(d.vel.dot(front.right()), d.vel.dot(front))
+	if speed < 3 {
+		return controls{throttle: 1, steer: clamp(angle(front, target)*2.1, -1, 1)}
 	}
 
-	// Estimate curvature from two road tangents six samples apart.
-	i := int(at + speed*.22)
-	a, b := track.segments[i%n], track.segments[(i+6)%n]
-	distance := b.start.sub(a.start).length()
-	bend := math.Abs(math.Atan2(b.tangent.dot(a.tangent.right()), b.tangent.dot(a.tangent))) / distance
-	goal := min(20, math.Sqrt(4.1/max(.001, bend)))
-	return controls{
-		steer:    clamp((heading-.65*slip)*2.3-.12*d.steer, -1, 1),
-		throttle: clamp((goal-speed)*.55+.1, -1, 1),
+	// Turn the velocity vector toward the target. Angle the nose into
+	// the slide to power through bends, then straighten it under braking.
+	curvature := 2 * math.Sin(angle(d.vel, target)) / max(3, target.length())
+	lateral := curvature * speed * speed
+	slip := angle(d.vel, front)
+	accel := d.seat.car.Accel
+	along := clamp((goal-speed)*3.75, -brake, accel)
+	desired := clamp(math.Atan2(lateral, .1*(max(0, along)+speed)), -1.25, 1.25)
+	desired *= clamp(1+.5*along, 0, 1)
+	steer := (desired-slip)*4 + .5*curvature*speed + .25*d.yawRate
+	thrust := along
+	if along >= -1.5 {
+		thrust = along*math.Cos(slip) + .25*lateral*math.Sin(slip)
 	}
+	if thrust < 0 {
+		accel = brake
+	}
+	return controls{steer: clamp(steer, -1, 1), throttle: clamp(thrust/accel, -1, 1)}
 }
 
 // Exercise the server's normal tick, gate, gravity and recovery code.
 // The driver only updates controls at the client's 20 Hz send rate.
 func TestCircuitsAreDrivable(t *testing.T) {
 	for name, track := range tracks {
+		limits := testSpeedPlan(track)
 		for id, model := range cars {
 			t.Run(name+"/"+id, func(t *testing.T) {
-				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: 120000}
+				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS}
 				s := seat{id: 1, owner: newPeer(), car: model}
 				d := &racer{body: track.grid(1), seat: &s}
 				d.previous = track.nearest(d.pos).progress
 				r.cars[0] = d
 				jumps := 0
-				for tick := 0; tick < 80*60 && d.finishMS == 0; tick++ {
+				for tick := 0; tick < lapTimeMS*60/1000 && d.finishMS == 0; tick++ {
 					if r.tick%3 == 0 {
-						d.input, d.lastInput = testDriver(d, track), r.tick
+						d.input, d.lastInput = testDriver(d, track, limits), r.tick
 					}
 					r.step()
 					if d.air == dt {
@@ -266,6 +483,41 @@ func TestCircuitsAreDrivable(t *testing.T) {
 				}
 				t.Logf("lap %.2fs, %d drift points", float64(d.finishMS)/1000, int(d.points))
 			})
+		}
+	}
+}
+
+// Starting from rest after a missed jump must leave enough run-up for
+// every car. Use the actual recovery pose and the same driver as the lap.
+func TestJumpsAfterCheckpointReset(t *testing.T) {
+	for name, track := range tracks {
+		limits := testSpeedPlan(track)
+		stride := len(track.segments) / gateCount
+		for id, model := range cars {
+			for index, lip := range track.Ramps {
+				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS}
+				d := &racer{seat: &seat{id: 1, owner: newPeer(), car: model}, gates: 1 + lip/stride}
+				r.cars[0] = d
+				r.recover(d)
+				launch := 0.0
+				for tick := 0; tick < 45*60; tick++ {
+					if r.tick%3 == 0 {
+						d.input, d.lastInput = testDriver(d, track, limits), r.tick
+					}
+					r.step()
+					if d.fall > 0 || d.penaltyMS != 2000 {
+						break
+					}
+					if d.air == dt {
+						launch = d.vel.length()
+					} else if launch > 0 && d.air == 0 {
+						break
+					}
+				}
+				if launch == 0 || d.air != 0 || d.penaltyMS != 2000 || track.nearest(d.pos).segment < track.Landings[index] {
+					t.Errorf("%s/%s failed standing approach at lip %d, launched at %.2f m/s", name, id, lip, launch)
+				}
+			}
 		}
 	}
 }

@@ -99,8 +99,8 @@ func (b *body) drive(car *carSpec, in controls) {
 	if longitudinal <= 0 {
 		// The reverse gear limits thrust. A car spun around at speed can
 		// still slide backwards faster than its powered reverse speed.
-		reverse := min(1, math.Pow(speed/12, 3))
-		drag = -car.Accel * (.58*max(0, -in.throttle)*reverse + .02*speed/12)
+		reverse := min(1, math.Pow(motion/12, 3))
+		drag = -car.Accel * (.60*max(0, -in.throttle)*reverse + .02*speed/12)
 	}
 	thrust := drive - clamp(drag, -40, 40)
 	if b.offroad {
@@ -141,7 +141,7 @@ func (b *body) drive(car *carSpec, in controls) {
 		front *= .68
 		rear *= .05
 		assist = 0
-		target = b.steer * car.Turn * 1.34 * min(1, motion/12)
+		target = b.steer * car.Turn * 1.35 * min(1, motion/12)
 	}
 	ratio := clamp(lateral/rolling, -1.2, 1.2)
 	counter := ratio * math.Abs(ratio) * assist
@@ -149,7 +149,12 @@ func (b *body) drive(car *carSpec, in controls) {
 	b.yawRate = -omega
 	b.yaw = wrap(b.yaw+(b.yawRate+b.spin)*dt+math.Pi, 2*math.Pi) - math.Pi
 	b.spin *= math.Exp(-5 * dt)
+	// Opposing throttle brakes to a stop. Only engine power can start
+	// driving the other way, even during a spin with a large side speed.
 	longitudinal += thrust * dt
+	if opposite && longitudinal*in.throttle > 0 {
+		longitudinal = 0
+	}
 	losses := math.Abs(front*wheel) * .18
 	if math.Abs(in.throttle) < .01 {
 		losses += .18
@@ -181,6 +186,90 @@ func (b *body) impact(power, spin, stun float64) {
 	b.crash, b.spin, b.stun, b.protect = power, spin, stun, .50
 }
 
+func (b *body) beginFall(offset float64) {
+	b.air = max(b.air, dt)
+	b.fall, b.offroad, b.crash = dt, false, 1
+	b.spin = 7.5
+	if offset < -.01 {
+		b.spin = -7.5
+	}
+	b.vy = min(2.5, b.vy)
+}
+
+// Test the wheels at the instant they cross the bank. Clearing the edge
+// and touching down within the same tick is a valid landing. A lower car
+// hits the vertical face and tumbles back into the gap.
+func (b *body) hitBank(edge segment, normal vec, offset float64) bool {
+	before := b.lastPos.sub(edge.start).dot(normal)
+	after := b.pos.sub(edge.start).dot(normal)
+	if before >= 0 || after < 0 || b.lastY+(b.y-b.lastY)*(-before/(after-before)) >= edge.height {
+		return false
+	}
+	if b.fall == 0 {
+		b.beginFall(offset)
+	}
+	b.pos = b.pos.sub(normal.mul(1.25 * after))
+	b.vel = b.vel.sub(normal.mul(1.25 * b.vel.dot(normal)))
+	return true
+}
+
+// At minimum lift the car has about a second to reach the far bank.
+// Assist short approaches once at the lip. Keep stronger runs unchanged.
+func rampBoost(span, mass, along float64) float64 {
+	limit := 1.5 + 3*clamp(mass-1, 0, .4)
+	return clamp(span+.4-along, 0, limit)
+}
+
+// The centerline continues through a gap for navigation. Its intermediate
+// heights have no physical surface, including across both grass shoulders.
+func (b *body) rampContact(track *circuit, near projection, along float64) bool {
+	for j, k := range track.Ramps {
+		bank := k
+		if len(track.Landings) > 0 {
+			bank = track.Landings[j]
+		}
+		if near.segment < k-1 || near.segment > bank {
+			continue
+		}
+		lip := track.segments[k]
+		before := b.lastPos.sub(lip.start).dot(lip.tangent)
+		after := b.pos.sub(lip.start).dot(lip.tangent)
+		if b.air == 0 && along >= 8 && math.Abs(near.offset) <= track.HalfWidth &&
+			before <= 0 && after >= 0 && after > before {
+			if bank != k {
+				span := track.segments[bank].start.sub(lip.start).length()
+				boost := rampBoost(span, b.mass, along)
+				b.vel = b.vel.add(lip.tangent.mul(boost))
+				along += boost
+			}
+			b.air, b.y, b.vy = dt, lip.height, clamp(along*.28, 5.5, 9)
+			b.offroad = false
+			b.pitch = math.Atan2(b.vy, along)
+			return true
+		}
+		if bank == k {
+			continue
+		}
+		landing := track.segments[bank]
+		if b.air > 0 && math.Abs(near.offset) <= track.HalfWidth+shoulder &&
+			(b.hitBank(landing, landing.tangent, near.offset) || b.hitBank(lip, lip.tangent.mul(-1), near.offset)) {
+			return true
+		}
+		if after < 0 || b.pos.sub(landing.start).dot(landing.tangent) >= 0 {
+			continue
+		}
+		if b.fall == 0 {
+			if b.air == 0 || b.y <= landing.height {
+				b.beginFall(near.offset)
+			} else {
+				b.pitch = math.Atan2(b.vy, max(8, b.vel.length()))
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func (b *body) surface(track *circuit, near projection) {
 	along := b.vel.dot(near.tangent)
 	offset := math.Abs(near.offset)
@@ -191,40 +280,24 @@ func (b *body) surface(track *circuit, near projection) {
 		if b.fall > 0 {
 			b.fall += dt
 			b.pitch = wrap(b.pitch-5.5*dt+math.Pi, 2*math.Pi) - math.Pi
-			return
 		}
-		if b.y > near.height {
-			b.pitch = math.Atan2(b.vy, max(8, b.vel.length()))
-			return
-		}
+	}
+	if b.rampContact(track, near, along) || b.fall > 0 {
+		return
+	}
+	if b.air > 0 && b.y > near.height {
+		b.pitch = math.Atan2(b.vy, max(8, b.vel.length()))
+		return
 	}
 	// Grass gives drivers a short chance to recover. Beyond it they
 	// tumble under gravity until the race restores their saved gate.
 	if offset > track.HalfWidth+shoulder {
-		b.air = max(b.air, dt)
-		b.fall, b.offroad, b.crash = dt, false, 1
-		b.spin = math.Copysign(7.5, near.offset)
-		b.vy = min(2.5, b.vy)
+		b.beginFall(near.offset)
 		return
 	}
 	b.air, b.y, b.vy = 0, near.height, along*near.slope
 	b.pitch = math.Atan(near.slope * forward(b.yaw).dot(near.tangent))
 	b.offroad = offset > track.HalfWidth
-	if b.offroad || along < 8 {
-		return
-	}
-	for _, k := range track.Ramps {
-		if k != near.segment && k != near.segment+1 {
-			continue
-		}
-		lip := track.segments[k]
-		tangent := track.segments[k+1].start.sub(track.segments[k-1].start)
-		if b.lastPos.sub(lip.start).dot(tangent) < 0 && b.pos.sub(lip.start).dot(tangent) >= 0 {
-			b.air, b.y, b.vy = dt, lip.height, clamp(along*.28, 5.5, 9)
-			b.pitch = math.Atan2(b.vy, along)
-			return
-		}
-	}
 }
 
 // Cars are 4.1 m capsules with a two-meter spine. The shortest distance

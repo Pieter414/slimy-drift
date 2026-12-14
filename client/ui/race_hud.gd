@@ -3,6 +3,7 @@ extends Control
 ## track and layout change. Driver tags are projected by the active camera.
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Drive := preload("res://client/driving/drive_model.gd")
 const DARK := Color(0.11, 0.075, 0.23, 0.85)
 const STROKE := Color(0.12, 0.08, 0.24, 0.97)
 const LIGHT := Color("fdfaf0")
@@ -17,6 +18,13 @@ var speed := 0
 var distance := 0
 var _laps := 1
 var _path: PackedVector2Array
+var _spacing := 0.0
+var _jumps: Array[Dictionary] = []
+var _to_lip := -1
+var _target_speed := 0
+var _on_pace := false
+var _assisted := false
+var _last_speed := 0.0
 var _map := PackedVector2Array()
 var _map_origin := Vector2.ZERO
 var _map_zoom := 1.0
@@ -35,12 +43,40 @@ func _ready() -> void:
 	Profile.changed.connect(_layout)
 
 
-func setup(path: PackedVector2Array, count: int, players: Array[Dictionary]) -> void:
-	_path = path
+func setup(track: Dictionary, count: int, players: Array[Dictionary]) -> void:
+	_path = track.path
+	_spacing = track.distance / _path.size()
+	_jumps.clear()
+	for i in track.ramps.size():
+		var lip := int(track.ramps[i])
+		var bank := int(track.landings[i])
+		var length := _path[lip].distance_to(_path[bank])
+		_jumps.append({"lip": lip, "bank": bank, "target": Drive.ramp_target(length)})
 	_laps = count
 	for p in players:
 		_colors[p.id] = Data.PAINTS[p.paint]
 	_layout()
+
+
+func approach(surface: Dictionary, velocity: Vector2) -> void:
+	# A takeoff impulse is visible in both local motion and prediction.
+	# Keep this display-only so missing a frame cannot alter the jump.
+	var current := velocity.length()
+	if driver.air <= 0.0:
+		_assisted = false
+	elif _to_lip >= 0 and driver.fall == 0.0:
+		_assisted = current - _last_speed > 0.25
+	_last_speed = current
+	_to_lip = -1
+	if driver.air > 0 or wrong or driver.finish_ms != 0:
+		return
+	for jump in _jumps:
+		var ahead := fposmod(jump.lip - surface.segment - surface.t, _path.size()) * _spacing
+		if ahead <= 80.0:
+			_to_lip = ceili(ahead)
+			_target_speed = ceili((jump.target - Drive.ramp_boost_limit(driver.mass)) * 3.6)
+			_on_pace = velocity.dot(surface.tangent) * 3.6 >= _target_speed
+			return
 
 
 func _layout() -> void:
@@ -87,8 +123,8 @@ func _text(
 func _draw_tags(center: Vector2, callout: Vector2, speed_box: Rect2) -> void:
 	# Leave space for notifications and the meters even when the pack is tight.
 	var reserved: Array[Rect2] = [_map_bounds, speed_box]
-	if driver.air > 0.08 or driver.drifting > 0.12:
-		reserved.append(Rect2(callout - Vector2(112, 24), Vector2(224, 48)))
+	if driver.air > 0.08 or driver.drifting > 0.12 or _to_lip >= 0:
+		reserved.append(Rect2(callout - Vector2(154, 24), Vector2(308, 48)))
 	if reconnecting or driver.finish_ms or driver.fall > 0 or wrong or _notice_time > 0:
 		reserved.append(Rect2(center - Vector2(250, 36), Vector2(500, 112)))
 	elif frame.time_ms < 850:
@@ -158,12 +194,18 @@ func _draw() -> void:
 		_text(message, center + Vector2(0, 48), 23, LIGHT, 6)
 	elif driver.fall > 0:
 		_text("Wipeout!", center, 44, UI.HONEY, 9)
+	elif _assisted and driver.air < 0.5:
+		_text("BOOST!", callout, 28, UI.MINT, 7)
 	elif driver.air > 0.08:
 		_text("AIR   %.1f s" % driver.air, callout, 28, UI.MINT, 7)
 	elif wrong:
 		_text("Wrong way!", center, 39, UI.HONEY, 9)
 	elif _notice_time > 0:
 		_text(_notice, center, 28 if portrait else 35, _notice_color, 8)
+	elif _to_lip >= 0:
+		var cue := "JUMP  %d m   ·   %d+ km/h" % [_to_lip, _target_speed]
+		draw_style_box(_plate, Rect2(callout - Vector2(148, 21), Vector2(296, 42)))
+		_text(cue, callout, 21, UI.MINT if _on_pace else UI.HONEY)
 	elif driver.drifting > 0.12:
 		_text("DRIFT   %d" % driver.drift, callout, 26, UI.MINT, 7)
 	if frame.phase == "racing" and frame.remaining_ms < 30000 and driver.finish_ms == 0:
@@ -182,6 +224,9 @@ func _draw_route() -> void:
 		return
 	draw_polyline(_map, STROKE, 9.0, true)
 	draw_polyline(_map, LIGHT, 4.0, true)
+	for jump in _jumps:
+		draw_line(_map[jump.lip], _map[jump.bank], UI.HONEY, 5.0, true)
+		draw_circle(_map[jump.lip], 3.5, UI.HONEY)
 	draw_line(_map[0] - Vector2(8,0), _map[0] + Vector2(8,0), UI.HONEY, 5)
 	for i in 8:
 		var p := _map[i * (_path.size() / 8)]

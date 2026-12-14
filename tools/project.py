@@ -16,7 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
-OFFLINE = ("network", "vehicles", "solo", "play")
+OFFLINE = ("network", "net_motion", "vehicles", "audio", "gamepad", "solo", "play")
 ONLINE = ("multiplayer", "lobby", "room_play", "online_race")
 
 
@@ -101,7 +101,7 @@ def check(race):
         godot("--script", f"res://tests/{name}.gd")
     with room_server():
         for name in ONLINE:
-            godot("--script", f"res://tests/{name}.gd")
+            godot("--script", f"res://tests/{name}.gd", timeout=300 if name == "online_race" else 150)
     print("All checks passed.")
 
 
@@ -122,9 +122,12 @@ def check_package(preset):
 
     # Packed resource paths are present in the PCK's unencrypted file index.
     tracks = json.loads((ROOT / "server/data/tracks.json").read_text(encoding="utf-8"))
+    cars = json.loads((ROOT / "server/data/cars.json").read_text(encoding="utf-8"))
     required = ["client/boot.png", "server/data/cars.json", "server/data/tracks.json",
                 "client/GODOT_LICENSE.txt", "client/ui/fonts/OFL.txt", "default_bus_layout.tres"]
     required.extend(f"client/world/baked/{track['id']}.scn" for track in tracks)
+    required.extend(f"client/audio/vehicles/{car['id']}_{clip}.wav.import"
+                    for car in cars for clip in ("engine", "horn"))
     for path in required:
         if path.encode() not in data:
             raise RuntimeError(f"{preset} export is missing {path}")

@@ -10,12 +10,13 @@ var _failures := 0
 
 func _initialize() -> void:
 	# Abort cleanly if a script error interrupts the test routine.
-	create_timer(45.0).timeout.connect(func(): quit(1))
+	create_timer(95.0).timeout.connect(func(): quit(1))
 	_run.call_deferred()
 
 
 func _run() -> void:
 	_rules()
+	_catalog()
 	_ice_and_edges()
 	_rival_speed()
 	_contacts()
@@ -25,7 +26,7 @@ func _run() -> void:
 			var solo := _race(track, model, 0, 1)
 			_drive_to_finish(solo)
 			var car: Dictionary = solo.cars[0]
-			_check(car.finish_ms > 0 and car.finish_ms < 60_000, "time trial %s/%s" % [track, model])
+			_check(car.finish_ms > 0 and car.finish_ms < 180_000, "time trial %s/%s" % [track, model])
 			_check(car.penalty_ms == 0 and car.progress == 1, "clean lap %s/%s" % [track, model])
 			combinations += 1
 	_grid("tide", 0)
@@ -45,6 +46,18 @@ func _check(ok: bool, description: String) -> void:
 func _race(track: String, car: String, rivals: int, level: int) -> Race:
 	var player := {"id": 1, "name": "Driver", "car": car, "paint": 0, "online": true}
 	return Race.new(Data.tracks[track], 1, player, rivals, level)
+
+
+func _catalog() -> void:
+	var averages := {"speed": 100.0 / 3.6, "accel": 5.0, "grip": 1.5, "turn": 2.0}
+	for stat in averages:
+		var sum := 0.0
+		var distinct := {}
+		for model in Data.cars.values():
+			sum += model[stat]
+			distinct[model[stat]] = true
+		_check(is_equal_approx(sum / Data.cars.size(), averages[stat]), "average " + stat)
+		_check(distinct.size() > 1, "individual car " + stat)
 
 
 func _rules() -> void:
@@ -86,7 +99,7 @@ func _rules() -> void:
 	_check(race.cars[0].place == 2 and race.cars[1].place == 1, "adjusted placement")
 	_check(race.cars[0].finish_ms == race.cars[1].finish_ms + 2000, "penalty applied once")
 	var parked := _race("tide", "grt", 0, 0)
-	for tick in 180 + 120 * 60:
+	for tick in Race.COUNTDOWN + Race.LAP_SECONDS * 60:
 		parked.step(Vector2.ZERO, false)
 	_check(parked.frame.phase == "results" and parked.cars[0].finish_ms == -1, "timeout")
 
@@ -120,7 +133,7 @@ func _ice_and_edges() -> void:
 		Drive.step(s, Data.cars.grt, 0, 0, false, Race.STEP)
 	_check(_side(s) > 3 and s.drifting > 0, "ice keeps sliding two seconds after release")
 	var race := _race("tide", "grt", 0, 0)
-	for tick in 260:
+	for tick in Race.COUNTDOWN + 110:
 		race.step(Vector2.DOWN, false)
 	s = race.cars[0]
 	_check(s.gate == 1, "start gate")
@@ -183,7 +196,7 @@ func _contacts() -> void:
 	for level in [0, 2]:
 		var race := _race("tide", "grt", 1, level)
 		var impact := false
-		for tick in 180 + 135:
+		for tick in Race.COUNTDOWN + 245:
 			race.step(Vector2(0, 1), false)
 			if race.cars[1].hits > 0 and race.cars[0].crash > 0:
 				impact = true
@@ -217,7 +230,7 @@ func _drive_to_finish(race: Race) -> bool:
 	var waiting := false
 	var finish := 0
 	var jumps := 0
-	for tick in 180 + 120 * 60:
+	for tick in Race.COUNTDOWN + Race.LAP_SECONDS * 60:
 		var axes := Vector2.ZERO
 		if race.frame.phase == "racing" and player.finish_ms == 0:
 			axes = pilot.input_for(player, model, Race.STEP)

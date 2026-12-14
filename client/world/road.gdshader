@@ -46,13 +46,20 @@ void fragment() {
 	float coarse = grain(floor(ground_position * 1.85));
 	vec3 paint = asphalt;
 	bool launch = UV2.y >= 0.;
+	bool landing = UV2.y <= -3.;
 	if (launch) {
-		// Wide arrows point up the six-segment ramp. The lip is always bright.
-		float arrow = fract(UV2.y * .5 + abs(UV.x) * .137);
-		paint = mix(vec3(.25, .24, .51), vec3(1., .38, .09), step(.51, arrow));
-		if (edge < .86 || UV2.y > 5.75) {
-			paint = vec3(1., .91, .35);
-		}
+		// Three wide chevrons climb the ramp. A continuous stripe marks the cut.
+		float arrow = fract(UV2.y * .5 + abs(UV.x) * .13);
+		paint = vec3(.15, .13, .29);
+		if (arrow > .39) paint = vec3(1., .34, .065);
+		if (arrow > .72 || edge < 1.24 || UV2.y > 5.72) paint = vec3(1., .85, .16);
+	} else if (landing) {
+		// The far bank has a mint runway and a white, foreshortened target.
+		float distance_on_deck = (-UV2.y - 3.) * 2.8;
+		float radius = length(vec2(UV.x, (distance_on_deck - 7.) * .56));
+		paint = vec3(.05, .38, .43);
+		if (radius < 3.5 || edge < 1.25 || distance_on_deck < 1.4) paint = vec3(.11, .94, .73);
+		if (abs(radius - 2.75) < .29 || radius < .9 || distance_on_deck < .58) paint = vec3(.94, 1., .94);
 	} else if (UV2.y > -1.5) {
 		float board = floor(UV.y);
 		// A narrow plank joint becomes subpixel well before the next bend.
@@ -73,7 +80,7 @@ void fragment() {
 		float along = mod(UV.y + side + 11.2, 22.4) - 11.2;
 		paint += vec3(.45, .19, .01) * (1.0 - smoothstep(0., 5., length(vec2(along, edge))));
 	}
-	if (!launch && UV.y > 4.0 && UV.y < lap_length - 24.0 && mod(UV.y, 8.0) < 3.25) {
+	if (!launch && !landing && UV.y > 4.0 && UV.y < lap_length - 24.0 && mod(UV.y, 8.0) < 3.25) {
 		float x = desert ? abs(abs(UV.x) - .19) : abs(UV.x);
 		vec3 center = desert ? vec3(1., .76, .15) : vec3(.88, .88, .91);
 		paint = mix(paint, center, 1.0 - smoothstep(.115 - pixel, .115 + pixel, x));
@@ -84,5 +91,6 @@ void fragment() {
 	paint = mix(paint, block, 1. - smoothstep(.54 - pixel, .54 + pixel, edge));
 	paint += ((fine - .5) * .031 + (coarse - .5) * .012) * fade;
 	ALBEDO = paint;
+	EMISSION = (launch || landing) ? paint * .26 : vec3(0.);
 	ROUGHNESS = 1.0;
 }

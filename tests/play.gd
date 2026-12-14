@@ -11,7 +11,7 @@ var _profile: Node
 
 
 func _initialize() -> void:
-	create_timer(40.0).timeout.connect(func(): quit(1))
+	create_timer(65.0).timeout.connect(func(): quit(1))
 	_run.call_deferred()
 
 
@@ -69,6 +69,16 @@ func _run() -> void:
 	var race: Node = _game._race
 	race.set_physics_process(false)
 	_check(not menu.visible and race._driver.id == 1, "solo")
+	var hud := race.get_node("%HUD")
+	var approach := {"segment": int(race._sim.track.ramps[0]) - 2, "t": 0.5, "tangent": Vector2.UP}
+	hud.approach(approach, Vector2.RIGHT * 25.0)
+	_check(hud._to_lip in [4, 5] and not hud._on_pace, "sideways speed cannot clear a gap")
+	hud.approach(approach, Vector2.UP * 20.0)
+	_check(hud._on_pace and hud._target_speed == 47, "forward jump cue with hatchback assist")
+	race._driver.mass = Data.cars.bison.mass
+	hud.approach(approach, Vector2.UP * 12.0)
+	_check(hud._on_pace and hud._target_speed == 43, "heavy car has a lower target")
+	race._driver.mass = Data.cars.sprint.mass
 	_game._back()
 	race._physics_process(1.0 / 60)
 	_check(race._sim.frame.tick == 0, "pause stops the solo clock")
@@ -95,7 +105,7 @@ func _run() -> void:
 	_check(race._driver.penalty_ms == 2000, "recover")
 	var pilot := Pilot.new(1, 1, race._sim.track)
 	var car: Dictionary = Data.cars[_profile.model]
-	for i in 7200:
+	for i in race._sim.LAP_SECONDS * 60:
 		var axes := pilot.input_for(race._driver, car, 1.0 / 60)
 		race._sim.step(axes, false)
 		if i % 6 == 0 or race._sim.frame.phase == "results":

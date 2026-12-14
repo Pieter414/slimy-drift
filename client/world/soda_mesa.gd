@@ -14,15 +14,24 @@ const IVORY := Color("#fff3cf")
 const BLUE := Color("#283552")
 const AQUA := Color("#1ecabf")
 
+var _arch_feet := PackedVector3Array()
+
 
 func build(scene: Scenery, land: Terrain) -> void:
-	_rock_arch(scene, 39)
-	_rock_arch(scene, 280)
+	for i: int in [35, 198, 395]:
+		if scene.path.is_gap(i, 17):
+			continue
+		var left := scene.path.at(i, -20)
+		var right := scene.path.at(i, 20)
+		if scene.path.fits(left, 9) and scene.path.fits(right, 9):
+			_rock_arch(scene, i)
+			_arch_feet.append(left)
+			_arch_feet.append(right)
 	_soda_stop(scene)
 	_balloons(scene)
 	scene.model(&"Buttes", _butte())
 	scene.model(&"Saguaro", _cactus())
-	scene.place(&"Saguaro", Vector3(15, -3.25, -33), 1.3, -.54)
+	scene.place(&"Saguaro", Vector3(17.5, -3.25, -33), 1.25, -.54)
 	scene.place(&"Saguaro", Vector3(-15, -2.52, -59), 1.62, .4)
 	scene.model(&"Agave", _agave(), true)
 	var sandstone := Geometry.new()
@@ -36,7 +45,7 @@ func build(scene: Scenery, land: Terrain) -> void:
 			continue
 		var pick := rng.randf()
 		if pick < .094 and clear > 15:
-			var scale := minf(clear / 13.0, rng.randf_range(.67, 2.4))
+			var scale := minf((clear - 4.) / 11.5, rng.randf_range(.67, 2.4))
 			scene.place(&"Buttes", p, scale, rng.randf() * TAU)
 		elif pick < .225:
 			scene.place(&"Sandstone", p, rng.randf_range(.8, 2.7), rng.randf() * TAU)
@@ -57,12 +66,13 @@ func build(scene: Scenery, land: Terrain) -> void:
 
 
 func _reserved(p: Vector3) -> bool:
-	# Keep the first vista and both sandstone arches distinct from scattered props.
-	return (
-		(p.x > 0 and p.x < 42 and p.z > -115 and p.z < -20)
-		or (absf(p.x) < 32 and absf(p.z + 101) < 12)
-		or (absf(p.x + 149) < 30 and absf(p.z - 16) < 30)
-	)
+	# Keep the first vista and the sandstone arches clear of scattered props.
+	if p.x > 0 and p.x < 42 and p.z > -115 and p.z < -20:
+		return true
+	for foot in _arch_feet:
+		if p.distance_squared_to(foot) < 15.0 * 15.0:
+			return true
+	return false
 
 
 func _butte() -> Geometry:
@@ -197,7 +207,10 @@ func _balloons(scene: Scenery) -> void:
 		shapes.column(Vector3(x, 1.4, 0), 2.7, .105, .105, BLUE, 5)
 	scene.model(&"Balloons", shapes, false, true)
 	for p: Vector3 in [
-		Vector3(-23, 52, -167), Vector3(136, 42, -127), Vector3(-202, 41, -227),
-		Vector3(-322, 37, 135), Vector3(-153, 26, 32), Vector3(52, 29, 64),
+		Vector3(-23, 63, -167), Vector3(106, 42, -127), Vector3(-202, 41, -227),
+		Vector3(-322, 67, 135), Vector3(-153, 48, 32), Vector3(52, 29, 64),
+		Vector3(-156, 56, 226), Vector3(-385, 61, -68), Vector3(-98, 58, -21),
 	]:
+		var near := scene.path.nearest(p)
+		p.y = maxf(p.y, scene.path.points[near].y + 24.0)
 		scene.place(&"Balloons", p, scene.random.randf_range(.78, 1.31))

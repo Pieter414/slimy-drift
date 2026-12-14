@@ -1,13 +1,21 @@
 extends RefCounted
-## Predict the local seat at 60 Hz. Every server frame replaces the predicted
-## state, then only unacknowledged inputs are replayed. Contacts and race
-## results always come from the server. Visual correction is kept separate.
+## The server owns contacts, scoring and results. The driver predicts at 60 Hz.
+## Opponents play back a short history of server ticks, independent of arrival time.
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Session := preload("res://client/network/game_session.gd")
 const STEP := 1.0 / 60.0
 const SEND_TICKS := 3
 const MAX_PENDING := 24
+const PREDICT_TICKS := 15 # Stop short of the server's 18-tick input expiry.
+const INTERPOLATE_TICKS := 3
+const MAX_DELAY_TICKS := 8
+const COAST_TICKS := 6
+const HISTORY_SIZE := 8
+const MOTION := ["vx", "vy", "vz", "steer", "drifting", "air", "fall", "yaw_rate", "spin"]
+const AUTHORITY := [
+	"seq", "hits", "drift", "lap", "gate", "checkpoint", "progress", "place", "penalty_ms", "finish_ms",
+]
 
 var players: Array[Dictionary] = []
 var track: Dictionary
@@ -17,14 +25,25 @@ var _session: Session
 var _path: PackedVector2Array
 var _local_model: Dictionary
 var _local_id: int
-var _pending: Array[Dictionary] = []
-var _predicted := {}
 var _visible := {}
-var _server_cars := {}
-var _age := 0.0
-var _send_in := 0
 var _last_frame := {}
+var _age := 0
+
+var _pending: Array[Dictionary] = []
+var _held := {}
+var _sent := {}
+var _send_in := 0
+var _predicted := {}
 var _near_index := -1
+var _prediction_tick := 0
+var _clock_error := 0.0
+var _position_error := Vector3.ZERO
+var _angle_error := Vector2.ZERO
+
+var _history: Array[Dictionary] = []
+var _playhead := 0.0
+var _delay := float(INTERPOLATE_TICKS)
+var _rate := 1.0
 
 
 func _init(session: Session) -> void:
@@ -54,8 +73,11 @@ func reset_car() -> void:
 
 func _connection_changed() -> void:
 	if _session.state != "in_room":
-		_pending.clear()
-		_send_in = 0
+		# A resumed seat receives a fresh server input sequence. Keep the
+		# displayed cars parked until the first post-resume snapshot arrives.
+		_last_frame = {}
+		_history.clear()
+		_clear_prediction()
 	for p in players:
 		p.online = false
 		for peer in _session.players:
@@ -64,34 +86,122 @@ func _connection_changed() -> void:
 				break
 
 
+func _clear_prediction() -> void:
+	_pending.clear()
+	_held = {}
+	_sent = {}
+	_send_in = 0
+	_near_index = -1
+	_clock_error = 0.0
+	_position_error = Vector3.ZERO
+	_angle_error = Vector2.ZERO
+
+
 func _receive(message: Dictionary) -> void:
+	var tick := int(message.tick)
+	if not _last_frame.is_empty() and tick < frame.tick:
+		return
+	var restart: bool = (
+		_last_frame.is_empty() or message.phase != frame.phase
+		or tick - frame.tick > MAX_PENDING
+	)
+	if restart:
+		_history.clear()
+		_delay = INTERPOLATE_TICKS
+		_playhead = tick - _delay
+		_rate = 1.0
+	elif tick == frame.tick:
+		# A roster change can send a replacement snapshot on the same tick.
+		_history.pop_back()
+	else:
+		# Buffer only the part of a delivery gap that coasting can't cover.
+		# Ease back to one snapshot of delay as the connection recovers.
+		var gap := clampf(_age - COAST_TICKS, INTERPOLATE_TICKS, MAX_DELAY_TICKS)
+		_delay = maxf(gap, _delay - _age * 0.02)
+		var error := tick - _delay - _playhead
+		_rate = lerpf(_rate, clampf(1.0 + error * 0.018, 0.94, 1.06), 0.25)
+	if restart or frame.tick != tick:
+		_age = 0
+	frame.phase = message.phase
+	frame.tick = tick
+	if restart:
+		frame.time_ms = int(message.time_ms)
+		frame.remaining_ms = int(message.remaining_ms)
 	_last_frame = message
-	_age = 0.0
-	for key in ["phase", "tick", "remaining_ms", "time_ms"]:
-		frame[key] = message[key]
-	for server in message.cars:
-		var id := int(server.id)
+	_update_timer()
+	var samples := {}
+	for car in message.cars:
+		var id := int(car.id)
 		if not _visible.has(id):
 			continue
-		_server_cars[id] = server
-		var current: Dictionary = _visible[id]
-		var snap: bool = server.penalty_ms != current.penalty_ms or frame.phase != "racing"
-		for key in server:
-			if key not in ["x", "y", "z", "yaw", "pitch"] or snap:
-				current[key] = server[key]
-		if id != _local_id:
-			continue
-		_predicted = server.duplicate()
-		if snap or server.finish_ms != 0:
-			_pending.clear()
-		while not _pending.is_empty() and _pending.front().seq <= server.seq:
-			_pending.pop_front()
-		for action in _pending:
-			_predict(action)
+		var shown: Dictionary = _visible[id]
+		var snap: bool = (
+			restart or frame.phase != "racing" or shown.penalty_ms != car.penalty_ms or car.finish_ms != 0
+		)
+		if snap:
+			shown.merge(car, true)
+		else:
+			for key in AUTHORITY:
+				shown[key] = car[key]
+		if id == _local_id:
+			_reconcile(car, shown, snap)
+		else:
+			samples[id] = car
+	_history.append({"tick": tick, "cars": samples})
+	if _history.size() > HISTORY_SIZE:
+		_history.pop_front()
 
 
-func _predict(action: Dictionary) -> void:
-	Drive.step(_predicted, _local_model, action.axes.y, action.axes.x, action.drift, STEP)
+func _update_timer() -> void:
+	var elapsed := mini(_age, PREDICT_TICKS) * STEP * 1000.0
+	var time := int(_last_frame.time_ms + elapsed)
+	if frame.phase == "countdown":
+		time = mini(-1, time)
+	frame.time_ms = maxi(frame.time_ms, time)
+	frame.remaining_ms = mini(frame.remaining_ms, maxi(0, int(_last_frame.remaining_ms - elapsed)))
+
+
+func _reconcile(server: Dictionary, shown: Dictionary, snap: bool) -> void:
+	_predicted = server.duplicate()
+	if snap:
+		_clear_prediction()
+		_prediction_tick = frame.tick
+		return
+	shown.crash = server.crash
+	shown.stun = server.stun
+	shown.protect = server.protect
+	var previous_seq := int(_held.get("seq", 0))
+	while not _pending.is_empty() and _pending.front().seq <= server.seq:
+		_held = _pending.pop_front()
+
+	# A sequence acknowledges a *change of controls*, not all three physics
+	# ticks it may be held for. Keep advancing a continuous prediction clock.
+	# Use new acknowledgements to track its offset without chasing each packet.
+	if _held.is_empty():
+		_prediction_tick = frame.tick + _pending.size()
+	elif server.seq > previous_seq:
+		var error := float(frame.tick + _pending.size() - _prediction_tick)
+		_clock_error += clampf(error * 0.08, -0.45, 0.45)
+		if absf(_clock_error) >= 1.0:
+			var adjust := roundi(_clock_error)
+			_prediction_tick += adjust
+			_clock_error -= adjust
+	_prediction_tick = clampi(_prediction_tick, frame.tick, frame.tick + MAX_PENDING)
+	var start := _pending.size() - (_prediction_tick - int(frame.tick))
+	for i in range(start, _pending.size()):
+		var input := _held if i < 0 else _pending[i]
+		_predict(input.axes, input.drift)
+
+	# Carry only the reconciliation error into rendering. New steering and
+	# acceleration are visible on the next step, without filtering the car.
+	_position_error = Vector3(shown.x - _predicted.x, shown.y - _predicted.y, shown.z - _predicted.z)
+	_angle_error = Vector2(
+		angle_difference(_predicted.yaw, shown.yaw), angle_difference(_predicted.pitch, shown.pitch)
+	)
+
+
+func _predict(axes: Vector2, drift: bool) -> void:
+	Drive.step(_predicted, _local_model, axes.y, axes.x, drift, STEP)
 	var near := Drive.nearest(_predicted, _path, _near_index)
 	_near_index = near.segment
 	Drive.surface(_predicted, track, near, STEP)
@@ -100,42 +210,76 @@ func _predict(action: Dictionary) -> void:
 func step(axes: Vector2, drift: bool) -> void:
 	if _last_frame.is_empty() or frame.phase == "results" or _session.state != "in_room":
 		return
-	_age = minf(0.15, _age + STEP)
-	frame.time_ms = int(_last_frame.time_ms + _age * 1000.0)
-	frame.remaining_ms = maxi(0, int(_last_frame.remaining_ms - _age * 1000.0))
+	_age += 1
+	_update_timer()
 	if frame.phase != "racing":
-		frame.time_ms = mini(-1, frame.time_ms)
 		return
-	if not _predicted.is_empty() and _predicted.finish_ms == 0:
-		if _send_in <= 0:
-			_session.drive(axes.y, axes.x, drift)
-			_send_in = SEND_TICKS
-		_send_in -= 1
-		var action := {"seq": _session.sequence, "axes": axes, "drift": drift}
-		_pending.append(action)
-		if _pending.size() > MAX_PENDING:
-			_pending.pop_front()
-		if _age < 0.15:
-			_predict(action)
-	for id in _server_cars:
+	if _predicted.finish_ms == 0:
+		_drive(axes, drift)
+	if not _history.is_empty():
+		_render_rivals()
+
+
+func _drive(axes: Vector2, drift: bool) -> void:
+	if _send_in <= 0:
+		var seq := _session.drive(axes.y, axes.x, drift)
+		if seq == 0 or _session.state != "in_room":
+			return
+		_sent = {"seq": seq, "axes": axes.snappedf(0.001), "drift": drift}
+		_send_in = SEND_TICKS
+	_send_in -= 1
+	_pending.append(_sent)
+	if _pending.size() > MAX_PENDING:
+		_pending.pop_front()
+	if _age > PREDICT_TICKS:
+		return
+	_predict(axes, drift)
+	_prediction_tick += 1
+	_position_error *= 0.85
+	_angle_error *= 0.80
+	var shown: Dictionary = _visible[_local_id]
+	shown.x = _predicted.x + _position_error.x
+	shown.y = _predicted.y + _position_error.y
+	shown.z = _predicted.z + _position_error.z
+	shown.yaw = wrapf(_predicted.yaw + _angle_error.x, -PI, PI)
+	shown.pitch = wrapf(_predicted.pitch + _angle_error.y, -PI, PI)
+	for key in MOTION:
+		shown[key] = _predicted[key]
+	shown.braking = _predicted.braking
+	shown.offroad = _predicted.offroad
+
+
+func _render_rivals() -> void:
+	_playhead = minf(_playhead + _rate, frame.tick + COAST_TICKS)
+	while _history.size() > 1 and _history[1].tick <= _playhead:
+		_history.pop_front()
+	var before := _history[0]
+	var after := _history[1] if _history.size() > 1 else before
+	var blend := clampf((_playhead - before.tick) / maxi(1, after.tick - before.tick), 0.0, 1.0)
+	var coast := maxf(0.0, _playhead - after.tick) * STEP
+	for id in before.cars:
 		var shown: Dictionary = _visible[id]
-		var authoritative: Dictionary = _server_cars[id]
-		var local: bool = id == _local_id and shown.finish_ms == 0
-		var target := _predicted if local else authoritative
-		# Cap dead reckoning on network stalls so remote cars cannot run away.
-		var extra := 0.0 if local else minf(0.10, _age)
-		var x: float = target.x + target.vx * extra
-		var y: float = target.y + target.vy * extra
-		var z: float = target.z + target.vz * extra
-		var yaw: float = target.yaw + (target.yaw_rate + target.spin) * extra
-		var blend := 0.54 if local else 0.38
-		if Vector2(x - shown.x, z - shown.z).length_squared() > 36.0:
-			blend = 1.0
-		shown.x = lerpf(shown.x, x, blend)
-		shown.y = lerpf(shown.y, y, blend)
-		shown.z = lerpf(shown.z, z, blend)
-		shown.yaw = lerp_angle(shown.yaw, yaw, blend)
-		shown.pitch = lerp_angle(shown.pitch, target.pitch, blend)
-		if local:
-			for key in ["vx", "vy", "vz", "steer", "drifting", "braking", "air", "fall", "offroad"]:
-				shown[key] = target[key]
+		var a: Dictionary = before.cars[id]
+		if shown.finish_ms != 0 or a.penalty_ms != shown.penalty_ms:
+			continue # Never interpolate across a checkpoint respawn.
+		var b: Dictionary = after.cars[id]
+		for key in ["x", "y", "z"]:
+			shown[key] = lerpf(a[key], b[key], blend)
+		for key in MOTION:
+			shown[key] = lerpf(a[key], b[key], blend)
+		shown.yaw = lerp_angle(a.yaw, b.yaw, blend)
+		shown.pitch = lerp_angle(a.pitch, b.pitch, blend)
+		for key in ["braking", "offroad", "crash", "stun", "protect"]:
+			shown[key] = a[key]
+		if coast > 0.0:
+			shown.x += a.vx * coast
+			shown.z += a.vz * coast
+			shown.y += a.vy * coast
+			shown.yaw += (a.yaw_rate + a.spin) * coast
+			if a.air > 0.0:
+				shown.y -= 0.5 * Drive.GRAVITY * coast * coast
+				shown.vy -= Drive.GRAVITY * coast
+				shown.air += coast
+			if a.fall > 0.0:
+				shown.fall += coast
+				shown.pitch -= 5.5 * coast

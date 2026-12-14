@@ -11,6 +11,7 @@ const ROOF := Color("#883c61")
 const SNOW := Color("#ceddff")
 const AMBER := Color("#ffbe51")
 const CREAM := Color("#fff5ac")
+const PASSES := [181, 365, 491]
 
 var _glow_points := PackedVector3Array()
 var _glow_sizes := PackedFloat32Array()
@@ -97,6 +98,8 @@ func _lights(scene: Scenery) -> void:
 	scene.model(&"LampPosts", posts)
 	scene.model(&"Lanterns", glass, false, true)
 	for index in range(4, scene.path.count - 3, 4):
+		if index == 12 or scene.path.is_gap(index, 5):
+			continue
 		var side := 1 if index % 8 == 0 else -1
 		var outward := scene.path.right[index] * side
 		var foot := scene.path.at(index, side * (scene.path.half_width + 5.1))
@@ -109,7 +112,9 @@ func _lights(scene: Scenery) -> void:
 
 func _strings(scene: Scenery) -> void:
 	var garland := Geometry.new()
-	for index: int in [13, 40, 138, 184, 214, 274, 299, 371, 397]:
+	for index: int in [13, 40, 70, 138, 159, 214, 281, 301, 337, 401, 435, 468, 516, 552, 606]:
+		if scene.path.is_gap(index, 14):
+			continue
 		var p := scene.path.at(index, 0, 1.9)
 		var right := scene.path.right[index]
 		for side: int in [-1, 1]:
@@ -173,8 +178,13 @@ func _chalets(scene: Scenery) -> void:
 	homes.box(Vector3(2.86, 8.66, -.48), Vector3(1.32, 5.1, 1.45), BARK)
 	scene.model(&"Lodges", homes)
 	scene.model(&"Windows", windows, false, true)
-	for slot: Vector2i in [Vector2i(19, -1), Vector2i(89, 1), Vector2i(150, 1), Vector2i(211, -1), Vector2i(288, 1)]:
-		var p := scene.path.at(slot.x, slot.y * 22.0)
+	for slot: Vector2i in [
+		Vector2i(19, -1), Vector2i(77, 1), Vector2i(150, 1), Vector2i(225, 1),
+		Vector2i(312, 1), Vector2i(391, 1), Vector2i(441, -1), Vector2i(538, -1),
+	]:
+		var p := scene.path.at(slot.x, slot.y * 21.0)
+		if not scene.path.fits(p, 10.) or scene.path.is_gap(slot.x, 12):
+			continue
 		var facing := -scene.path.forward(slot.x) - scene.path.right[slot.x] * slot.y
 		var yaw := atan2(facing.x, facing.z)
 		scene.place(&"Lodges", p, 1, yaw)
@@ -194,7 +204,10 @@ func _bridges(scene: Scenery) -> void:
 		timber.box(Vector3(0, 6.55, z), Vector3(19.55, .45, .56), BARK)
 		timber.box(Vector3(0, 8, z), Vector3(.46, 3.42, .56), BARK)
 	var mesh := timber.mesh()
-	for index in [112, 167]:
+	for index: int in PASSES:
+		# The footprint is 30 m long. Both ends must stay on this straight.
+		if scene.path.is_gap(index, 17) or scene.path.forward(index - 6).dot(scene.path.forward(index + 6)) < .999:
+			continue
 		var bridge := MeshInstance3D.new()
 		bridge.name = "CoveredPass"
 		bridge.mesh = mesh

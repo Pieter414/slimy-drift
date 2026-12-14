@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Data := preload("res://client/game/catalog.gd")
-const VERSION := 1
+const VERSION := 2
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const MAX_PLAYERS := 8
 const ERROR_MESSAGES := {

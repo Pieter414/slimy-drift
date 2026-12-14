@@ -5,6 +5,8 @@ const Lobby := preload("res://client/ui/lobby.tscn")
 const Options := preload("res://client/ui/settings.tscn")
 const Race := preload("res://client/driving/race.tscn")
 const Preparation := preload("res://client/driving/preparation.gd")
+const Gamepad := preload("res://client/ui/gamepad.gd")
+var _gamepad := Gamepad.new()
 var _stage: Preparation
 var _lobby: Control
 var _race: Node
@@ -17,6 +19,10 @@ var _loading_laps := 0
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
+	_gamepad.scope = _controller_screen
+	_gamepad.back_requested.connect(_back)
+	_gamepad.device_changed.connect(_device_changed)
+	add_child(_gamepad)
 	get_window().size_changed.connect(_layout)
 	_layout()
 	%Loading.cancel_requested.connect(_cancel_preparation)
@@ -127,9 +133,14 @@ func _finish_garage() -> void:
 func _settings() -> void:
 	if is_instance_valid(_options):
 		return
+	var previous := get_viewport().gui_get_focus_owner()
 	_options = Options.instantiate()
 	$Overlay.add_child(_options)
-	_options.closed.connect(func(): _options = null)
+	_options.closed.connect(func():
+		_options = null
+		if is_instance_valid(previous) and previous.is_visible_in_tree():
+			previous.grab_focus()
+	)
 
 
 func _close_settings() -> void:
@@ -208,6 +219,7 @@ func _enter_race() -> void:
 	_race.settings_requested.connect(_settings)
 	_race.results_started.connect(_close_settings)
 	add_child(_race)
+	_race.get_node("%Controls").use_gamepad(_gamepad.device)
 	var starting := _race
 	_race.set_physics_process(false)
 	_race.get_node("%Controls").enable(false)
@@ -270,6 +282,26 @@ func _home() -> void:
 	$Menu._home()
 
 
+func _controller_screen() -> Control:
+	if %Loading.visible:
+		return %Loading
+	if is_instance_valid(_options):
+		return _options
+	if _race:
+		var panel: Control = _race.get_node("%Panel")
+		return panel if panel.visible else null
+	return $Menu if $Menu.visible else _lobby
+
+
+func _device_changed(device: int) -> void:
+	if not _race:
+		return
+	_race.get_node("%Controls").use_gamepad(device)
+	if device < 0 and _gamepad.navigating and not _opening:
+		_race.pause_on_focus_loss()
+		_race.show_notice("Controller disconnected")
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or (
 		event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed
@@ -289,11 +321,13 @@ func _cancel_preparation() -> void:
 
 
 func _back() -> void:
+	if _gamepad.dismiss_keyboard():
+		return
 	if %Loading.visible:
 		_cancel_preparation()
 		return
 	if is_instance_valid(_options):
-		_options.close()
+		_options.back()
 	elif _race:
 		_race.toggle_pause()
 	elif $Menu.visible:

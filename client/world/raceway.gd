@@ -39,8 +39,15 @@ func build(scene: Scenery) -> ShaderMaterial:
 	_props(scene)
 	_surface(scene)
 	for i in _path.count:
+		if _path.is_gap(i):
+			continue
 		for side in [-1, 1]:
 			_edge(scene, i, side)
+	for index in _path.landings:
+		_landing_markers(index)
+		_cut_stripes(index, 1, MINT)
+	for index in _path.ramps:
+		_cut_stripes(index, -1, YELLOW)
 	_start(scene)
 	_road.attach(scene.root, "Road", false)
 	_paint.attach(scene.root, "Paint", false, true)
@@ -60,7 +67,10 @@ func _surface(scene: Scenery) -> void:
 	vertices.begin(Mesh.PRIMITIVE_TRIANGLES)
 	vertices.set_material(material)
 	for i in _path.count:
+		if _path.is_gap(i):
+			continue
 		var step := _path.ramp_step(i)
+		var landing := _path.landing_step(i)
 		var surface := -1.0 if _path.is_pier(i) else -2.0
 		# Divide the width at the centerline so the mesh follows the car's height.
 		for half: int in [-1, 0]:
@@ -69,6 +79,8 @@ func _surface(scene: Scenery) -> void:
 				var x := (half + (corner >> 1)) * _path.half_width
 				vertices.set_uv(Vector2(x, edge * 2.8))
 				var coat := float(step + corner % 2) if step >= 0 else surface
+				if landing >= 0:
+					coat = -3.0 - landing - corner % 2
 				vertices.set_uv2(Vector2(_path.bend(edge), coat))
 				vertices.add_vertex(_path.at(edge, x))
 	vertices.generate_normals()
@@ -84,6 +96,8 @@ func _edge(scene: Scenery, i: int, side: int) -> void:
 	var inner := w if side > 0 else -w - Path.SHOULDER
 	var outer := inner + Path.SHOULDER
 	var color := _grass.darkened(.075 if (i % 4) < 2 else 0.0)
+	if i in _path.landings or i + 1 in _path.ramps:
+		color = INK
 	var a := _path.at(i, inner)
 	var b := _path.at(i + 1, inner)
 	var c := _path.at(i + 1, outer)
@@ -98,6 +112,43 @@ func _edge(scene: Scenery, i: int, side: int) -> void:
 		scene.place(key, p, 1, atan2(back.x, back.z))
 		var brace := _path.at(i, (w + Path.SHOULDER - .4) * side, -.43)
 		_road.beam(p + Vector3.DOWN, brace, .23, .23, INK)
+
+
+## The landing deck is hidden by the takeoff until the car reaches the
+## lip. Light the two outside corners so the driver can line up earlier.
+func _landing_markers(index: int) -> void:
+	var right := _path.right[index]
+	var basis := Basis(right, Vector3.UP, -_path.forward(index))
+	for side: int in [-1, 1]:
+		var foot := _path.at(index, (_path.half_width + Path.SHOULDER + 1.7) * side)
+		var brace := foot - right * side * 2.7 + Vector3.DOWN * 2.2
+		_road.beam(foot, brace, .45, .48, INK)
+		_paint.box(foot + Vector3.UP * 4.0, Vector3(.55, 8.4, .55), INK, basis)
+		_paint.box(foot + Vector3.UP * 2.62, Vector3(.29, 5.24, .6), MINT, basis)
+		var sign_center := foot + Vector3.UP * 6.75
+		_paint.box(sign_center, Vector3(2.4, 3.3, .62), INK, basis)
+		_paint.box(sign_center + Vector3.UP * 1.7, Vector3(2.48, .2, .7), MINT, basis)
+		var tip := sign_center - right * side * .82 + basis.z * .32
+		for dy: float in [-1.2, 1.2]:
+			var end := tip + right * side * 1.13 + Vector3.UP * dy
+			var span := right * side * .7
+			if side * dy > 0:
+				_paint.quad(tip, end, end + span, tip + span, MINT)
+			else:
+				_paint.quad(tip, tip + span, end + span, end, MINT)
+
+
+func _cut_stripes(index: int, side: int, tint: Color) -> void:
+	var right := _path.right[index] * side
+	var edge := _path.half_width + Path.SHOULDER - .08
+	var mid := _path.at(index, 0, -.65) - _path.forward(index) * side * .035
+	_paint.panel(mid, right * edge, Vector3.UP * .65, INK)
+	var across := right * (edge * 2.0 / 13.0)
+	for n in 13:
+		var p := mid + across * (n - 6.5) - _path.forward(index) * side * .025
+		var a := p + Vector3.DOWN * .58
+		var b := p + Vector3.UP * .58 + across * .46
+		_paint.quad(a, b, b + across * .52, a + across * .52, tint)
 
 
 func _gates(scene: Scenery) -> ShaderMaterial:

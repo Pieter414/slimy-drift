@@ -1,4 +1,4 @@
-# Slimmy Drift multiplayer protocol v1
+# Slimmy Drift multiplayer protocol v2
 
 Each game client owns one WebSocket and controls one seat. The Go server owns
 the room, clock, cars, collisions, checkpoints and results. Clients send driving
@@ -18,9 +18,9 @@ values and unsupported versions. Send one of these opening messages within
 10 seconds of the upgrade. Each line is a separate example.
 
 ```jsonl
-{"v":1,"type":"create","name":"Lime","car":"grt","paint":0}
-{"v":1,"type":"join","name":"Boba","code":"ABCD23","car":"bison","paint":4}
-{"v":1,"type":"resume","token":"<private-token>"}
+{"v":2,"type":"create","name":"Lime","car":"grt","paint":0}
+{"v":2,"type":"join","name":"Boba","code":"ABCD23","car":"bison","paint":4}
+{"v":2,"type":"resume","token":"<private-token>"}
 ```
 
 - `name` is 1–16 printable Unicode code points after trimming. Names can repeat.
@@ -34,7 +34,7 @@ values and unsupported versions. Send one of these opening messages within
   in memory and out of logs, URLs, invite links and save files.
 
 ```json
-{"v":1,"type":"welcome","id":1,"token":"<private-token>"}
+{"v":2,"type":"welcome","id":1,"token":"<private-token>"}
 ```
 
 ## Manage the room
@@ -45,7 +45,7 @@ Seat IDs range from 1 to `capacity` and may have gaps.
 
 ```json
 {
-  "v":1, "type":"room", "code":"ABCD23", "capacity":8, "host":1,
+  "v":2, "type":"room", "code":"ABCD23", "capacity":8, "host":1,
   "track":"tide", "laps":3, "phase":"lobby",
   "players":[
     {"id":1,"name":"Lime","ready":true,"online":true,"car":"grt","paint":0},
@@ -60,14 +60,15 @@ the new host keeps control. Rooms start with `tide` and three laps.
 
 | Command sent by a client | When and what changes |
 | --- | --- |
-| `{"v":1,"type":"car","car":"sprint","paint":1}` | In the lobby, changing car or paint clears that driver's ready flag. Omit paint to use the model default. |
-| `{"v":1,"type":"settings","track":"grove","laps":2}` | The host chooses a circuit and 1–5 laps in the lobby. A change clears everyone's ready flag. |
-| `{"v":1,"type":"ready","ready":true,"track":"tide","laps":3}` | Everyone, including the host, acknowledges the exact circuit and lap count on screen. Send `ready:false` to withdraw, with no settings required. |
-| `{"v":1,"type":"start"}` | The host starts when at least two seats are occupied and every occupied seat is online and ready. |
-| `{"v":1,"type":"wave"}` | The server broadcasts `{"v":1,"type":"wave","id":1}` to the room, including the sender. |
-| `{"v":1,"type":"reset"}` | During a race, recover at the last validated checkpoint with a two-second penalty. |
-| `{"v":1,"type":"rematch"}` | In results, the host returns everyone to the lobby with the same selections. All ready flags clear. |
-| `{"v":1,"type":"leave"}` | At any time after joining, release the seat, invalidate the token and close normally. |
+| `{"v":2,"type":"car","car":"sprint","paint":1}` | In the lobby, changing car or paint clears that driver's ready flag. Omit paint to use the model default. |
+| `{"v":2,"type":"settings","track":"grove","laps":2}` | The host chooses a circuit and 1–5 laps in the lobby. A change clears everyone's ready flag. |
+| `{"v":2,"type":"ready","ready":true,"track":"tide","laps":3}` | Everyone, including the host, acknowledges the exact circuit and lap count on screen. Send `ready:false` to withdraw, with no settings required. |
+| `{"v":2,"type":"start"}` | The host starts when at least two seats are occupied and every occupied seat is online and ready. |
+| `{"v":2,"type":"wave"}` | The server broadcasts `{"v":2,"type":"wave","id":1}` to the room, including the sender. |
+| `{"v":2,"type":"horn"}` | During countdown or racing, an unfinished driver can honk once per 60 simulation ticks. The server broadcasts `{"v":2,"type":"horn","id":1}` only to that room. |
+| `{"v":2,"type":"reset"}` | During a race, recover at the last validated checkpoint with a two-second penalty. |
+| `{"v":2,"type":"rematch"}` | In results, the host returns everyone to the lobby with the same selections. All ready flags clear. |
+| `{"v":2,"type":"leave"}` | At any time after joining, release the seat, invalidate the token and close normally. |
 
 Use the IDs in [cars.json](../server/data/cars.json) and
 [tracks.json](../server/data/tracks.json). Godot loads both files and Go embeds
@@ -86,7 +87,7 @@ enters `racing` with `time_ms = 0`. The first movement occurs on tick 181.
 Send a fresh set of controls every three ticks while driving, even if unchanged.
 
 ```json
-{"v":1,"type":"input","seq":23,"throttle":0.95,"steer":-0.32,"handbrake":true}
+{"v":2,"type":"input","seq":23,"throttle":0.95,"steer":-0.32,"handbrake":true}
 ```
 
 - `seq` is a strictly increasing integer from 1 through 2147483647. Each
@@ -101,6 +102,9 @@ Send a fresh set of controls every three ticks while driving, even if unchanged.
   Countdown inputs can update the held controls but cannot move a car.
 - `reset` follows the recovery rules below. Repeated requests within 120 ticks
   of recovery and requests outside `racing` have no effect.
+- Play the local horn immediately and ignore the broadcast for your own ID.
+  Resolve a remote horn from the driver's car and position. The server ignores
+  repeated honks during the cooldown, including after a reset or reconnect.
 
 The first grid snapshot for the example room is shown below. `time_ms` is
 the elapsed simulation time relative to the green light. `remaining_ms` counts
@@ -108,7 +112,7 @@ down to the start, then to the race deadline, and is zero during results.
 
 ```json
 {
-  "v":1, "type":"race", "phase":"countdown", "tick":0,
+  "v":2, "type":"race", "phase":"countdown", "tick":0,
   "time_ms":-3000, "remaining_ms":3000,
   "cars":[
     {
@@ -172,20 +176,37 @@ separately. A car can face backward while it continues sliding down the road.
   visual intensity from 0 to 1. `stun` and `protect` are seconds remaining.
 - [OnlineRace](../client/driving/online_race.gd) predicts the local car,
   grass, launches and falls at 60 Hz. Replace the prediction with each new
-  server state, discard acknowledged inputs and replay the remaining ticks. The
-  client retains up to 24 pending ticks, caps remote extrapolation at 100 ms
-  and pauses prediction after 150 ms without updates. Car contacts and
-  scoring come from the server.
+  server state, discard acknowledged inputs and replay the remaining ticks.
+  Smooth small errors in the rendered pose. The client retains up to 24 pending
+  ticks and stops predicting after 15 ticks (250 ms) without updates. Car
+  contacts and scoring come from the server.
+- Render opponents from timestamped snapshots. Adjust the playback delay
+  between 3 and 8 simulation ticks to absorb uneven packet arrival. Coast
+  for up to 6 ticks (100 ms) if the next snapshot is late.
 
 ### Jumps, falls and recovery
 
-Track `points` contain ordered XYZ samples. Interpolate the road elevation
-between adjacent points. The `ramps` array holds the point index of each lip.
-Cross one in the forward direction on pavement at 8 m/s or faster to launch.
+Track `points` contain ordered XYZ samples. Each `ramps[i]` gives the point
+index of a takeoff lip and `landings[i]` gives the first point on the far
+bank. The segments from the lip up to the bank have no road or shoulders.
+The centerline continues across the gap to guide drivers and track progress.
+Every checkpoint must have solid ground beneath it.
+
+Cross a lip in the forward direction on pavement at 8 m/s or faster to launch.
+Apply a single kick along the lip tangent. For a horizontal gap length
+`span` in meters and the catalog mass multiplier, the additional speed in
+m/s is `clamp(span + 0.4 − speed_along_road, 0, 1.5 + 3 × clamp(mass − 1, 0, 0.4))`.
+Fast approaches receive no boost. Use the resulting forward speed for takeoff.
 The initial vertical speed is `clamp(0.28 × speed_along_road, 5.5, 9)` m/s.
 Gravity is 20 m/s². `air` measures seconds since launch and returns to zero
-on landing. Steering can adjust yaw in the air. Throttle and brakes resume
-on landing.
+on landing. Steering can adjust yaw in the air. Horizontal momentum carries
+the car across the gap. Throttle and brakes resume on landing.
+
+To clear a gap, the car's base must reach the bank at or above road height.
+Interpolate its elevation at the instant it crosses the edge between ticks.
+A low jump falls under gravity and bounces off the cliff face if it reaches
+the bank. Creeping off the lip, crossing on grass and reversing off the
+far bank all start a fall immediately.
 
 Each edge has a 2.6 m grass shoulder. `offroad` indicates reduced acceleration
 and extra drag there. Losing support beyond the grass starts a tumble.
@@ -212,7 +233,7 @@ under 5% of a lap per tick count. Passing outside the next ring triggers
 recovery. `lap` is one-based and `progress` measures completed laps plus
 the fraction reached toward the next gate. Use `place` for display.
 
-The initial deadline is 120 seconds per lap. The first finish caps the
+The initial deadline is 240 seconds per lap. The first finish caps the
 remaining race at 30 seconds. Results begin when all cars have finished or
 retired. `finish_ms` is 0 while active, −1 for a DNF and otherwise the final
 time **including penalties**. The server ranks finishers by adjusted time,
@@ -255,7 +276,7 @@ settings produces `settings_changed`. Show the latest room and wait for
 the driver to confirm it.
 
 ```json
-{"v":1,"type":"notice","code":"not_ready"}
+{"v":2,"type":"notice","code":"not_ready"}
 ```
 
 A rejected opening, invalid message or rate violation sends `error` and closes
@@ -263,7 +284,7 @@ with 1008. The close reason repeats the code because Godot may receive the
 close before reading the final text message. Handle either path once.
 
 ```json
-{"v":1,"type":"error","code":"room_not_found"}
+{"v":2,"type":"error","code":"room_not_found"}
 ```
 
 | Failure | Codes |

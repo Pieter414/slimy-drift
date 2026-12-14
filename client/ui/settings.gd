@@ -2,7 +2,7 @@ extends ColorRect
 signal closed
 
 const UI := preload("res://client/ui/widgets.gd")
-const TABS := ["Display", "Driving", "Keys", "Audio"]
+const TABS := ["Display", "Driving", "Controls", "Audio"]
 var _rebinding := ""
 var _active_button: Button
 var _page := 0
@@ -24,6 +24,11 @@ func _ready() -> void:
 
 func _layout() -> void:
 	%Card.custom_minimum_size = Vector2(minf(size.x - 38, 660), minf(size.y - 60, 730))
+
+
+func gamepad_cycle(direction: int) -> void:
+	_select(posmod(_page + direction, TABS.size()))
+	%Tabs.get_child(_page).grab_focus()
 
 
 func _select(index: int) -> void:
@@ -51,8 +56,12 @@ func _select(index: int) -> void:
 			_toggle("Auto accelerate", "auto_gas")
 			_toggle("Camera shake", "shake")
 			_toggle("Best-time ghost", "show_ghost")
-			_info("Gamepad   ·   RT / LT to drive. Left stick to steer. A to drift, Y to recover, X for the camera and RB to look back.")
+			_info("Open Controls for gamepad buttons, stick deadzone and keyboard bindings.")
 		2:
+			%Controls.add_child(UI.label("Gamepad", 22, true))
+			_slider("Stick deadzone", "deadzone", 0, 45)
+			_gamepad_help()
+			%Controls.add_child(UI.label("Keyboard", 22, true))
 			for action in Profile.ACTIONS:
 				var b := UI.button(OS.get_keycode_string(Profile.keys[action]), _listen.bind(action), "Quiet", 46)
 				b.name = action
@@ -65,6 +74,24 @@ func _select(index: int) -> void:
 			_slider("Engine", "engine")
 			_slider("Effects", "sfx")
 			_info("Original music   ·   Tidal Rush, Soda Overdrive and Violet Mile")
+
+
+func _gamepad_help() -> void:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.shape(UI.SOFT, 16, 0, 14))
+	var rows := UI.column(4)
+	card.add_child(rows)
+	for pair in [
+		["Left stick / D-pad", "Steer or navigate"], ["RT / LT", "Gas / brake or reverse"],
+		["A", "Handbrake or select"], ["X / Y", "Camera / recover"],
+		["LB / RB", "Horn / look back"], ["Start / B", "Pause / back"],
+	]:
+		var line := UI.row()
+		line.add_child(UI.expand(UI.label(pair[0], 17, true, UI.PURPLE)))
+		line.add_child(UI.label(pair[1], 17))
+		rows.add_child(line)
+	%Controls.add_child(card)
+	_info("Use LB and RB to switch tabs or cars. In text entry, press X to delete, Y for case and Start to confirm.")
 
 
 func _info(message: String) -> void:
@@ -118,6 +145,7 @@ func _slider(caption: String, property: String, low := 0, high := 100) -> void:
 	value.custom_minimum_size.x = 59
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var slider := HSlider.new()
+	slider.name = property
 	slider.custom_minimum_size = Vector2(90, 52)
 	slider.min_value = low
 	slider.max_value = high
@@ -130,6 +158,15 @@ func _slider(caption: String, property: String, low := 0, high := 100) -> void:
 	var knob := preload("res://client/ui/art/knob.svg")
 	slider.add_theme_icon_override("grabber", knob)
 	slider.add_theme_icon_override("grabber_highlight", knob)
+	# HSlider shares its highlighted grabber between hover and focus.
+	var ring := Panel.new()
+	ring.mouse_filter = MOUSE_FILTER_IGNORE
+	ring.add_theme_stylebox_override("panel", UI.STYLE.get_stylebox("focus", "Button"))
+	slider.add_child(ring)
+	ring.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	ring.hide()
+	slider.focus_entered.connect(ring.show)
+	slider.focus_exited.connect(ring.hide)
 	slider.value_changed.connect(func(n: float):
 		value.text = "%d%%" % n
 		_apply(property, int(n))
@@ -170,7 +207,14 @@ func _input(event: InputEvent) -> void:
 			_select(_page)
 	elif event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
+		back()
+
+
+func back() -> void:
+	if _rebinding.is_empty():
 		close()
+	else:
+		_cancel_listen()
 
 
 func close() -> void:

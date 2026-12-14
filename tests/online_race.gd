@@ -1,6 +1,7 @@
 extends SceneTree
 ## Full real-time multiplayer test. Start the server first or set SLIMMY_SERVER_URL.
 ## Both clients use OnlineRace for local prediction, input transmission and display.
+const Data := preload("res://client/game/catalog.gd")
 const Session := preload("res://client/network/game_session.gd")
 const OnlineRace := preload("res://client/driving/online_race.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
@@ -16,6 +17,9 @@ var _gates := [0, 0]
 var _fall := [false, false]
 var _grass := [false, false]
 var _reset_sent := false
+var _limits: PackedFloat32Array
+var _segments := [-1, -1]
+var _horns: Array[int] = []
 
 
 func _initialize() -> void:
@@ -24,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	create_timer(100.0).timeout.connect(func(): _fail("global timeout"))
+	create_timer(270.0).timeout.connect(func(): _fail("global timeout"))
 	for session in [_host, _guest]:
 		root.add_child(session)
 		session.error_received.connect(_errors.append)
@@ -48,7 +52,12 @@ func _run() -> void:
 		return _host.snapshot.get("phase") == "countdown" and _guest.snapshot.get("phase") == "countdown"
 	if not await _until("countdown", countdown):
 		return
+	_host.horn_received.connect(func(id): _errors.append("own horn echoed"))
+	_guest.horn_received.connect(_horns.append)
+	_host.honk()
+	_host.honk()
 	var left := OnlineRace.new(_host)
+	_limits = _speed_plan(left.track)
 	var right := OnlineRace.new(_guest)
 	if left.frame.time_ms >= 0 or right.frame.time_ms >= 0 or left.frame.cars.size() != 2:
 		_fail("invalid grid")
@@ -57,7 +66,10 @@ func _run() -> void:
 		return _host.snapshot.get("phase") == "racing" and _guest.snapshot.get("phase") == "racing"
 	if not await _until("start", started):
 		return
-	var deadline := Time.get_ticks_msec() + 85_000
+	if _horns != [_host.player_id]:
+		_fail("horn delivery and cooldown")
+		return
+	var deadline := Time.get_ticks_msec() + 250_000
 	while _host.snapshot.get("phase") != "results" or _guest.snapshot.get("phase") != "results":
 		if not _errors.is_empty() or Time.get_ticks_msec() >= deadline:
 			_fail("race")
@@ -154,25 +166,59 @@ func _drive(race: OnlineRace, i: int) -> void:
 
 
 # Mirror the Go test driver so rival AI tuning cannot change the network test.
+# Smooth the speed plan in both directions around the start/finish seam.
+func _speed_plan(track: Dictionary) -> PackedFloat32Array:
+	var path: PackedVector2Array = track.path
+	var n := path.size()
+	var limits := PackedFloat32Array()
+	limits.resize(n)
+	const SPACING := 2.8
+	for i in n:
+		var a := path[i] - path[i - 3]
+		var b := path[(i + 3) % n] - path[i]
+		var curve := absf(a.angle_to(b)) / (3.0 * SPACING)
+		limits[posmod(i - 5, n)] = clampf(0.24 / maxf(0.001, curve), 4.5, 23.0) ** 2
+	for j in 2 * n:
+		var i := j % n
+		var k := (i + 1) % n
+		limits[k] = minf(limits[k], limits[i] + 2.0 * 4.0 * SPACING)
+	for j in range(2 * n - 1, -1, -1):
+		var i := j % n
+		limits[i] = minf(limits[i], limits[(i + 1) % n] + 2.0 * 8.0 * SPACING)
+		for k in track.ramps.size():
+			if i <= track.landings[k]:
+				var distance := maxi(0, int(track.ramps[k]) - i) * SPACING
+				limits[i] = maxf(limits[i], 23.0 ** 2 - 2.0 * 3.6 * distance)
+	for i in n:
+		limits[i] = sqrt(limits[i])
+	return limits
+
+
 func _follow_course(car: Dictionary, path: PackedVector2Array, speed: float) -> Vector2:
-	var near := Drive.nearest(car, path)
+	var near := Drive.nearest(car, path, int(_segments[car.id - 1]))
+	_segments[car.id - 1] = near.segment
 	var point: float = near.segment + near.t
-	var aim := point + 2.6 + speed * 0.44
-	var k := floori(aim) % path.size()
-	var target := path[k].lerp(path[(k + 1) % path.size()], aim - floorf(aim))
+	var k := int(near.segment)
+	var goal := lerpf(_limits[k], _limits[(k + 1) % path.size()], near.t)
+	var aim := point + (8.0 + speed * 1.3) / 2.8
+	k = floori(aim) % path.size()
+	var target := path[k].lerp(path[(k + 1) % path.size()], aim - floorf(aim)) - Vector2(car.x, car.z)
 	var front := Drive.forward(car.yaw)
-	var angle := front.angle_to(target - Vector2(car.x, car.z))
-	var slip := front.angle_to(Vector2(car.vx, car.vz)) if speed > 1.0 else 0.0
-	var steer := clampf((angle - 0.65 * slip) * 2.3 - 0.12 * car.steer, -1.0, 1.0)
-	# Brake before the turn. Estimate curvature from six 2.8 m samples.
-	var a := floori(point + speed * 0.22) % path.size()
-	var b := (a + 6) % path.size()
-	var start := path[(a + 1) % path.size()] - path[a]
-	var end := path[(b + 1) % path.size()] - path[b]
-	var bend := absf(start.angle_to(end)) / 16.8
-	var target_speed := minf(20.0, sqrt(4.1 / maxf(0.001, bend)))
-	var throttle := clampf((target_speed - speed) * 0.55 + 0.1, -1.0, 1.0)
-	return Vector2(steer, throttle)
+	if speed < 3:
+		return Vector2(clampf(front.angle_to(target) * 2.1, -1.0, 1.0), 1.0)
+	var velocity := Vector2(car.vx, car.vz)
+	var curve := 2.0 * sin(velocity.angle_to(target)) / maxf(3.0, target.length())
+	var lateral := curve * speed * speed
+	var slip := velocity.angle_to(front)
+	var accel := float(Data.cars.grt.accel)
+	var along := clampf((goal - speed) * 3.75, -Drive.BRAKE, accel)
+	var desired := clampf(atan2(lateral, 0.1 * (maxf(0.0, along) + speed)), -1.25, 1.25)
+	desired *= clampf(1.0 + 0.5 * along, 0.0, 1.0)
+	var steer := clampf((desired - slip) * 4.0 + 0.5 * curve * speed + 0.25 * car.yaw_rate, -1.0, 1.0)
+	var thrust := along
+	if along >= -1.5:
+		thrust = along * cos(slip) + 0.25 * lateral * sin(slip)
+	return Vector2(steer, clampf(thrust / (Drive.BRAKE if thrust < 0 else accel), -1.0, 1.0))
 
 
 func _until(step: String, condition: Callable) -> bool:

@@ -146,6 +146,12 @@ func garage(from_room := false) -> void:
 		_swatches.append(swatch)
 		paints.add_child(swatch)
 	%Page.add_child(paints)
+	var listen := UI.row(10)
+	var rev := UI.button("Rev engine", func(): Sound.preview_engine(Profile.model), "Quiet", 47)
+	var horn := UI.button("Test horn", func(): Sound.horn(Profile.model), "Quiet", 47)
+	listen.add_child(UI.expand(rev))
+	listen.add_child(UI.expand(horn))
+	%Page.add_child(listen)
 	var select := UI.button("Use this car", _choose, "Primary", 59)
 	%Page.add_child(select)
 	UI.focus(select)
@@ -153,9 +159,15 @@ func garage(from_room := false) -> void:
 
 
 func _cycle(step: int) -> void:
+	Sound.stop_preview()
 	Profile.model = Data.next_key(Data.cars, Profile.model, step)
 	Profile.paint = int(Data.cars[Profile.model].paint)
 	_refresh_car()
+
+
+func gamepad_cycle(direction: int) -> void:
+	if _page == "garage":
+		_cycle(direction)
 
 
 func _repaint(index: int) -> void:
@@ -169,11 +181,11 @@ func _refresh_car() -> void:
 	_model.get_node("Value").text = model.name
 	UI.clear(_stats)
 	_stats.add_child(UI.centered(UI.label(Data.TYPES[Profile.model], 19, true, UI.PURPLE)))
-	_stat("Top speed", model.speed / 38.0, "%d km/h" % roundi(model.speed * 3.6))
-	_stat("Acceleration", model.accel / 13.5, "%.1f m/s²" % model.accel)
-	_stat("Steering", model.turn / 2.6, "%.2f" % model.turn)
-	_stat("Grip", model.grip / 2.75, "%.2f" % model.grip)
-	_stat("Mass", model.mass / 1.4, "%d kg" % roundi(model.mass * 1000))
+	_stat("Top speed", model.speed / Data.maxima.speed, "%d km/h" % roundi(model.speed * 3.6))
+	_stat("Acceleration", model.accel / Data.maxima.accel, "%.1f m/s²" % model.accel)
+	_stat("Steering", model.turn / Data.maxima.turn, "%.2f" % model.turn)
+	_stat("Grip", model.grip / Data.maxima.grip, "%.2f" % model.grip)
+	_stat("Mass", model.mass / Data.maxima.mass, "%d kg" % roundi(model.mass * 1000))
 	_paint_name.text = "Paint   ·   " + Data.PAINT_NAMES[Profile.paint]
 	for i in _swatches.size():
 		var box := UI.shape(Data.PAINTS[i], 14, 4 if i == Profile.paint else 1)
@@ -204,6 +216,7 @@ func _stat(caption: String, fraction: float, value: String) -> void:
 
 
 func _choose() -> void:
+	Sound.stop_preview()
 	Profile.update()
 	if _from_room:
 		garage_closed.emit()

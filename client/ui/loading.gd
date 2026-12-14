@@ -13,7 +13,10 @@ const TIPS := [
 	"Countersteer to catch a slide. Letting go won’t stop it.",
 	"Solo rivals match your top speed and acceleration.",
 	"Follow the bright rings. Recovering costs two seconds.",
-	"Line up straight before a jump. Momentum carries you across.",
+	"Line up straight. Reach the target speed before the gap.",
+	"Ramps give you a boost. The Bison gets the biggest kick.",
+	"The jump sign turns green when you’re fast enough.",
+	"Each car has its own horn. Try them in the Garage.",
 	"A heavy car can shove a lighter rival off the road.",
 	"Brake before the corner. On ice, lifting off barely slows you.",
 ]

@@ -10,15 +10,18 @@ const TYPES := {
 	"comet": "Roadster", "bison": "Heavyweight", "rocket": "Speedster",
 }
 const ROUTES := {
-	"tide": "Coastal sprint", "mesa": "Desert sweepers", "grove": "Mountain hairpins",
+	"tide": "Harbor bends", "mesa": "Canyon esses", "grove": "Alpine hairpins",
 }
 static var cars: Dictionary = {}
+static var maxima: Dictionary = {}
 static var tracks: Dictionary = {}
 
 
 static func _static_init() -> void:
 	for car in _definitions("cars"):
 		cars[car.id] = car
+		for key in ["speed", "accel", "turn", "grip", "mass"]:
+			maxima[key] = maxf(maxima.get(key, 0.0), car[key])
 	for track in _definitions("tracks"):
 		var path := PackedVector2Array()
 		var heights := PackedFloat32Array()
@@ -31,8 +34,9 @@ static func _static_init() -> void:
 		track.path = path
 		track.heights = heights
 		track.distance = distance
-		# Keep pre-ice times and ghosts on disk, separate from the new physics.
-		track.record_id = "%s_ice2_%08x" % [track.id, hash([track.points, track.half_width, track.get("ramps", [])])]
+		# Separate records when the rules, course or playable engines change.
+		var layout := [track.points, track.half_width, track.ramps, track.landings, cars]
+		track.record_id = "%s_ice3_%08x" % [track.id, hash(layout)]
 		tracks[track.id] = track
 
 

@@ -2,6 +2,7 @@ extends Control
 ## Input comes from keyboard, gamepad and independent touch pointers.
 signal recover
 signal switch_camera
+signal honk
 
 const UI := preload("res://client/ui/widgets.gd")
 const ARROWS := {"left": KEY_LEFT, "right": KEY_RIGHT, "gas": KEY_UP, "brake": KEY_DOWN}
@@ -20,14 +21,11 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	resized.connect(_layout)
 	Profile.changed.connect(_preferences)
-	Input.joy_connection_changed.connect(_on_controller)
-	_on_controller()
 	_layout()
 
 
-func _on_controller(_id := 0, _connected := true) -> void:
-	var pads := Input.get_connected_joypads()
-	_pad = pads[0] if not pads.is_empty() else -1
+func use_gamepad(device: int) -> void:
+	_pad = device
 
 
 func enable(on: bool) -> void:
@@ -62,7 +60,8 @@ func _layout() -> void:
 		"gas": Rect2(size.x - w - 21, y - w * 0.28, w, w * 1.28),
 		"brake": Rect2(size.x - 2 * w - 32, y + 5, w, w - 5),
 		"drift": Rect2(size.x - 2 * w - 39, y - w * 0.94, w * 1.1, w * 0.80),
-		"reset": Rect2(22, y - w - 12, w * 1.65, 52),
+		"reset": Rect2(21, y - w - 12, w * 1.15, 52),
+		"horn": Rect2(31 + w * 1.15, y - w - 12, w * 0.85, 52),
 	}
 	_release()
 
@@ -81,6 +80,11 @@ func _pressed(action: String) -> bool:
 	) or action in _touches.values()
 
 
+func _trigger(axis: JoyAxis) -> float:
+	# Resting triggers can report a small nonzero value, especially on mobile.
+	return clampf(inverse_lerp(0.035, 1.0, Input.get_joy_axis(_pad, axis)), 0.0, 1.0)
+
+
 func poll() -> void:
 	if not _enabled or not _focused:
 		return
@@ -91,10 +95,15 @@ func poll() -> void:
 	rear = _pressed("rear")
 	if _pad >= 0:
 		var stick := Input.get_joy_axis(_pad, JOY_AXIS_LEFT_X)
-		if absf(stick) > 0.13:
-			steer = signf(stick) * inverse_lerp(0.13, 1, absf(stick))
-		gas = maxf(gas, Input.get_joy_axis(_pad, JOY_AXIS_TRIGGER_RIGHT))
-		brake = maxf(brake, Input.get_joy_axis(_pad, JOY_AXIS_TRIGGER_LEFT))
+		var zone := Profile.deadzone * 0.01
+		if absf(stick) > zone:
+			steer = signf(stick) * inverse_lerp(zone, 1.0, absf(stick))
+		if Input.is_joy_button_pressed(_pad, JOY_BUTTON_DPAD_LEFT):
+			steer = -1.0
+		elif Input.is_joy_button_pressed(_pad, JOY_BUTTON_DPAD_RIGHT):
+			steer = 1.0
+		gas = maxf(gas, _trigger(JOY_AXIS_TRIGGER_RIGHT))
+		brake = maxf(brake, _trigger(JOY_AXIS_TRIGGER_LEFT))
 		drifting = drifting or Input.is_joy_button_pressed(_pad, JOY_BUTTON_A)
 		rear = rear or Input.is_joy_button_pressed(_pad, JOY_BUTTON_RIGHT_SHOULDER)
 	if Profile.auto_gas and brake < 0.01:
@@ -111,11 +120,15 @@ func _input(event: InputEvent) -> void:
 			recover.emit()
 		elif event.keycode == Profile.keys.camera:
 			switch_camera.emit()
+		elif event.keycode == Profile.keys.horn:
+			honk.emit()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_Y:
 			recover.emit()
 		elif event.button_index == JOY_BUTTON_X:
 			switch_camera.emit()
+		elif event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+			honk.emit()
 	if not _touch:
 		return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -135,8 +148,11 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 		for action in _areas:
 			if _areas[action].has_point(point):
 				_touches[id] = action
-				if action == "reset" and previous != action:
-					recover.emit()
+				if previous != action:
+					if action == "reset":
+						recover.emit()
+					elif action == "horn":
+						honk.emit()
 				break
 	if previous or id in _touches:
 		get_viewport().set_input_as_handled()

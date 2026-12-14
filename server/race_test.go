@@ -7,18 +7,18 @@ import (
 )
 
 func TestRaceInputValidation(t *testing.T) {
-	valid := `{"v":1,"type":"input","seq":1,"steer":-0.35,"throttle":1,"handbrake":false}`
+	valid := `{"v":2,"type":"input","seq":1,"steer":-0.35,"throttle":1,"handbrake":false}`
 	if _, code := decode([]byte(valid)); code != "" {
 		t.Fatal(code)
 	}
 	for _, invalid := range []string{
-		`{"v":1,"type":"input","seq":0,"steer":0,"throttle":0,"handbrake":false}`,
-		`{"v":1,"type":"input","seq":1,"steer":0,"throttle":-2,"handbrake":false}`,
-		`{"v":1,"type":"input","seq":1,"steer":1.1,"throttle":0,"handbrake":false}`,
-		`{"v":1,"type":"input","seq":1,"steer":0,"throttle":1,"handbrake":false,"x":50}`,
-		`{"v":1,"type":"input","seq":1,"steer":0,"throttle":1}`,
-		`{"v":1,"type":"start","car":"grt"}`,
-		`{"v":1,"type":"reset","id":2}`,
+		`{"v":2,"type":"input","seq":0,"steer":0,"throttle":0,"handbrake":false}`,
+		`{"v":2,"type":"input","seq":1,"steer":0,"throttle":-2,"handbrake":false}`,
+		`{"v":2,"type":"input","seq":1,"steer":1.1,"throttle":0,"handbrake":false}`,
+		`{"v":2,"type":"input","seq":1,"steer":0,"throttle":1,"handbrake":false,"x":50}`,
+		`{"v":2,"type":"input","seq":1,"steer":0,"throttle":1}`,
+		`{"v":2,"type":"start","car":"grt"}`,
+		`{"v":2,"type":"reset","id":2}`,
 	} {
 		if _, code := decode([]byte(invalid)); code != "invalid_message" {
 			t.Errorf("accepted %s", invalid)
@@ -138,7 +138,7 @@ func TestRaceLifecycle(t *testing.T) {
 	a, b := newPeer(), newPeer()
 	request := func(p *peer, fields string) {
 		t.Helper()
-		cmd, code := decode([]byte(`{"v":1,` + fields + `}`))
+		cmd, code := decode([]byte(`{"v":2,` + fields + `}`))
 		if code != "" {
 			t.Fatal(code)
 		}
@@ -285,8 +285,88 @@ func TestRaceLifecycle(t *testing.T) {
 	}
 }
 
+func TestRaceHorns(t *testing.T) {
+	now := time.Now()
+	l := newLobby(2, 2)
+	a, b, other := newPeer(), newPeer(), newPeer()
+	send := func(p *peer, cmd command) {
+		t.Helper()
+		if code := l.handle(p, cmd, now); code != "" {
+			t.Fatal(code)
+		}
+	}
+	drain := func() {
+		for _, p := range []*peer{a, b, other} {
+			for len(p.out) > 0 {
+				if readQueued(t, p).Type == "horn" {
+					t.Fatal("replayed a transient horn")
+				}
+			}
+		}
+	}
+	horn := func(p *peer, audible bool) {
+		t.Helper()
+		send(p, command{Type: "horn"})
+		for _, listener := range []*peer{a, b} {
+			if audible {
+				msg := readQueued(t, listener)
+				if msg.Type != "horn" || msg.Version != 2 || msg.ID != p.seat.id || msg.RaceFrame != nil {
+					t.Fatalf("incorrect horn event %+v", msg)
+				}
+			}
+			if len(listener.out) != 0 || len(other.out) != 0 {
+				t.Fatal("unexpected or cross-room horn")
+			}
+		}
+	}
+	send(a, command{Type: "create", Name: "A"})
+	room := a.seat.room
+	send(b, command{Type: "join", Name: "B", Code: room.code})
+	send(other, command{Type: "create", Name: "Other"})
+	drain()
+	horn(a, false)
+	a.seat.ready, b.seat.ready = true, true
+	send(a, command{Type: "start"})
+	drain()
+	r := room.race
+	horn(a, true) // Countdown starts at tick zero.
+	horn(a, false)
+	horn(b, true)
+	r.tick = 59
+	horn(a, false)
+	r.tick++
+	horn(a, true)
+
+	r.tick = countdownTicks - 1
+	horn(b, true)
+	r.step()
+	horn(b, false)
+	if r.snapshot().RemainingMS != room.laps*240_000 {
+		t.Fatal("unexpected deadline at green")
+	}
+	horn(a, true)
+	send(a, command{Type: "reset"})
+	horn(a, false)
+	token := a.seat.token
+	l.detach(a, now)
+	a = newPeer()
+	send(a, command{Type: "resume", Token: token})
+	drain()
+	r.tick += 59
+	horn(a, false)
+	r.tick++
+	horn(a, true)
+	r.tick += 60
+	r.cars[0].finish(1000)
+	horn(a, false)
+	horn(b, true)
+	r.tick += 60
+	r.phase = "results"
+	horn(b, false)
+}
+
 func TestRaceTimeout(t *testing.T) {
-	r := race{track: tracks[defaultTrack], phase: "racing", tick: countdownTicks + 60*120 - 1, deadlineMS: 120000, laps: 1}
+	r := race{track: tracks[defaultTrack], phase: "racing", tick: countdownTicks + 60*lapTimeMS/1000 - 1, deadlineMS: lapTimeMS, laps: 1}
 	s := seat{id: 1, owner: newPeer(), car: cars[defaultCar]}
 	r.cars[0] = &racer{body: r.track.grid(1), seat: &s, previous: .99}
 	r.step()

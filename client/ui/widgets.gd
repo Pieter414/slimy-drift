@@ -72,6 +72,7 @@ static func centered(item: Label) -> Label:
 
 static func arrows(text: String, prev: Callable, next: Callable, pixels := 21) -> HBoxContainer:
 	var line := row(8)
+	line.set_meta("gamepad_choice", true)
 	for step in [-1, 1]:
 		if step == 1:
 			var value := centered(label(text, pixels, true))
@@ -97,6 +98,13 @@ static func labeled(title: String, field: Control, caption_width := 119) -> HBox
 
 
 static func focus(button_node: Control) -> void:
+	button_node.set_meta("gamepad_default", true)
 	# Don't paint focus rings over touch interactions.
 	if Input.get_connected_joypads().size() > 0 or Input.is_action_pressed("ui_accept"):
-		button_node.grab_focus.call_deferred()
+		_focus_visible.call_deferred(button_node)
+
+
+static func _focus_visible(button_node: Control) -> void:
+	# A second controller event can replace the whole page before the next frame.
+	if is_instance_valid(button_node) and button_node.is_visible_in_tree():
+		button_node.grab_focus()

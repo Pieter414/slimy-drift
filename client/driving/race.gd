@@ -33,12 +33,14 @@ var _air := false
 var _fall := false
 var _count := 4
 var _wrong_time := 0.0
+var _next_horn_ms := 0
 
 
 func _ready() -> void:
 	if online:
 		_id = GameSession.player_id
 		_sim = OnlineRace.new(GameSession)
+		GameSession.horn_received.connect(_rival_horn)
 	else:
 		var player := {
 			"id": _id, "online": true, "car": Profile.model, "paint": Profile.paint,
@@ -65,10 +67,11 @@ func _ready() -> void:
 		_ghost = Ghost.new(_sim.track.id, _sim.laps)
 		if Profile.persistent and _roster.size() == 1 and _ghost.read():
 			$Fleet.add_ghost(_ghost.model)
-	%HUD.setup(_sim.track.path, _sim.laps, _sim.players)
+	%HUD.setup(_sim.track, _sim.laps, _sim.players)
 	%HUD.driver = _driver
 	%HUD.frame = _sim.frame
 	%Controls.recover.connect(_recover)
+	%Controls.honk.connect(_honk)
 	%Controls.switch_camera.connect(_cycle)
 	%View.pressed.connect(_cycle)
 	%Pause.pressed.connect(toggle_pause)
@@ -81,7 +84,7 @@ func _ready() -> void:
 	%Panel.retry.connect(retry.emit)
 	%Panel.options.connect(settings_requested.emit)
 	Profile.changed.connect(_quality)
-	Sound.begin_race(_sim.track.id)
+	Sound.begin_race(_sim.track.id, _roster[_id].car)
 	_visuals(STEP)
 	reset_physics_interpolation()
 
@@ -93,6 +96,24 @@ func _quality() -> void:
 func _recover() -> void:
 	if not _paused and not _finished and _sim.frame.phase == "racing":
 		_sim.reset_car()
+
+
+func _honk() -> void:
+	var now := Time.get_ticks_msec()
+	if _paused or _finished or _results or now < _next_horn_ms:
+		return
+	_next_horn_ms = now + 1000
+	Sound.horn(_roster[_id].car)
+	if online:
+		GameSession.honk()
+
+
+func _rival_horn(id: int) -> void:
+	if _paused or _finished or _results or id not in _roster:
+		return
+	var local: Node3D = $Fleet.vehicles[_id]
+	var rival: Node3D = $Fleet.vehicles[id]
+	Sound.horn(_roster[id].car, rival.global_position - local.global_position, $Chase.global_basis.x)
 
 
 func _cycle() -> void:
@@ -143,7 +164,7 @@ func _visuals(dt: float) -> void:
 	var velocity := Vector2(_driver.vx, _driver.vz)
 	var speed := velocity.length()
 	var forward := Vector2(-sin(_driver.yaw), -cos(_driver.yaw))
-	var gear := clampi(1 + floori((speed - 2.5) / 5.7), 1, 6)
+	var gear := Sound.gear_for(speed, _roster[_id].car)
 	var focus := local.global_position
 	if _driver.fall > 0:
 		focus += local.global_basis.y * $Fleet.CENTER_HEIGHT
@@ -162,13 +183,15 @@ func _visuals(dt: float) -> void:
 	%HUD.wrong = _wrong_time > 0.42
 	%HUD.reconnecting = online and GameSession.state == "reconnecting"
 	%HUD.speed = roundi(speed * 3.6)
+	%HUD.approach(surface, velocity)
 	var path: PackedVector2Array = _sim.track.path
 	var next := path[int(_driver.gate) * (path.size() / 8)]
 	%HUD.distance = roundi(Vector2(_driver.x, _driver.z).distance_to(next))
 	%HUD.gear = -1 if velocity.dot(forward) < -0.6 else gear
 	_tags(local)
 	if not _paused and not _finished:
-		Sound.driving(dt, speed, %Controls.axes.y, _driver.drifting, gear, _driver.mass)
+		Sound.driving(dt, speed, %Controls.axes.y, _driver.drifting, gear)
+		Sound.rivals(dt, _driver, _sim.frame.cars, _roster, $Chase.global_basis.x)
 
 
 func _tags(local: Node3D) -> void:
@@ -178,9 +201,17 @@ func _tags(local: Node3D) -> void:
 			continue
 		var rival: Node3D = $Fleet.vehicles[id]
 		var above := rival.global_position + Vector3.UP * 2.95
-		# Ignore cars in the gap between the camera and the player's bumper.
+		# A car directly between the lens and our bumper can fill the view
+		# on a jump. Cull only the obstructing visual, never its collision.
 		var away := rival.global_position - local.global_position
-		if not rival.visible or away.dot($Chase.global_basis.z) > 1.7:
+		if not rival.visible:
+			continue
+		if away.dot($Chase.global_basis.z) > 1.7:
+			var sight: Vector3 = $Chase.global_position - local.global_position
+			var center := away + Vector3.UP * 1.05
+			var depth := clampf(center.dot(sight) / maxf(0.01, sight.length_squared()), 0.0, 1.0)
+			if center.distance_squared_to(sight * depth) < 2.89:
+				rival.hide()
 			continue
 		if away.length_squared() > 56.0 * 56.0 or not $Chase.is_position_in_frustum(above):
 			continue

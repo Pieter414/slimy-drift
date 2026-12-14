@@ -6,6 +6,8 @@ const (
 	gateCount      = 8
 	countdownTicks = 180
 	inputLifetime  = 18 // 300 ms at 60 Hz
+	hornCooldown   = 60 // one second, including during countdown
+	lapTimeMS      = 240_000
 )
 
 // RaceFrame is embedded in an event only on race updates, so zero-valued
@@ -63,7 +65,8 @@ type racer struct {
 	body
 	seat                       *seat
 	input                      controls
-	seq, lastInput, nextReset  int
+	seq, lastInput             int
+	nextReset, nextHorn        int
 	gates                      int
 	previous, progress, points float64
 	penaltyMS, finishMS        int
@@ -84,7 +87,7 @@ func (room *room) start() string {
 	if !ready {
 		return "not_ready"
 	}
-	r := &race{track: tracks[room.track], laps: room.laps, phase: "countdown", deadlineMS: 120000 * room.laps}
+	r := &race{track: tracks[room.track], laps: room.laps, phase: "countdown", deadlineMS: lapTimeMS * room.laps}
 	position := 0
 	for i, s := range room.seats {
 		if s != nil {

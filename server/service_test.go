@@ -70,7 +70,7 @@ func (c client) receive(kind string) event {
 	}
 	var msg event
 	if typ != websocket.MessageText || json.Unmarshal(raw, &msg) != nil || msg.Version != version || msg.Type != kind {
-		c.t.Fatalf("expected v1 %s, got %q", kind, msg.Type)
+		c.t.Fatalf("expected v%d %s, got v%d %q", version, kind, msg.Version, msg.Type)
 	}
 	if kind != "welcome" && strings.Contains(string(raw), `"token"`) {
 		c.t.Fatal("credential leaked")
@@ -100,16 +100,16 @@ func (c client) rejected(reason string) {
 func TestMultiplayer(t *testing.T) {
 	url := testServer(t)
 	a, b, other := dial(t, url), dial(t, url), dial(t, url)
-	other.send(`{"v":1,"type":"create","name":"Separate"}`)
+	other.send(`{"v":2,"type":"create","name":"Separate"}`)
 	other.receive("welcome")
 	other.receive("room")
-	a.send(`{"v":1,"type":"create","name":"Nia"}`)
+	a.send(`{"v":2,"type":"create","name":"Nia"}`)
 	host := a.receive("welcome")
 	room := a.receive("room")
 	if room.Capacity != 2 || len(room.Players) != 1 || host.ID != 1 || len(host.Token) < 20 {
 		t.Fatal("bad creator state")
 	}
-	join := `{"v":1,"type":"join","name":"Kai","code":"` + room.Code + `"}`
+	join := `{"v":2,"type":"join","name":"Kai","code":"` + room.Code + `"}`
 	b.send(join)
 	guest := b.receive("welcome")
 	for _, c := range []client{a, b} {
@@ -122,8 +122,8 @@ func TestMultiplayer(t *testing.T) {
 	full := dial(t, url)
 	full.send(join)
 	full.rejected("room_full")
-	const ready = `{"v":1,"type":"ready","ready":true,"track":"tide","laps":3}`
-	b.send(`{"v":1,"type":"ready","ready":true,"track":"grove","laps":3}`)
+	const ready = `{"v":2,"type":"ready","ready":true,"track":"tide","laps":3}`
+	b.send(`{"v":2,"type":"ready","ready":true,"track":"grove","laps":3}`)
 	if msg := b.receive("notice"); msg.Code != "settings_changed" {
 		t.Fatal("expected a private stale settings notice")
 	}
@@ -133,7 +133,7 @@ func TestMultiplayer(t *testing.T) {
 			t.Fatal("incorrect ready state")
 		}
 	}
-	a.send(`{"v":1,"type":"wave"}`)
+	a.send(`{"v":2,"type":"wave"}`)
 	for _, c := range []client{a, b} {
 		if wave := c.receive("wave"); wave.ID != host.ID {
 			t.Fatal("wave attributed to wrong user")
@@ -143,7 +143,7 @@ func TestMultiplayer(t *testing.T) {
 	if p := a.receive("room").Players[1]; p.Online || p.Ready {
 		t.Fatal("disconnected guest remained online or ready")
 	}
-	resume := `{"v":1,"type":"resume","token":"` + guest.Token + `"}`
+	resume := `{"v":2,"type":"resume","token":"` + guest.Token + `"}`
 	b = dial(t, url)
 	b.send(resume)
 	if got := b.receive("welcome"); got.ID != guest.ID {
@@ -165,7 +165,7 @@ func TestMultiplayer(t *testing.T) {
 	}
 	a.receive("room")
 	b.closed(4001, "session_replaced")
-	replacement.send(`{"v":1,"type":"leave"}`)
+	replacement.send(`{"v":2,"type":"leave"}`)
 	replacement.closed(websocket.StatusNormalClosure, "")
 	if len(a.receive("room").Players) != 1 {
 		t.Fatal("leave did not free seat")
@@ -173,7 +173,7 @@ func TestMultiplayer(t *testing.T) {
 	expired := dial(t, url)
 	expired.send(resume)
 	expired.rejected("session_expired")
-	a.send(`{"v":1,"type":"leave"}`)
+	a.send(`{"v":2,"type":"leave"}`)
 	a.closed(websocket.StatusNormalClosure, "")
 	missing := dial(t, url)
 	missing.send(join)
@@ -187,9 +187,9 @@ func TestMultiplayer(t *testing.T) {
 func TestRejectedMessages(t *testing.T) {
 	url := testServer(t)
 	for raw, code := range map[string]string{
-		`{"v":2,"type":"create","name":"X"}`:  "version_mismatch",
-		`{"v":1,"type":"ready","ready":true}`: "invalid_message",
-		`{"v":1,"type":"create","name":" "}`:  "invalid_name",
+		`{"v":1,"type":"create","name":"X"}`:  "version_mismatch",
+		`{"v":2,"type":"ready","ready":true}`: "invalid_message",
+		`{"v":2,"type":"create","name":" "}`:  "invalid_name",
 	} {
 		c := dial(t, url)
 		c.send(raw)
@@ -218,7 +218,7 @@ func TestGracefulShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := dial(t, "ws://"+addr+"/ws")
-	c.send(`{"v":1,"type":"create","name":"Rin"}`)
+	c.send(`{"v":2,"type":"create","name":"Rin"}`)
 	c.receive("welcome")
 	c.receive("room")
 	stop()
