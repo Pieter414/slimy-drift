@@ -138,7 +138,8 @@ func _draw() -> void:
 		time_ms = int(driver.finish_ms)
 	_text(Data.format_time(time_ms), Vector2(mid, top + 26), 26)
 	if driver.hits > 0:
-		_text("%d BUMPS" % driver.hits, Vector2(edge + 72, top + (223 if portrait else 96)), 19, UI.HONEY, 6)
+		var bumps := "1 BUMP" if driver.hits == 1 else "%d BUMPS" % driver.hits
+		_text(bumps, Vector2(edge + 72, top + (223 if portrait else 96)), 19, UI.HONEY, 6)
 	_draw_route()
 	_draw_speed(speed_box)
 	if reconnecting:

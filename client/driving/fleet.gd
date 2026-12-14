@@ -6,7 +6,9 @@ signal landed(id: int, power: float)
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Circuit := preload("res://client/world/circuit.gd")
 const CORNERS := [Vector2(-.86, -1.35), Vector2(.86, -1.35), Vector2(-.86, 1.35), Vector2(.86, 1.35)]
+const CENTER_HEIGHT := 0.72
 
 var vehicles := {}
 var road := {}
@@ -15,9 +17,12 @@ var _heights: PackedFloat32Array
 var _width := 0.0
 var _motion := {}
 var _ghost: Vehicle
+var _circuit: Circuit
+var _bounces := {}
 
 
-func setup(track: Dictionary, players: Array[Dictionary]) -> void:
+func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit) -> void:
+	_circuit = circuit
 	_path = track.path
 	_heights = track.heights
 	_width = track.half_width
@@ -83,7 +88,39 @@ func _project(id: int, s: Dictionary) -> Transform3D:
 		# A spinning body can rotate through a complete forward somersault.
 		pose = Basis.from_euler(Vector3(s.pitch, s.yaw, s.fall * 6.0))
 		height = s.y
+	if s.fall > 0:
+		return _tumble(id, s, pose)
+	_bounces.erase(id)
 	return Transform3D(pose, Vector3(s.x, height + 0.022, s.z))
+
+
+## Draw a single rebound without modifying the server's airborne trajectory.
+## Use the center of the chassis as its pivot so an upside-down car lands on
+## its roof. Once it hits, drag slows the horizontal slide.
+func _tumble(id: int, s: Dictionary, pose: Basis) -> Transform3D:
+	var center := Vector3(s.x, s.y + CENTER_HEIGHT, s.z)
+	var bounce: Dictionary = _bounces.get(id, {})
+	var age := 0.0
+	if not bounce.is_empty():
+		age = maxf(0.0, s.fall - bounce.time)
+		if age > 0.001:
+			var travel := (1.0 - exp(-4.0 * age)) / (4.0 * age)
+			center.x = lerpf(bounce.point.x, center.x, travel)
+			center.z = lerpf(bounce.point.z, center.z, travel)
+	var hit := _circuit.valley_surface(center)
+	if not hit.is_empty():
+		var up: Vector3 = hit.normal
+		var axes := (pose.inverse() * up).abs()
+		var radius := 0.22 + axes.dot(Vector3(0.71, 0.5, 1.57))
+		var floor_y: float = hit.position.y + radius / maxf(0.65, up.y)
+		if bounce.is_empty() and center.y <= floor_y:
+			var kick := clampf(-s.get("vy", -11.0) * 0.56, 3.5, 9.0)
+			bounce = {"point": center, "time": s.fall, "speed": kick, "y": floor_y}
+			_bounces[id] = bounce
+		if not bounce.is_empty():
+			var arc: float = bounce.y + age * (bounce.speed - 0.5 * Drive.GRAVITY * age)
+			center.y = maxf(floor_y, arc)
+	return Transform3D(pose, center - pose.y * CENTER_HEIGHT)
 
 
 func _contacts(transform_on_road: Transform3D, near: Dictionary) -> Vector4:
@@ -112,11 +149,18 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 		return
 	var prev: Dictionary = _motion[s.id]
 	var first: bool = s.id not in road
+	var bounced := _bounces.has(s.id)
 	car.transform = _project(s.id, s)
+	if not bounced and s.id in _bounces:
+		var strength: float = _bounces[s.id].speed / 9.0
+		car.crash(strength)
+		landed.emit(s.id, strength)
 	var reset: bool = first or s.penalty_ms != prev.penalty
 	if reset:
 		car.reset_physics_interpolation()
 	var velocity := Vector3(s.vx, s.vy, s.vz)
+	if s.fall > 0 and Profile.effects:
+		_circuit.props.knock(car.position + car.basis.y * CENTER_HEIGHT, velocity)
 	var local := car.basis.inverse() * velocity
 	var change: Vector3 = car.basis.inverse() * (velocity - prev.velocity)
 	var acceleration := clampf(-change.z / (dt * 18.0), -1, 1)

@@ -58,7 +58,7 @@ func _ready() -> void:
 	if cold:
 		circuit.build(_sim.track, Profile.quality)
 	circuit.set_next_gate(_gate)
-	$Fleet.setup(_sim.track, _sim.players)
+	$Fleet.setup(_sim.track, _sim.players, circuit)
 	$Fleet.hit.connect(_impact)
 	$Fleet.landed.connect(_landed)
 	if not online:
@@ -137,13 +137,17 @@ func _physics_process(dt: float) -> void:
 func _visuals(dt: float) -> void:
 	for s in _sim.frame.cars:
 		$Fleet.move_car(s, dt, s.id == _id)
+	circuit.props.step(dt)
 	var local: Node3D = $Fleet.vehicles[_id]
 	var surface: Dictionary = $Fleet.road[_id]
 	var velocity := Vector2(_driver.vx, _driver.vz)
 	var speed := velocity.length()
 	var forward := Vector2(-sin(_driver.yaw), -cos(_driver.yaw))
 	var gear := clampi(1 + floori((speed - 2.5) / 5.7), 1, 6)
-	$Chase.follow(_driver, local.global_position, surface.grade, dt, %Controls.rear)
+	var focus := local.global_position
+	if _driver.fall > 0:
+		focus += local.global_basis.y * $Fleet.CENTER_HEIGHT
+	$Chase.follow(_driver, focus, surface.grade, dt, %Controls.rear)
 	$Chase.limit_to_road(_sim.track, surface.segment)
 	if _driver.penalty_ms != _penalty:
 		$Chase.reset_physics_interpolation()

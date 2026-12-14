@@ -64,7 +64,9 @@ func results(frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool
 		title = "Personal best!"
 	elif count > 1 and me.place == 1:
 		title = "You won!"
-	var summary := "%d bumps   ·   %d drift points" % [me.hits, me.drift]
+	var bumps := "1 bump" if me.hits == 1 else "%d bumps" % me.hits
+	var points := "1 drift point" if me.drift == 1 else "%d drift points" % me.drift
+	var summary := bumps + "   ·   " + points
 	if me.penalty_ms:
 		summary += "   ·   +%ds penalty" % roundi(me.penalty_ms / 1000.0)
 	_heading(title, summary)

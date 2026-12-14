@@ -50,9 +50,9 @@ WSS. The [VPS guide](docs/deployment.md) covers that separate step.
 - Turn in early, lift before a bend, tap the handbrake to swing the tail out,
   then countersteer. The heavy Frod Bison is hard to move. The light Matsa
   Comet picks up speed quickly. The Toyoda 86B has the loosest rear end.
-- There are no guardrails. Grass slows you down. Go past it and you tumble
-  off the road. Falling or choosing **Recover** brings you back to the last
-  valid checkpoint with two seconds added.
+- There are no guardrails. Grass slows you down. Go past it and you can
+  cartwheel through a palm tree or bounce off the water. Falling or choosing
+  **Recover** brings you back to the last valid checkpoint with two seconds added.
 - Fastest adjusted time wins. Bumps and drift points are for bragging rights.
   Online, the first finisher leaves up to 30 seconds for the rest of the field.
 

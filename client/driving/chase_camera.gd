@@ -7,6 +7,7 @@ var _started := false
 var _rear := false
 var _falling := false
 var _focus := Vector3.ZERO
+var _ledge_view := Vector3.ZERO
 var _penalty := 0
 var _grade := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -24,10 +25,16 @@ func hit(power: float) -> void:
 
 func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool) -> void:
 	if s.fall > 0.0 and _started:
-		# Watch the car tumble away from the edge without tumbling with it.
-		_falling = true
-		_focus = _focus.lerp(car + Vector3.UP, 1.0 - exp(-7.0 * delta))
-		if global_position.distance_squared_to(_focus) > 0.05:
+		# Glide to the spot where the wheels left the ground. A stationary
+		# chase camera can lose the entire tumble behind the verge.
+		if not _falling:
+			_falling = true
+			var lip := Vector3(_focus.x, global_position.y, _focus.z)
+			_ledge_view = global_position.lerp(lip, 0.93) + Vector3.UP * 1.8
+		global_position = global_position.lerp(_ledge_view, 1.0 - exp(-3.8 * delta))
+		_focus = _focus.lerp(car + Vector3.UP * 0.62, 1.0 - exp(-14.0 * delta))
+		var line := _focus - global_position
+		if line.x * line.x + line.z * line.z > 0.01:
 			look_at(_focus)
 		return
 	var velocity := Vector2(s.vx, s.vz)

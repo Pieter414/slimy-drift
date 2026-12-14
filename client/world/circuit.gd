@@ -10,9 +10,13 @@ const Tidepool := preload("res://client/world/tidepool.gd")
 const Mesa := preload("res://client/world/soda_mesa.gd")
 const Pines := preload("res://client/world/moonlight_pines.gd")
 const View := preload("res://client/world/track_view.gd")
+const CrashProps := preload("res://client/world/crash_props.gd")
 const BAKED_DIR := "res://client/world/baked"
 
+var props: CrashProps
 var _view: View
+var _ground: TriangleMesh
+var _has_water := false
 
 
 func build(track: Dictionary, quality: int) -> void:
@@ -23,6 +27,18 @@ func build(track: Dictionary, quality: int) -> void:
 		_view = generate(track)
 	_view.set_quality(quality)
 	add_child(_view)
+	_ground = _view.get_node("Terrain").mesh.generate_triangle_mesh()
+	_has_water = track.id == "tide"
+	props = CrashProps.new(_view.sparse)
+
+
+## The valley is a visual landing surface after a missed corner. It has
+## no effect on track limits, checkpoints or authoritative car collisions.
+func valley_surface(point: Vector3) -> Dictionary:
+	var hit := _ground.intersect_ray(Vector3(point.x, 256.0, point.z), Vector3.DOWN)
+	if _has_water and (hit.is_empty() or hit.position.y < Terrain.WATER_Y):
+		return {"position": Vector3(point.x, Terrain.WATER_Y, point.z), "normal": Vector3.UP}
+	return hit
 
 
 func set_quality(quality: int) -> void:

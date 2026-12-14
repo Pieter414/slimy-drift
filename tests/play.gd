@@ -110,6 +110,7 @@ func _run() -> void:
 	while _game._opening:
 		await process_frame
 	_check(_game._race and _game._race._sim.frame.tick <= 3, "retry")
+	_wipeout(_game._race)
 	_game._race.quit_race.emit()
 	_check(not _game._race and menu.visible, "quit")
 	_game._back()
@@ -122,6 +123,36 @@ func _run() -> void:
 	if _errors == 0:
 		print("Scene and playback tests passed")
 	quit(1 if _errors else 0)
+
+
+func _wipeout(race: Node) -> void:
+	race.set_physics_process(false)
+	var fleet := race.get_node("Fleet")
+	var driver: Dictionary = race._driver
+	var car: Node3D = fleet.vehicles[driver.id]
+	var bounced := false
+	for i in 180:
+		race._sim.step(Vector2.ZERO, false)
+	for i in 300:
+		race._sim.step(Vector2(-1 if i >= 32 else 0, 1), false)
+		var altitude: float = driver.y
+		race._visuals(1.0 / 60.0)
+		_check(car.transform.is_finite() and driver.y == altitude, "visual pose leaves simulation intact")
+		if fleet._bounces.has(driver.id):
+			var center: Vector3 = car.position + car.basis.y * fleet.CENTER_HEIGHT
+			var surface: Dictionary = race.circuit.valley_surface(center)
+			_check(center.y >= surface.position.y, "tumble above terrain")
+			bounced = true
+		if driver.penalty_ms:
+			break
+	_check(bounced and driver.penalty_ms == 2000 and fleet._bounces.is_empty(), "bounce and recover")
+	var props = race.circuit.props
+	props.step(2.0)
+	var prop = props._cells.values().front().front()
+	props.knock(prop.rest.origin, Vector3.RIGHT * 14.0)
+	_check(prop.age == 0.0, "knock loose scenery aside")
+	props.step(2.0)
+	_check(props._moving.is_empty() and prop.age < 0, "restore scenery for the next lap")
 
 
 func _replay() -> void:
