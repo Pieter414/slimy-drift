@@ -10,6 +10,12 @@ const WHEEL_LOCK := PI * 0.5
 # above the thumb zones even with a tall landscape home indicator.
 const LEFT_HUD := 254.0
 const RIGHT_HUD := 323.0
+const MIN_SIZE := 70
+const MAX_SIZE := 140
+const GAP := 10.0
+const CENTER := 378.0 # Crew buttons, role labels and push to talk.
+const EXTRA := [["left", "right"], ["stick"], ["wheel"], ["slide"], ["slide", "gyro"]]
+const COMMON := ["reset", "horn", "drift", "gas", "brake"]
 
 
 static func touch_bounds(view_size: Vector2, safe: Vector4, mode: int, inset: int) -> Array[Rect2]:
@@ -54,3 +60,154 @@ static func areas(bounds: Array[Rect2], mode: int) -> Dictionary:
 			buttons.left = Rect2(left + Vector2(0, 88) * scale, Vector2(124, 124) * scale)
 			buttons.right = Rect2(left + Vector2(140, 88) * scale, Vector2(124, 124) * scale)
 	return buttons
+
+
+## Persist just the edits, per input mode. Each entry stores its side,
+## two offsets in unscaled logical pixels from the stock (or mirrored)
+## button, and size in percent. No screen coordinates in a driver save.
+static func clean_layouts(raw: Variant) -> Dictionary:
+	if not raw is Dictionary or raw.size() > Mode.size():
+		return {}
+	var output := {}
+	for mode in raw:
+		if not mode is String or mode not in ["0", "1", "2", "3", "4"]:
+			return {}
+		var edits: Variant = raw[mode]
+		if not edits is Dictionary or edits.size() > COMMON.size() + EXTRA[int(mode)].size():
+			return {}
+		var clean := {}
+		for key in edits:
+			if not key is String or (key not in COMMON and key not in EXTRA[int(mode)]):
+				return {}
+			var change: Variant = edits[key]
+			if not change is Array or change.size() != 4:
+				return {}
+			for value in change:
+				if not (value is int or value is float) or not is_finite(value):
+					return {}
+			if ((change[0] != 0 and change[0] != 1) or absf(change[1]) > 4096 or absf(change[2]) > 4096
+				or change[3] < MIN_SIZE or change[3] > MAX_SIZE or change[3] != roundf(change[3])):
+				return {}
+			clean[key] = [int(change[0]), float(change[1]), float(change[2]), int(change[3])]
+		if not clean.is_empty():
+			output[mode] = clean
+	return output
+
+
+static func zones(view: Vector2, safe: Vector4, bounds: Array[Rect2]) -> Array[Rect2]:
+	var gap := minf(CENTER, bounds[1].position.x - bounds[0].end.x)
+	var width := (view.x - safe.x - safe.z - gap) * 0.5
+	var available := view.y - safe.y - safe.w
+	return [
+		Rect2(safe.x, safe.y + LEFT_HUD, width, maxf(0.0, available - LEFT_HUD)),
+		Rect2(view.x - safe.z - width, safe.y + RIGHT_HUD, width, maxf(0.0, available - RIGHT_HUD)),
+	]
+
+
+static func _anchor(stock: Rect2, bounds: Array[Rect2], side: int) -> Vector2:
+	var center := stock.get_center()
+	if not bounds[side].has_point(center):
+		center.x = bounds[0].position.x + bounds[1].end.x - center.x
+	return center
+
+
+static func pack(bounds: Array[Rect2], mode: int, buttons: Dictionary) -> Dictionary:
+	var original := areas(bounds, mode)
+	var factor := bounds[0].size.x / WIDTH
+	var changes := {}
+	if factor <= 0:
+		return changes
+	var mid := (bounds[0].end.x + bounds[1].position.x) * 0.5
+	for key in original:
+		var placed: Rect2 = buttons[key]
+		var stock: Rect2 = original[key]
+		if placed.is_equal_approx(stock):
+			continue
+		var side := int(placed.get_center().x > mid)
+		var delta := (placed.get_center() - _anchor(stock, bounds, side)) / factor
+		changes[key] = [side, delta.x, delta.y, roundi(100 * placed.size.x / stock.size.x)]
+	return changes
+
+
+## Find the closest usable position. For a rectangular pad that's either
+## the desired point or the edge of a neighbor, independently on each axis.
+## The gutter accommodates the extra five-pixel hit zone on both sides.
+static func place(
+	buttons: Dictionary, key: String, wanted: Rect2, zone: Rect2, factor: float
+) -> Rect2:
+	var low := zone.position
+	var high := zone.end - wanted.size
+	if low.x > high.x or low.y > high.y:
+		return Rect2()
+	var target := wanted.position.clamp(low, high)
+	var xs := [target.x]
+	var ys := [target.y]
+	var occupied: Array[Rect2] = []
+	for other in buttons:
+		if other == key or not zone.intersects(buttons[other]):
+			continue
+		var area: Rect2 = buttons[other].grow(GAP * factor)
+		occupied.append(area.grow(-0.01))
+		for x in [area.position.x - wanted.size.x, area.end.x]:
+			if x >= low.x and x <= high.x:
+				xs.append(x)
+		for y in [area.position.y - wanted.size.y, area.end.y]:
+			if y >= low.y and y <= high.y:
+				ys.append(y)
+	var best := INF
+	var result := Rect2()
+	for x in xs:
+		for y in ys:
+			var candidate := Rect2(Vector2(x, y), wanted.size)
+			var distance := candidate.position.distance_squared_to(target)
+			if distance >= best:
+				continue
+			var valid := true
+			for block in occupied:
+				if candidate.intersects(block):
+					valid = false
+					break
+			if valid:
+				if distance == 0.0:
+					return candidate
+				best = distance
+				result = candidate
+	return result
+
+
+static func customized(
+	bounds: Array[Rect2], regions: Array[Rect2], mode: int, layouts: Dictionary
+) -> Dictionary:
+	var stock := areas(bounds, mode)
+	var edits: Dictionary = layouts.get(str(mode), {})
+	var factor := bounds[0].size.x / WIDTH
+	if edits.is_empty() or factor <= 0:
+		return stock
+	# Remove edited buttons before placing any of them, so swapping two
+	# buttons works. Changed safe insets can still require a nearby free slot.
+	var result := stock.duplicate()
+	for key in edits:
+		result.erase(key)
+	for key in edits:
+		var change: Array = edits[key]
+		var side := int(change[0])
+		var point := _anchor(stock[key], bounds, side) + Vector2(change[1], change[2]) * factor
+		var extent: Vector2 = stock[key].size * (change[3] * .01)
+		var desired := Rect2(point - extent * .5, extent)
+		var rect := place(result, key, desired, regions[side], factor)
+		if not rect.has_area():
+			# Never lose a driving control on a more compact device.
+			return stock
+		result[key] = rect
+	return result
+
+
+## Reserve space above and between the pads for the instruments and the
+## road gesture. The voice and crew bars keep their original center slot.
+static func occupied(bounds: Array[Rect2], buttons: Dictionary) -> Array[Rect2]:
+	var out := bounds.duplicate()
+	var mid := (bounds[0].end.x + bounds[1].position.x) * 0.5
+	for rect: Rect2 in buttons.values():
+		var side := int(rect.get_center().x > mid)
+		out[side] = out[side].merge(rect)
+	return out

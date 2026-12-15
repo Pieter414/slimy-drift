@@ -37,7 +37,7 @@ func _init() -> void:
 	_glass.border_color = EDGE
 
 
-func layout(parent: Control, areas: Dictionary, factor: float) -> void:
+func layout(parent: Control, areas: Dictionary, factor: float, stock: Dictionary = {}) -> void:
 	for pad in _pads.values():
 		pad.hide()
 		pad.queue_free()
@@ -47,14 +47,14 @@ func layout(parent: Control, areas: Dictionary, factor: float) -> void:
 		return
 	for key in areas:
 		var area: Rect2 = areas[key]
+		var base: Rect2 = stock.get(key, area)
 		var pad := Pad.new()
 		pad.show_behind_parent = true # The drift gesture rings sit above the controls.
 		pad.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		pad.position = area.get_center()
-		pad.scale = Vector2.ONE * scale
-		pad.draw.connect(_draw_pad.bind(pad, key, area.size / scale))
+		pad.draw.connect(_draw_pad.bind(pad, key, base.size / scale))
 		parent.add_child(pad)
 		_pads[key] = pad
+		place(key, area, base)
 		if key in ["slide", "stick", "wheel"]:
 			_indicator = Node2D.new()
 			_indicator.draw.connect(_draw_indicator.bind(key))
@@ -62,6 +62,14 @@ func layout(parent: Control, areas: Dictionary, factor: float) -> void:
 			_knob = Node2D.new()
 			_knob.draw.connect(func(): _thumb(_knob, ORIGIN, pad.active))
 			pad.add_child(_knob)
+
+
+## Resizing uses a uniform transform so the artwork, thumb travel,
+## input target and editor preview agree without rebuilding the mesh.
+func place(key: String, area: Rect2, base: Rect2) -> void:
+	var pad := _pads[key]
+	pad.position = area.get_center()
+	pad.scale = Vector2.ONE * scale * area.size.x / base.size.x
 
 
 func update(

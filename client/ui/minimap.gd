@@ -7,6 +7,7 @@ const LIGHT := Color("fdfaf0")
 
 var _route := PackedVector2Array()
 var _jumps: Array[Dictionary] = []
+var _shortcuts: Array = []
 var _zoom := 1.0
 var _target := Node2D.new()
 var _dots: Dictionary[int, Node2D] = {}
@@ -21,7 +22,7 @@ func _ready() -> void:
 	add_child(_arrow)
 
 
-func layout(bounds: Rect2, path: PackedVector2Array, jumps: Array[Dictionary]) -> void:
+func layout(bounds: Rect2, path: PackedVector2Array, jumps: Array[Dictionary], shortcuts := []) -> void:
 	var area := Rect2(path[0], Vector2.ZERO)
 	for p in path:
 		area = area.expand(p)
@@ -32,7 +33,14 @@ func layout(bounds: Rect2, path: PackedVector2Array, jumps: Array[Dictionary]) -
 		_route.append(p * _zoom)
 	_route.append(_route[0])
 	_jumps = jumps
+	_shortcuts = shortcuts
 	queue_redraw()
+
+
+func clear_drivers() -> void:
+	for dot in _dots.values():
+		dot.queue_free()
+	_dots.clear()
 
 
 func sync(driver: Dictionary, cars: Array, colors: Dictionary) -> void:
@@ -59,6 +67,11 @@ func _draw() -> void:
 	if _route.is_empty():
 		return
 	draw_polyline(_route, STROKE, 9.0, true)
+	for cut: Dictionary in _shortcuts:
+		var a := _route[int(cut.from)]
+		var b := _route[int(cut.to)]
+		draw_line(a, b, STROKE, 6.0, true)
+		draw_dashed_line(a, b, UI.MINT, 2.8, 4.0)
 	draw_polyline(_route, LIGHT, 4.0, true)
 	for jump in _jumps:
 		draw_line(_route[jump.lip], _route[jump.bank], UI.HONEY, 5.0, true)

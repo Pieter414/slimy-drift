@@ -90,6 +90,10 @@ func record(
 	for field in ["drift", "hits", "contacts", "recoveries", "honks", "airtime_ms"]:
 		totals[field] += int(driver.get(field, 0))
 	totals.drift_ms = maxi(totals.drift_ms, driver.get("drift_ms", 0))
+	# A Sudden Death survivor earns a win even if they never reach the
+	# finish line. Only completed circuits count towards lap milestones.
+	var crossed: bool = driver.finish_ms > 0 and driver.get("progress", laps) >= laps and driver.get("checkpoint", 0) == 0
+	totals.laps += laps if crossed else clampi(int(driver.get("lap", 1)) - 1, 0, laps)
 	if driver.finish_ms > 0:
 		_models[player.car] = true
 		_tracks[circuit] = true
@@ -97,7 +101,6 @@ func record(
 		totals.models = _models.size()
 		totals.finishes += 1
 		totals.time_ms += int(driver.finish_ms)
-		totals.laps += laps
 		totals.online += int(online)
 		totals.clean += int(driver.recoveries == 0)
 		if grid > 1:
@@ -105,8 +108,6 @@ func record(
 			totals.wins += int(driver.place == 1)
 			totals.podiums += int(driver.place <= 3)
 			totals.comeback = maxi(totals.comeback, driver.get("comeback", 0))
-	else:
-		totals.laps += clampi(int(driver.get("lap", 1)) - 1, 0, laps)
 	for reward in pending:
 		if earned(reward):
 			unlocked.append(reward.title)

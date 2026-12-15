@@ -1,5 +1,5 @@
 extends SceneTree
-## Real loopback v5 race. A late spectator becomes a driver without re-entering.
+## Real loopback v6 race. A late spectator becomes a driver without re-entering.
 const Session := preload("res://client/network/game_session.gd")
 const Race := preload("res://client/driving/online_race.gd")
 const Data := preload("res://client/game/catalog.gd")
@@ -30,7 +30,7 @@ func _run() -> void:
 	if not await _until("create", _host.is_host):
 		return
 	var code := _host.room_code
-	var options := {"bots": 1, "rounds": 3, "mods": 255, "swap": true, "level": 2}
+	var options := {"bots": 1, "rounds": 3, "mods": Rules.MAX_MODS, "swap": true, "level": 2}
 	_host.set_options(options)
 	if not await _until("all modifiers and rival", func(): return _host.options == options):
 		return
@@ -73,7 +73,7 @@ func _run() -> void:
 	for seat in _seats:
 		var race := Race.new(seat)
 		_races.append(race)
-		if race.track != Data.reversed.tide or race.mods != 255 or race.players.size() != 2:
+		if race.track != Data.reversed.tide or race.mods != Rules.MAX_MODS or race.players.size() != 2:
 			_fail("reverse grid or modifier mismatch")
 			return
 		if race.players[0].members != [1, 2] or not race.players[1].bot or race.frame.cars.size() != 2:
@@ -95,6 +95,8 @@ func _run() -> void:
 	if not await _until("race", func(): return _seats.all(func(s): return s.phase == "racing")):
 		return
 	_host.honk()
+	if not await _until("shared horn wave", func(): return _mate.snapshot.cars[0].blast_tick >= Race.GREEN):
+		return
 	_viewer._socket.close(-1)
 	if not await _until("watcher disconnected", func(): return _viewer.state == "reconnecting"):
 		return

@@ -20,6 +20,9 @@ class Plan:
     corners: list[tuple[float, float, float]]  # X, Z and tangent arc radius
     hills: list[tuple[float, float]]  # distance along the lap and elevation
     ramps: list[tuple[float, int]]  # lip distance in meters and missing road segments
+    shortcuts: tuple[tuple[int, int], ...] = ()  # flat start and end along one gate leg
+    hazards: tuple[tuple[str, int, int, int], ...] = ()  # type, meters, period and phase in ticks
+    crossings: tuple[tuple[int, int], ...] = ()  # both passes, in meters along the lap
 
 
 PLANS = [
@@ -242,6 +245,142 @@ PLANS = [
         ],
         [(56, 7), (880, 6), (1781, 7), (2172, 7), (2360, 6)],
     ),
+    Plan(
+        "swiss", "Swiss Cheese", 4.25,
+        [
+            (0, -125, 15), (111, -181, 16), (121, -145, 12), (63, -113, 12),
+            (87, -78, 12), (194, -200, 13), (264, -167, 15),
+            (211, -98, 12), (253, -31, 15), (200, -28, 12), (179, -78, 12),
+            (124, -44, 12), (149, -13, 12), (88, 60, 13), (111, 88, 12),
+            (203, 11, 16), (251, 57, 12), (219, 117, 12), (175, 79, 12),
+            (161, 122, 12), (216, 150, 12), (104, 193, 15), (86, 143, 12),
+            (34, 220, 12), (-81, 186, 16), (-105, 78, 15),
+            (-69, 27, 12), (-146, -29, 12), (-107, -87, 12), (-71, -41, 12),
+            (-50, -144, 13), (-27, -127, 12), (-35, 91, 13), (0, 113, 12),
+        ],
+        [
+            (0, 0), (112, 0), (405, 77), (492, 77), (652, 118), (857, 118),
+            (1070, 61), (1159, 61), (1360, 12), (1564, 12), (1681, 40), (1759, 40),
+            (1884, 67), (2092, 36), (2180, 54), (2320, 39), (2410, 39), (2570, 0),
+        ],
+        [(56, 7), (440, 7), (1109, 5), (1705, 6), (2350, 7)],
+        shortcuts=((664, 846), (1369, 1560)),
+        hazards=(("train", 180, 432, 28), ("rock", 1258, 276, 71), ("rock", 1821, 258, 19)),
+    ),
+    Plan(
+        "jakarta", "Rush Hour", 4.15,
+        [
+            (0, -122, 12), (-96, -127, 14), (-103, -80, 12), (-30, -85, 12),
+            (-32, -48, 12), (-125, -24, 12), (-111, 22, 12), (-63, 52, 12),
+            (-106, 102, 12), (-75, 127, 12), (-46, 86, 12), (-23, 116, 12),
+            (-60, 174, 12), (-186, 151, 15), (-135, 66, 12), (-190, 26, 12),
+            (-166, -108, 15), (-207, -166, 12), (-72, -150, 12), (-39, -192, 12),
+            (83, -153, 12), (37, -96, 12), (119, -81, 12), (137, -154, 12),
+            (199, -137, 12), (174, -43, 12), (59, -56, 12), (36, 12, 12),
+            (155, -8, 12), (182, 52, 12), (111, 45, 12), (125, 89, 12),
+            (73, 121, 12), (61, 45, 12), (0, 55, 12),
+        ],
+        [
+            (0, 0), (104, 0), (332, 56), (550, 56), (791, 121), (877, 121),
+            (1077, 69), (1166, 69), (1300, 45), (1440, 70), (1523, 70), (1750, 18),
+            (1932, 60), (2092, 28), (2181, 28), (2277, 10), (2460, 10), (2522, 0),
+        ],
+        [(53, 7), (820, 5), (1106, 6), (1468, 6), (2120, 5)],
+        shortcuts=((351, 541), (2283, 2454)),
+        hazards=(("traffic", 150, 426, 268), ("traffic", 1010, 342, 142), ("train", 1340, 452, 85), ("traffic", 1833, 402, 272)),
+    ),
+    Plan(
+        "dragon", "Dragon's Spine", 4.1,
+        [
+            (0, -132, 13), (82, -58, 15), (128, -89, 13), (38, -174, 13),
+            (78, -202, 13), (176, -99, 14), (161, -35, 12), (125, -59, 12),
+            (87, 8, 12), (41, -43, 12), (29, 20, 12), (93, 47, 12),
+            (159, -6, 12), (215, 34, 13), (135, 117, 13), (80, 73, 15),
+            (44, 97, 12), (159, 177, 12), (133, 214, 12), (43, 151, 13),
+            (-35, 198, 13), (-63, 146, 13), (-152, 190, 13), (-181, 152, 12),
+            (-92, 101, 13), (-97, 51, 12), (-186, 62, 12), (-150, -68, 13),
+            (-192, -90, 13), (-159, -122, 13), (-65, -92, 12),
+            (-81, 31, 13), (-42, 31, 12), (0, 62, 13),
+        ],
+        [
+            (0, 0), (108, 0), (273, 37), (368, 37), (466, 60), (540, 60),
+            (593, 50), (652, 62), (777, 62), (924, 99), (1063, 81), (1142, 81),
+            (1260, 110), (1374, 110), (1416, 117), (1530, 117), (1724, 69), (1843, 97),
+            (1943, 78), (2156, 78), (2360, 24), (2442, 24), (2547, 0),
+        ],
+        [(53, 7), (490, 7), (1091, 5), (1473, 5), (2388, 5)],
+        shortcuts=((662, 768), (1951, 2150)),
+        hazards=(("rock", 157, 264, 102), ("crumble", 1320, 644, 74), ("rock", 1840, 225, 18)),
+    ),
+    Plan(
+        "kitchen", "Kitchen Disaster", 4.25,
+        [
+            (0, -131, 14), (76, -166, 14), (154, -120, 14), (130, -37, 13),
+            (73, -54, 12), (20, -15, 12), (67, 0, 12), (117, -5, 12),
+            (89, 41, 12), (178, 50, 12), (146, 1, 12), (201, -39, 12),
+            (185, -175, 12), (223, -163, 12), (234, -9, 13), (232, 92, 14),
+            (44, 70, 13), (130, 132, 12), (87, 173, 13), (26, 129, 12),
+            (-53, 181, 13), (-118, 138, 14), (-90, 97, 12), (-69, 124, 12),
+            (-26, 74, 12), (-168, 72, 13), (-133, 14, 12), (-180, -20, 12),
+            (-125, -134, 13), (-76, -91, 13), (-37, -143, 12), (-23, -63, 12),
+            (-87, -49, 12), (-56, 14, 12), (0, 65, 13),
+        ],
+        [
+            (0, 0), (113, 0), (365, 60), (587, 60), (802, 18), (899, 18),
+            (994, 37), (1078, 37), (1338, 105), (1560, 105), (1768, 62), (1940, 62),
+            (2091, 26), (2174, 26), (2320, 56), (2550, 0),
+        ],
+        [(58, 7), (844, 6), (1024, 7), (1884, 5), (2117, 6)],
+        shortcuts=((382, 580), (1353, 1551)),
+        hazards=(("rotor", 236, 258, 93), ("rotor", 1280, 318, 187), ("rock", 2350, 234, 51)),
+    ),
+    Plan(
+        "port", "Port Panic", 4.12,
+        [
+            (0, -143, 13), (45, -154, 12), (38, -48, 12), (70, -27, 12),
+            (85, -161, 12), (122, -158, 12), (105, -32, 12), (146, -48, 12),
+            (169, -168, 15), (235, -109, 13), (199, -76, 12), (221, -11, 12),
+            (156, 2, 12), (143, 40, 12), (185, 39, 13), (191, 90, 14),
+            (236, 86, 13), (230, 137, 12), (97, 148, 15), (98, 12, 12),
+            (38, 35, 12), (55, 111, 12), (-47, 143, 13), (-45, 104, 12),
+            (-129, 141, 12), (-158, 89, 13), (-110, 38, 12), (-213, -10, 13),
+            (-174, -57, 12), (-214, -108, 12), (-149, -168, 12), (-105, -84, 12),
+            (-43, -69, 12), (-75, 58, 12), (0, 50, 12),
+        ],
+        [
+            (0, 0), (114, 0), (240, 32), (323, 14), (426, 14), (477, 24),
+            (574, 24), (733, 65), (870, 65), (983, 40), (1140, 40), (1205, 49), (1425, 49),
+            (1677, 119), (1899, 119), (2140, 58), (2250, 50), (2372, 21), (2453, 21),
+            (2550, 0),
+        ],
+        [(61, 7), (374, 5), (1232, 6), (1366, 6), (2397, 6)],
+        shortcuts=((753, 851), (1688, 1887)),
+        hazards=(("traffic", 150, 449, 60), ("bridge", 520, 722, 146), ("traffic", 950, 375, 260), ("traffic", 2065, 490, 366)),
+    ),
+    Plan(
+        "junction", "Spaghetti Junction", 4.32,
+        [
+            (0, -152, 15), (95, -182, 14), (109, -108, 12), (41, -130, 12),
+            (42, 5, 14), (264, 5, 13),
+            (274, 49, 12), (208, 47, 13), (212, -74, 15), (254, -41, 12),
+            (288, -68, 12), (293, -121, 14), (247, -107, 13), (274, -205, 14),
+            (140, -206, 16), (151, -174, 14), (190, -158, 14), (132, -84, 12),
+            (132, 59, 15), (175, 61, 15), (183, 101, 16), (242, 95, 14),
+            (242, 154, 13), (81, 144, 14), (89, 98, 15), (26, 101, 15),
+            (51, 34, 14), (6, 65, 12), (-59, 63, 12), (-45, -61, 15),
+            (-88, -55, 15), (-81, 51, 14), (-59, 106, 14), (0, 103, 13),
+        ],
+        [
+            (0, 0), (122, 0), (397, 83), (479, 83), (558, 66), (680, 66),
+            (818, 29), (878, 29), (987, 55), (1107, 55), (1170, 66), (1265, 66),
+            (1375, 89), (1493, 66), (1742, 66), (1792, 75), (1950, 75), (2039, 90),
+            (2080, 90), (2151, 80), (2229, 80), (2496, 0),
+        ],
+        [(66, 7), (425, 6), (1202, 6), (1815, 7), (2170, 6)],
+        crossings=((582, 1517), (658, 849), (2060, 2521)),
+        shortcuts=((1000, 1076), (1649, 1733)),
+        hazards=(("rotor", 185, 228, 80), ("traffic", 777, 364, 162), ("rotor", 2310, 289, 62)),
+    ),
 ]
 
 
@@ -378,6 +517,70 @@ def reverse_lip(xz: list[complex], heights: list[float], gap: int,
     return choices[min(len(choices) - 1, gap // 2)]
 
 
+def route_features(plan: Plan, xz: list[complex], heights: list[float], spacing: float,
+                   reverse: bool, ramps: list[int], landings: list[int]) -> dict:
+    """Compile both directions from the same landmarks. No gate can be skipped."""
+    features = {}
+    n = len(xz)
+    stride = n // 8
+
+    def index(distance: int) -> int:
+        i = round(distance / spacing)
+        return n - i if reverse else i
+
+    def clear(start: int, end: int) -> bool:
+        return (0 < start < end < n and start // stride == end // stride
+                and all(start > b or end < a - 6 for a, b in zip(ramps, landings)))
+
+    if plan.shortcuts:
+        cuts = []
+        for a, b in plan.shortcuts:
+            start, end = sorted((index(a), index(b)))
+            chord = abs(xz[start] - xz[end])
+            if not clear(start - 3, end + 3) or chord < 30 or chord > (end - start) * spacing - 8:
+                raise ValueError(f"Invalid shortcut at {a}–{b} in {plan.id}")
+            if any(y != heights[start] for y in heights[start:end + 1]):
+                raise ValueError(f"Shortcut must be flat at {a}–{b} in {plan.id}")
+            cuts.append({"from": start, "to": end})
+        features["shortcuts"] = sorted(cuts, key=lambda c: c["from"])
+
+    if plan.hazards:
+        hazards = []
+        for kind, distance, period, phase in plan.hazards:
+            if kind not in ("rock", "train", "traffic", "rotor", "bridge", "crumble"):
+                raise ValueError(f"Unknown hazard on {plan.id}")
+            deck = kind in ("bridge", "crumble")
+            i = index(distance) - (4 if reverse and deck else 0)
+            if not clear(i - 4, i + 4) or period < 120 or not 0 <= phase < period:
+                raise ValueError(f"Invalid hazard timing or placement at {distance} in {plan.id}")
+            if deck:
+                # The retracting spans have two-segment kickers. Allow both
+                # directions at least 36 m of level approach to build speed.
+                start, end = i - 13, i + 17
+                if (any(y != heights[i] for y in heights[start:end + 1])
+                        or abs(xz[start] - xz[end]) < (end - start) * spacing - .15):
+                    raise ValueError(f"Unsafe deck approach at {distance} in {plan.id}")
+            hazards.append(dict(kind=kind, index=i, period=period, phase=phase))
+        features["hazards"] = sorted(hazards, key=lambda h: h["index"])
+
+    if plan.crossings:
+        junctions = []
+        for a, b in plan.crossings:
+            i, j = sorted((index(a), index(b)))
+            # Rings at an overpass do not conflict with the road below.
+            margin = 5 if heights[i] == heights[j] else 1
+            if (abs(xz[i] - xz[j]) > 3 or not clear(i - margin, i + margin)
+                    or not clear(j - margin, j + margin)):
+                raise ValueError(f"Misplaced intersection at {a}–{b} in {plan.id}")
+            if any(heights[k + d] != heights[k] for k in (i, j) for d in range(-6, 7)):
+                raise ValueError(f"Crossing {a}–{b} in {plan.id} must be level")
+            if 0 < abs(heights[i] - heights[j]) < 25:
+                raise ValueError(f"Overpass at {a}–{b} in {plan.id} is too low")
+            junctions.append([i, j])
+        features["crossings"] = junctions
+    return features
+
+
 def build(plan: Plan, reverse: bool = False) -> dict:
     runs = sections(plan)
     length = sum(run.length for run in runs)
@@ -438,15 +641,18 @@ def build(plan: Plan, reverse: bool = False) -> dict:
         [coordinate(p.real), coordinate(y), coordinate(p.imag)]
         for p, y in zip(horizontal, heights)
     ]
+    features = route_features(plan, horizontal, heights, spacing, reverse, ramps, landings)
     for i, p in enumerate(horizontal):
         if i - 1 not in ramps and abs(heights[i] - heights[i - 1]) > spacing * .34:
             raise ValueError(f"Grade exceeds 34% near {i} in {plan.id}")
         for j in range(i + 10, min(count, i + count - 9)):
             if abs(p - horizontal[j]) < 2 * (plan.half_width + 2.6) + 3:
+                if any(abs(i - a) <= 8 and abs(j - b) <= 8 for a, b in features.get("crossings", [])):
+                    continue
                 raise ValueError(f"Insufficient road clearance at {i}, {j} in {plan.id}")
     print(f"{plan.name}: {count} points, {length:.0f} m, {spacing:.2f} m apart, ramps {ramps}")
     return dict(id=plan.id, name=plan.name, half_width=plan.half_width,
-                ramp_starts=ramp_starts, ramps=ramps, landings=landings, points=points)
+                ramp_starts=ramp_starts, ramps=ramps, landings=landings, points=points, **features)
 
 
 def write_catalog(output: Path, reverse: bool) -> None:

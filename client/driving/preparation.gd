@@ -25,6 +25,8 @@ func prepare(id: String, model: String, paint: int, backwards := false, style :=
 	_circuit = Circuit.new()
 	add_child(_circuit)
 	_circuit.build(track, Profile.quality)
+	_circuit.set_quality(Profile.quality, Profile.render_level(Profile.shadows),
+		Profile.render_level(Profile.reflections), Profile.particle_level())
 	var built := Time.get_ticks_msec()
 	var groups := _group_scenery()
 	var spawn_y: float = track.heights[0]
@@ -56,8 +58,9 @@ func prepare(id: String, model: String, paint: int, backwards := false, style :=
 			await get_tree().process_frame
 	var vehicle := Vehicle.new()
 	add_child(vehicle)
-	vehicle.set_effects(Profile.effects)
+	vehicle.set_effects(Profile.effects, Profile.particle_level())
 	vehicle.setup(model, Data.PAINTS[paint], false, style)
+	_circuit.apply_reflections(vehicle._paint)
 	vehicle.rotation.y = camera.rotation.y
 	vehicle.position = Vector3(0, spawn_y, 5 * sign_z)
 	progress.emit("Waking the co-driver", 0.75)

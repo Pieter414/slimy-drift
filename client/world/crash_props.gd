@@ -16,6 +16,7 @@ class Prop:
 
 var _cells := {}
 var _moving: Array[Prop] = []
+var limit := 32
 
 
 func _init(batches: Array[MultiMesh]) -> void:
@@ -49,6 +50,8 @@ func _cell(pos: Vector3) -> Vector2i:
 
 
 func knock(point: Vector3, velocity: Vector3) -> void:
+	if _moving.size() >= limit:
+		return
 	var key := _cell(point)
 	for x in range(key.x - 1, key.x + 2):
 		for z in range(key.y - 1, key.y + 2):
@@ -67,13 +70,15 @@ func knock(point: Vector3, velocity: Vector3) -> void:
 				prop.direction = impulse.normalized() if impulse.length_squared() > 0.01 else Vector3.RIGHT
 				prop.age = 0.0
 				_moving.append(prop)
+				if _moving.size() >= limit:
+					return
 
 
 func step(delta: float) -> void:
 	for i in range(_moving.size() - 1, -1, -1):
 		var prop := _moving[i]
 		prop.age += delta
-		if prop.age >= DURATION:
+		if prop.age >= DURATION or i >= limit:
 			prop.batch.set_instance_transform(prop.index, prop.rest)
 			prop.age = -1.0
 			_moving.remove_at(i)

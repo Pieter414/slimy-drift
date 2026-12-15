@@ -3,6 +3,7 @@ extends Node
 ## form without a race having to own or recreate that connection.
 const Lobby := preload("res://client/ui/lobby.tscn")
 const Options := preload("res://client/ui/settings.tscn")
+const Workshop := preload("res://client/ui/workshop.gd")
 const Tutorial := preload("res://client/ui/tutorial.gd")
 const Race := preload("res://client/driving/race.tscn")
 const Preparation := preload("res://client/driving/preparation.gd")
@@ -26,9 +27,11 @@ var _lobby: Control
 var _race: Node
 var _options: Control
 var _tutorial: Tutorial
+var _workshop: Workshop
 var _online := false
 var _opening := false
 var _launch_id := 0
+var _rivalries := {}
 var _loading_laps := 0
 var _loading_revision := 0
 var _fps_home := Vector2.ZERO
@@ -49,6 +52,7 @@ func _ready() -> void:
 	$Menu.open_replays.connect(_replays)
 	$Menu.open_settings.connect(_settings)
 	$Menu.open_guide.connect(_guide)
+	$Menu.open_workshop.connect(_edit_track)
 	$Menu.garage_closed.connect(_finish_garage)
 	GameSession.state_changed.connect(_connection)
 	GameSession.snapshot_received.connect(_on_frame)
@@ -103,6 +107,29 @@ func _load_replay(tape: Tape, driver_id := 0) -> void:
 		}, true)
 		_series = Series.new(options)
 	_begin(false)
+
+
+func _edit_track() -> void:
+	$Menu/Stage.hide()
+	_workshop = Workshop.new()
+	$Overlay.add_child(_workshop)
+	_workshop.closed.connect(func():
+		_workshop.queue_free()
+		_workshop = null
+		$Menu/Stage.show()
+		UI.focus($Menu.find_child("Workshop", true, false))
+	)
+	_workshop.trial.connect(func(id: String):
+		var config: Dictionary = $Menu.race_config()
+		config.merge({
+			"track": id, "mods": 0, "bots": 0, "rounds": 1,
+			"schedule": [], "swap": false, "laps": 1, "adaptive": false,
+			"trial": true,
+		}, true)
+		_series = Series.new(config)
+		_workshop.hide()
+		_begin(false)
+	)
 
 
 func _guide() -> void:
@@ -167,6 +194,7 @@ func _process(_delta: float) -> void:
 
 
 func _online_menu() -> void:
+	_rivalries.clear()
 	$Menu.hide()
 	_lobby = Lobby.instantiate()
 	add_child(_lobby)
@@ -259,6 +287,8 @@ func _settings() -> void:
 		return
 	var previous := get_viewport().gui_get_focus_owner()
 	_options = Options.instantiate()
+	_options.allow_restore = not _race and not _opening
+	_options.restored.connect(func(): $Menu._home())
 	$Overlay.add_child(_options)
 	_options.closed.connect(func():
 		_options = null
@@ -273,7 +303,16 @@ func _close_settings() -> void:
 
 
 func _connection() -> void:
-	if GameSession.state == "idle" or GameSession.phase == "lobby":
+	if GameSession.state == "idle":
+		_rivalries.clear()
+	elif _recorded_online and GameSession.state == "in_room" and GameSession.phase == "lobby" and Profile.share_license:
+		# Publish the credited result once. The seat may be using a different
+		# car from the one assigned by Random Garage or a shared crew.
+		for seat in GameSession.players:
+			if seat.id == GameSession.player_id and seat.get("card", {}) != Profile.license_card():
+				GameSession.choose_car(seat.car, seat.paint, seat.style)
+				break
+	if GameSession.state == "idle" or (GameSession.phase == "lobby" and GameSession.state == "in_room"):
 		_recorded_online = false
 		_online_rewards = PackedStringArray()
 	if _stage and _lobby and not _opening:
@@ -310,6 +349,8 @@ func _on_frame(_snapshot: Dictionary) -> void:
 		_lobby.remember_results(_snapshot)
 		if not _recorded_online and not GameSession.spectating:
 			_credit_online(_snapshot)
+	if GameSession.phase == "practice" and _race and _race.practice:
+		_race.update_practice(_snapshot)
 	if not _race and not _opening and _lobby:
 		_begin(true)
 
@@ -389,6 +430,7 @@ func _enter_race() -> void:
 		return
 	_race = Race.instantiate()
 	_race.online = _online
+	_race.rivalries = _rivalries
 	_race.online_rewards = _online_rewards
 	_race.series = _series
 	_race.replay = _replay
@@ -401,6 +443,10 @@ func _enter_race() -> void:
 	_race.retry.connect(_restart)
 	_race.settings_requested.connect(_settings)
 	_race.results_started.connect(_close_settings)
+	if _workshop and _series and _series.config.get("trial", false):
+		_race.results_started.connect(func():
+			_workshop.finish(_series.course().id, _race._driver.finish_ms)
+		, CONNECT_ONE_SHOT)
 	add_child(_race)
 	_show_fps()
 	_race.get_node("%Controls").use_gamepad(_gamepad.device)
@@ -452,6 +498,9 @@ func _back_to_room() -> void:
 
 
 func _quit_race() -> void:
+	if _online and GameSession.phase == "practice":
+		GameSession.practice(false)
+		return
 	var was_online := _online
 	_discard_race()
 	if was_online:
@@ -461,7 +510,9 @@ func _quit_race() -> void:
 		$Menu.show()
 		var local: bool = _series != null and not _series.config.devices.is_empty()
 		_series = null
-		if _replay:
+		if _workshop:
+			_workshop.show()
+		elif _replay:
 			_replay = null
 			_challenge = 0
 			_replays()
@@ -483,12 +534,16 @@ func _controller_screen() -> Control:
 		return _update
 	if _library:
 		return _library
+	if $Menu.visible and $Menu.planner:
+		return $Menu.planner
 	if $Menu.visible and $Menu.picker.visible:
 		return $Menu.picker
 	if %Loading.visible:
 		return %Loading
 	if is_instance_valid(_options):
 		return _options
+	if _workshop and _workshop.visible:
+		return _workshop
 	if _tutorial:
 		return _tutorial
 	if _race:
@@ -535,6 +590,8 @@ func _back() -> void:
 		_library.back()
 	elif is_instance_valid(_options):
 		_options.back()
+	elif _workshop and _workshop.visible:
+		_workshop.back()
 	elif _tutorial:
 		_tutorial.back()
 	elif _race:

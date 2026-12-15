@@ -14,7 +14,7 @@ func TestBotMatrix(t *testing.T) {
 	if os.Getenv("SLIMMY_BOT_MATRIX") != "1" {
 		t.Skip("set SLIMMY_BOT_MATRIX=1 for the full driving suite")
 	}
-	if len(tracks) < 12 || len(reverseTracks) != len(tracks) || len(cars) < 14 {
+	if len(tracks) < 18 || len(reverseTracks) != len(tracks) || len(cars) < 24 {
 		t.Fatalf("unexpected catalog sizes: %d courses, %d reverse, %d cars", len(tracks), len(reverseTracks), len(cars))
 	}
 	for name, track := range allRoutes() {
@@ -38,6 +38,13 @@ func TestBotMatrix(t *testing.T) {
 				for position := 1; position <= 2; position++ {
 					t.Run(fmt.Sprintf("chaos/%s/lane%d", id, position), func(t *testing.T) {
 						runPilotLap(t, track, id, position, direction|chaos)
+					})
+				}
+			}
+			for _, id := range []string{"grt", "tofu", "cart", "skiff"} {
+				for position := 1; position <= 2; position++ {
+					t.Run(fmt.Sprintf("coast/%s/lane%d", id, position), func(t *testing.T) {
+						runPilotLap(t, track, id, position, direction|noBrakes)
 					})
 				}
 			}

@@ -57,7 +57,7 @@ func _run() -> void:
 
 
 func _catalog() -> void:
-	_check(Data.tracks.size() == 12 and Data.cars.size() == 14, "all circuits and garage models")
+	_check(Data.tracks.size() == 18 and Data.cars.size() == 24, "all circuits and garage models")
 	var titles: Array[String] = []
 	for id in Data.tracks:
 		var song: String = root.get_node("Sound").track_title(id)

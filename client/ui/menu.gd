@@ -4,6 +4,7 @@ signal play_online
 signal open_replays
 signal open_settings
 signal open_guide
+signal open_workshop
 signal garage_closed
 
 const UI := preload("res://client/ui/widgets.gd")
@@ -12,9 +13,13 @@ const Crew := preload("res://client/game/crew.gd")
 const Courses := preload("res://client/ui/course_picker.gd")
 const RulePicker := preload("res://client/ui/rule_picker.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Planner := preload("res://client/ui/championship.gd")
 const CouchSetup := preload("res://client/ui/couch_setup.gd")
+const License := preload("res://client/ui/license.gd")
 const DriverBook := preload("res://client/ui/driver_book.gd")
 const DIFFICULTY := ["Chill", "Quick", "Wild"]
+var planner: Planner
+var _plan: Button
 var picker := RulePicker.new()
 var _page := "home"
 var _local := false
@@ -89,7 +94,13 @@ func _home() -> void:
 	var guide := UI.button("How to play", open_guide.emit, "Quiet", 49)
 	guide.name = "Guide"
 	guide.add_theme_font_size_override("font_size", 19)
-	%Page.add_child(guide)
+	var more := UI.row(12)
+	var workshop := UI.button("Track workshop", open_workshop.emit, "Quiet", 49)
+	workshop.name = "Workshop"
+	workshop.add_theme_font_size_override("font_size", 19)
+	more.add_child(UI.expand(workshop))
+	more.add_child(UI.expand(guide))
+	%Page.add_child(more)
 
 
 func _profile_name() -> String:
@@ -139,7 +150,12 @@ func _solo(local := false) -> void:
 	_rules = UI.button("Race rules", _edit_rules, "Quiet", 47)
 	_rules.name = "RaceRules"
 	_rules.add_theme_font_size_override("font_size", 19)
-	%Page.add_child(_rules)
+	var line := UI.row(8)
+	line.add_child(UI.expand(_rules))
+	_plan = UI.button("Plan GP", _plan_cup, "Quiet", 47)
+	_plan.add_theme_font_size_override("font_size", 18)
+	line.add_child(_plan)
+	%Page.add_child(line)
 	_rivals = UI.arrows("", _change_rivals.bind(-1), _change_rivals.bind(1))
 	%Page.add_child(UI.labeled("Rivals", _rivals))
 	_level = UI.arrows("", _change_level.bind(-1), _change_level.bind(1))
@@ -157,12 +173,39 @@ func _max_rivals() -> int:
 	return Crew.MAX_CARS - (_seats.devices.size() if _local and not _seats.shared else 1)
 
 
+func _plan_cup() -> void:
+	$Stage.hide()
+	planner = Planner.new()
+	add_child(planner)
+	var settings := _local_options if _local else _options
+	planner.canceled.connect(_close_plan)
+	planner.applied.connect(func(order: Array):
+		settings.schedule = order
+		settings.rounds = planner.order.size()
+		if order:
+			_choose_course(order[0], Profile.laps)
+		else:
+			_update_rivals()
+		_close_plan()
+	)
+	planner.open(Profile.track, settings.rounds, settings.get("schedule", []))
+
+
+func _close_plan() -> void:
+	planner.queue_free()
+	planner = null
+	$Stage.show()
+	_plan.grab_focus()
+
+
 func _edit_rules() -> void:
 	$Stage.hide()
 	picker.open(_local_options if _local else _options, _local and _seats.shared)
 
 
 func _save_rules(options: Dictionary) -> void:
+	if options.get("schedule", []).size() != options.rounds:
+		options.erase("schedule")
 	if _local:
 		_local_options = options
 	else:
@@ -217,13 +260,13 @@ func _update_rivals() -> void:
 	for key in ["Previous", "Next"]:
 		_level.get_node(key).disabled = bots == 0
 	var adaptive: bool = Profile.adaptive and (bots > 0 or config.drivers.size() > 1)
-	var record := Profile.best_time(Profile.track, Profile.laps, adaptive)
+	var record := Profile.best_time(Profile.track, Profile.laps, adaptive, bots > 0)
 	var rule := "Adaptive" if adaptive else ("Fixed" if bots or _local else "Time trial")
 	var series := "GP × %d" % config.rounds if config.rounds > 1 else "Single"
 	var names := Rules.names(config.mods)
 	if config.swap:
 		names.append("Hot Swap")
-	_rules.text = "Race rules   ·   %s   ·   %s" % [series, "%d active" % names.size() if names else "Classic"]
+	_rules.text = "Rules  ·  %s  ·  %s" % [series, "%d active" % names.size() if names else "Classic"]
 	_rules.tooltip_text = ", ".join(names)
 	if names:
 		_best.text = "  ·  ".join(names.slice(0, 2)) + ("  +%d" % (names.size() - 2) if names.size() > 2 else "")
@@ -235,10 +278,51 @@ func _update_rivals() -> void:
 
 
 func _choose_course(track: String, laps: int) -> void:
+	var opts := _local_options if _local else _options
+	if opts.get("schedule", []):
+		if track in Data.tracks:
+			opts.schedule[0] = track
+		else:
+			opts.erase("schedule")
 	Profile.track = track
 	Profile.laps = laps
 	_course.display(track, laps)
 	_update_rivals()
+
+
+func _license() -> void:
+	Sound.stop_preview()
+	_begin("license")
+	_header("Racing license")
+	var card := License.new()
+	%Page.add_child(card)
+	card.display(Profile.driver_name, Profile.license_card())
+	for key in ["color", "title"]:
+		var choices: Array = License.PALETTE if key == "color" else License.TITLES
+		var field: String = "license_" + key
+		var pair := UI.arrows(choices[Profile.get(field)], func(): pass, func(): pass, 18)
+		for side in ["Previous", "Next"]:
+			var change := -1 if side == "Previous" else 1
+			pair.get_node(side).pressed.connect(func():
+				var index := posmod(Profile.get(field) + change, choices.size())
+				Profile.set(field, index)
+				pair.get_node("Value").text = choices[index]
+				card.display(Profile.driver_name, Profile.license_card())
+				Profile.update()
+			)
+		%Page.add_child(pair)
+	var share := UI.button("", func(): pass, "Quiet", 48)
+	share.text = "Show in rooms   ·   " + ("On" if Profile.share_license else "Off")
+	share.pressed.connect(func():
+		Profile.share_license = not Profile.share_license
+		share.text = "Show in rooms   ·   " + ("On" if Profile.share_license else "Off")
+		Profile.update()
+	)
+	%Page.add_child(share)
+	var info := UI.label("Share these stats with everyone in your room through Live garage.", 17, false, UI.SUBTLE)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	%Page.add_child(info)
+	%Page.add_child(UI.button("Done", back, "Primary"))
 
 
 func _book(tab: int) -> void:
@@ -278,6 +362,11 @@ func garage(from_room := false) -> void:
 	var customize := UI.row()
 	customize.add_child(UI.expand(UI.button("Customize", _book.bind(0), "Quiet", 47)))
 	customize.add_child(UI.expand(UI.button("Career", _book.bind(3), "Quiet", 47)))
+	var license_button := UI.button("License", _license, "Quiet", 47)
+	license_button.name = "License"
+	customize.add_child(UI.expand(license_button))
+	for button in customize.get_children():
+		button.add_theme_font_size_override("font_size", 18)
 	%Page.add_child(customize)
 	var select := UI.button("Use this car", _choose, "Primary", 59)
 	%Page.add_child(select)
@@ -295,6 +384,8 @@ func _cycle(step: int) -> void:
 func gamepad_cycle(direction: int) -> void:
 	if _page == "garage":
 		_cycle(direction)
+	elif _page == "license":
+		garage(_from_room)
 	elif _page == "book":
 		%Page.get_child(0).gamepad_cycle(direction)
 
@@ -354,8 +445,12 @@ func _choose() -> void:
 
 
 func back() -> void:
-	if picker.visible:
+	if planner:
+		planner.back()
+	elif picker.visible:
 		picker.back()
+	elif _page == "license":
+		garage(_from_room)
 	elif _page == "book":
 		%Page.get_child(0).back()
 	elif _page == "solo" and _local:

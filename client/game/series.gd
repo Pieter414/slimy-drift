@@ -12,6 +12,11 @@ var _scored := -1
 
 func _init(options: Dictionary) -> void:
 	config = options.duplicate(true)
+	var schedule: Array = config.get("schedule", [])
+	if schedule.size() == config.rounds and config.rounds > 1:
+		course_ids = schedule.duplicate()
+		course_ids[0] = config.track
+		return
 	var pool := Data.tracks.keys()
 	pool.erase(config.track)
 	pool.shuffle()

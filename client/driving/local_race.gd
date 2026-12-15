@@ -5,6 +5,7 @@ signal sample(frame: Dictionary)
 const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
+const Chaos := preload("res://client/driving/chaos.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Pilot := preload("res://client/driving/pilot.gd")
 const Balance := preload("res://client/driving/balance.gd")
@@ -73,11 +74,12 @@ func _init(
 			p.paint = int(Data.cars[p.car].paint)
 	for p in players:
 		var s := Drive.grid(_path, p.id, track)
+		s._mods = mods # Pilots select their first input before Drive.step runs.
 		s.near = Drive.nearest(s, _path)
 		# Match every solo rival's engine to the player's choice. Keep its
 		# own chassis, steering, mass and tires. Never modify the catalog.
 		var model: Dictionary = Data.cars[p.car].duplicate()
-		if p.id > human_count:
+		if p.id > human_count and not mods & Rules.MUSICAL_CARS:
 			model.speed = Data.cars[players[0].car].speed
 			model.accel = Data.cars[players[0].car].accel
 		s.worst = 1
@@ -101,6 +103,15 @@ func set_local(index: int, axes: Vector2, drift: bool) -> void:
 func reset_car(index := 0) -> void:
 	if frame.phase == "racing" and cars[index].finish_ms == 0:
 		Drive.reset_car(cars[index], track)
+
+
+func blast(id: int) -> void:
+	if mods & Rules.EXPLOSIVE_HORN and frame.phase == "racing" and id >= 1 and id <= cars.size():
+		Chaos.blast(cars[id - 1], cars, frame.tick)
+
+
+func _model(index: int) -> Dictionary:
+	return _models[Rules.model_index(index, _models.size(), int(cars[index].lap), mods)]
 
 
 func skip_intro() -> void:
@@ -148,26 +159,37 @@ func _advance(axes: Vector2, drift: bool) -> void:
 	set_local(0, axes, drift)
 	for i in range(human_count, cars.size()):
 		if cars[i].finish_ms == 0:
-			_inputs[i] = _pilots[i - human_count].input_for(cars[i], _models[i], STEP, cars)
+			_inputs[i] = _pilots[i - human_count].input_for(cars[i], _model(i), STEP, cars)
+			if mods & Rules.RANDOM_STEERING and Rules.inverted(frame.tick - COUNTDOWN - 12):
+				_inputs[i].x *= -1.0
+	if cars.size() > 1:
+		Chaos.interactions(cars, mods)
 	for i in cars.size():
 		var s := cars[i]
 		if s.finish_ms != 0:
 			continue
 		s.throttle = _inputs[i].y
 		s.handbrake = _drift[i]
-		Drive.step(s, Balance.tuned(_models[i], s.assist), _inputs[i].y, _inputs[i].x,
+		Drive.step(s, Balance.tuned(_model(i), s.assist), _inputs[i].y, _inputs[i].x,
 			_drift[i], STEP, mods, frame.tick - COUNTDOWN)
 	for i in cars.size():
 		if cars[i].finish_ms != 0:
 			continue
 		for j in range(i + 1, cars.size()):
 			if cars[j].finish_ms == 0:
-				Drive.collide(cars[i], cars[j])
+				if Drive.collide(cars[i], cars[j]) > 0.0:
+					cars[i].impacts[cars[j].id] += 1
+					cars[j].impacts[cars[i].id] += 1
 	for s in cars:
 		if s.finish_ms != 0:
 			continue
-		s.near = Drive.nearest(s, _path, s.near.segment)
-		Drive.surface(s, track, s.near, STEP)
+		s.near = Drive.road_project(s, track, s.near.segment)
+		if s.fall == 0.0:
+			s._fall_peak = s.y
+		Drive.surface(s, track, s.near, STEP, cars.size() > 1)
+		if s.fall > 0.0:
+			s._fall_peak = maxf(s._fall_peak, s.y)
+			s.longest_fall = maxi(s.longest_fall, roundi(s._fall_peak - s.y))
 		if s.fall >= Drive.FALL_TIME:
 			Drive.reset_car(s, track, true)
 		var lap: int = s.lap

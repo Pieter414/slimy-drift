@@ -10,7 +10,17 @@
   {"id":"pony", "name":"Frod Musdang", "speed":28.61111111111111, "accel":5.22, "turn":1.91, "grip":1.37, "mass":1.09, "paint":0},
   {"id":"derby", "name":"Blitza Quicklap", "speed":28.055555555555554, "accel":5.01, "turn":2.17, "grip":1.63, "mass":1.02, "paint":2},
   {"id":"winch", "name":"Tater Tow", "speed":25.833333333333332, "accel":4.28, "turn":1.72, "grip":1.69, "mass":1.37, "paint":3},
-  {"id":"pip", "name":"Mino 1001", "speed":26.11111111111111, "accel":5.58, "turn":2.24, "grip":1.52, "mass":0.76, "paint":8},
+  {"id":"pip", "name":"Mino 1001", "speed":26.11111111111111, "accel":5.58, "turn":2.24, "grip":1.52, "mass":0.76, "paint":8, "capsule":[1.76,0.95]},
   {"id":"skiff", "name":"Bikano Skiff", "speed":26.666666666666664, "accel":4.54, "turn":1.86, "grip":1.34, "mass":0.87, "paint":6},
-  {"id":"sting", "name":"Chevvy Caramo", "speed":29.166666666666664, "accel":4.77, "turn":1.88, "grip":1.62, "mass":1.07, "paint":1}
+  {"id":"sting", "name":"Chevvy Caramo", "speed":29.166666666666664, "accel":4.77, "turn":1.88, "grip":1.62, "mass":1.07, "paint":1},
+  {"id":"rsr", "name":"Porshe 119 RS", "speed":30.833333333333332, "accel":5.36, "turn":2.02, "grip":1.49, "mass":1.04, "paint":6},
+  {"id":"bull", "name":"Lamborkini Huracan't", "speed":32.5, "accel":5.76, "turn":1.87, "grip":1.42, "mass":0.91, "paint":8},
+  {"id":"soup", "name":"Toyoda Soupra", "speed":30.27777777777778, "accel":5.29, "turn":2.14, "grip":1.29, "mass":1.05, "paint":4},
+  {"id":"brick", "name":"Volvov 420", "speed":26.944444444444443, "accel":4.62, "turn":1.83, "grip":1.64, "mass":1.31, "paint":5},
+  {"id":"peel", "name":"Peel P05", "speed":25.555555555555554, "accel":5.62, "turn":2.29, "grip":1.67, "mass":0.56, "paint":0, "capsule":[1.28,0.80]},
+  {"id":"cart", "name":"Carty McCart", "speed":26.38888888888889, "accel":5.20, "turn":2.26, "grip":1.27, "mass":0.61, "paint":2, "capsule":[1.49,0.83]},
+  {"id":"bus", "name":"Skool Bas", "speed":25.555555555555554, "accel":4.04, "turn":1.72, "grip":1.53, "mass":1.60, "paint":1, "capsule":[2.50,1.05]},
+  {"id":"fork", "name":"Forky Lift", "speed":25.27777777777778, "accel":4.39, "turn":1.86, "grip":1.68, "mass":1.47, "paint":4},
+  {"id":"sundae", "name":"Sundae Driver", "speed":26.11111111111111, "accel":4.48, "turn":1.79, "grip":1.60, "mass":1.23, "paint":7},
+  {"id":"chair", "name":"Chairman GT", "speed":28.333333333333332, "accel":5.24, "turn":2.22, "grip":1.41, "mass":0.52, "paint":3, "capsule":[1.12,0.80]}
 ]

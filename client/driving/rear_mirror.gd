@@ -15,7 +15,7 @@ func _ready() -> void:
 
 
 func configure() -> void:
-	size = SIZES[Profile.quality]
+	size = SIZES[Profile.render_level(Profile.mirror_quality)]
 	if not Profile.mirror:
 		stop()
 

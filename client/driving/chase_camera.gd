@@ -132,7 +132,7 @@ func limit_to_road(track: Dictionary, hint: int) -> void:
 	var p := global_position
 	if not _surface:
 		_surface = RoadSurface.new(track)
-	var surface := _surface.sample(Vector2(p.x, p.z), hint)
+	var surface := _surface.sample(Vector2(p.x, p.z), hint, p.y, true)
 	var overlap: float = absf(surface.offset) - track.half_width - 1.6
 	var aim := p - global_basis.z * 10.0
 	if overlap > 0:

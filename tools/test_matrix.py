@@ -50,7 +50,7 @@ class MatrixTest(unittest.TestCase):
             return scripts, shards
 
         local, whole = invoked("all")
-        self.assertFalse(whole)
+        self.assertCountEqual(whole, [(i, project.SOLO_SHARDS) for i in range(project.SOLO_SHARDS)])
         split, shards = [], []
         for row in project.matrix():
             calls, subset = invoked(row["suite"])
@@ -60,4 +60,4 @@ class MatrixTest(unittest.TestCase):
             shards.extend(subset)
         count = project.SOLO_SHARDS
         self.assertCountEqual(shards, [(number, count) for number in range(count)])
-        self.assertCountEqual(split, local + ["solo"] * (count - 1))
+        self.assertCountEqual(split, local)

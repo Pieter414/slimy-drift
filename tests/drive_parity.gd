@@ -3,6 +3,7 @@ extends SceneTree
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Chaos := preload("res://client/driving/chaos.gd")
 
 
 func _initialize() -> void:
@@ -98,8 +99,75 @@ func _initialize() -> void:
 		Drive.collide(a, b)
 		out.bumpers.append(_sample(a))
 		out.bumpers.append(_sample(b))
+	_chaos(out)
 	print("PARITY ", JSON.stringify(out, "", true, true))
 	quit()
+
+
+func _chaos(out: Dictionary) -> void:
+	const DT := 1.0 / 60.0
+	const MODS := Rules.NO_BRAKES | Rules.RANDOM_STEERING | Rules.MISSING_WHEEL | Rules.WEATHER
+	out.controls = []
+	for tick in [0, 616, 617, 796, 797, 1200, 2450, 3940]:
+		var state := Drive.spawn(Vector2.ZERO, 0)
+		state.vx = 2.0
+		state.vz = -16.0
+		state.dirt = 87
+		state.draft = 74
+		for i in 20:
+			Drive.step(state, Data.cars.grt, 1.0, .45, true, DT, MODS, tick + i)
+			if i == 7:
+				Drive.step(state, Data.cars.grt, -1.0, .35, false, DT, MODS, tick + i)
+		out.controls.append(_sample(state))
+	var a := Drive.spawn(Vector2.ZERO, 0)
+	var b := Drive.spawn(Vector2.ZERO, 0)
+	a.merge({"mass": 1.3, "hits": 4, "_forklift": true, "z": 4.85, "vz": -22.0, "_mods": Rules.GROWING}, true)
+	b.merge({"mass": .84, "vz": -12.0, "_mods": Rules.GROWING}, true)
+	Drive.collide(a, b)
+	out.forks = [_sample(a), _sample(b)]
+	out.capsules = []
+	for mode in [0, Rules.TINY, Rules.GROWING, Rules.TINY | Rules.GROWING]:
+		var small := Drive.spawn(Vector2.ZERO, 0)
+		var large := Drive.spawn(Vector2.ZERO, 0)
+		small.hits = 5
+		Drive.step(small, Data.cars.chair, 0, 0, false, DT, mode)
+		Drive.step(large, Data.cars.bus, 0, 0, false, DT, mode)
+		small.z = 3.85
+		small.vz = -16.0
+		Drive.collide(small, large)
+		out.capsules.append(_sample(small))
+		out.capsules.append(_sample(large))
+	var tail := Drive.spawn(Vector2(-.5, 12), 0)
+	var lead := Drive.spawn(Vector2.ZERO, 0)
+	var extra := Drive.spawn(Vector2(8, -9), 0)
+	tail.merge({"id": 2, "mass": Data.cars.grt.mass, "vz": -15.0}, true)
+	lead.merge({"id": 19, "mass": Data.cars.fork.mass, "vz": -18.0}, true)
+	extra.merge({"id": 29, "mass": Data.cars.bison.mass, "vx": 16.0}, true)
+	var cars := [tail, lead, extra]
+	for i in 18:
+		Chaos.interactions(cars, Rules.SHARED_FATE | Rules.EXPLOSIVE_HORN)
+	out.rope = cars.map(_sample)
+	Chaos.blast(lead, cars, 540)
+	out.pulse = cars.map(_sample)
+	var track: Dictionary = Data.tracks.tide.duplicate()
+	out.coast = []
+	for vertical in [-3.0, -7.0, -13.0]:
+		var landing := _approach(track.points, 6, 20)
+		landing.air = 0.9
+		landing.vy = vertical
+		Drive.step(landing, Data.cars.grt, 0, 0, false, DT, Rules.NO_BRAKES)
+		Drive.surface(landing, track, Drive.nearest(landing, track.path), DT)
+		out.coast.append(_sample(landing))
+	for kind in ["rock", "train", "traffic", "rotor", "bridge", "crumble"]:
+		track.hazards = [{"kind": kind, "index": 6, "period": 600, "phase": 150 if kind == "rotor" else 300}]
+		var state := _approach(track.points, 6, 18)
+		var samples := []
+		for tick in 65:
+			Drive.step(state, Data.cars.grt, 0, 0, false, DT, 0, tick)
+			Drive.surface(state, track, Drive.nearest(state, track.path), DT, true)
+			if tick % 16 == 0:
+				samples.append(_sample(state))
+		out["hazard_" + kind] = samples
 
 
 func _approach(points: Array, i: int, speed: float) -> Dictionary:
@@ -135,5 +203,5 @@ func _sample(s: Dictionary) -> Array:
 		s.x, s.z, s.vx, s.vz, s.yaw, s.yaw_rate, s.steer, s.drifting, int(s.braking),
 		s.hits, s.spin, s.stun, s.crash, s.protect,
 		s.y, s.vy, s.air, s.fall, s.pitch, int(s.offroad),
-		s.contacts, s.victims, s._victim_left
+		s.contacts, s.victims, s._victim_left, s.dirt, s.draft
 	]

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled;
+#include "res://client/world/sky_reflection.gdshaderinc"
 
 // U is lateral distance from the racing line, V follows the lap. Painting
 // directly on the road avoids depth fighting over crests and bends.
@@ -10,6 +11,8 @@ uniform vec3 curb : source_color;
 uniform bool desert;
 uniform bool night;
 uniform bool expressway;
+uniform int particle_level = 2;
+uniform vec2 precipitation = vec2(0.0); // Rain and snow, as fractions of full cover.
 varying vec2 ground_position;
 
 float grain(vec2 id) {
@@ -23,18 +26,18 @@ void vertex() {
 }
 
 // Low-contrast frozen streaks, a grazing reflection, and occasional ice crystals.
-vec3 frost(vec3 paint, float fade, vec2 uv, float facing) {
+vec3 frost(vec3 paint, float fade, vec2 uv) {
 	vec2 swept = vec2(uv.x + sin(uv.y * .083) * .36, uv.y);
 	float sheet = sin(swept.x * 2.7 + swept.y * .13);
 	float streak = smoothstep(.62, .99, sheet) * grain(floor(swept * vec2(9., .085)));
-	float reflection = pow(1. - clamp(facing, 0., 1.), 3.);
-	float sheen = .14 + .096 * sheet + .22 * reflection + streak * .15;
+	float sheen = .14 + .096 * sheet + streak * .15;
+	vec3 cool = night ? vec3(.40, .65, .88) : vec3(.56, .85, .96);
+	if (particle_level == 0) return mix(paint, cool, sheen);
 	vec2 cell = uv / 1.45;
 	float seed = grain(floor(cell));
 	vec2 offset = abs(fract(cell) - vec2(.35, .5) - vec2(.35 * fract(seed * 44.), .27 * sin(seed * 78.)));
 	float fleck = max(0., 1. - min(offset.x + offset.y * 5., offset.y + offset.x * 5.) * 6.);
-	fleck *= step(.74, seed) * smoothstep(.55, 1., sin(seed * 320. + TIME * 2.6));
-	vec3 cool = night ? vec3(.40, .65, .88) : vec3(.56, .85, .96);
+	fleck *= step(.95 - float(particle_level) * .08, seed) * smoothstep(.55, 1., sin(seed * 320. + TIME * 2.6));
 	return mix(paint, cool, sheen) + fleck * fade * vec3(.56, .72, .89);
 }
 
@@ -68,14 +71,29 @@ void fragment() {
 		float seam = 1.0 - smoothstep(.0, .025 + along_pixel * .65, joint);
 		seam *= min(1.0, .058 / along_pixel);
 		paint = vec3(.65, .438, .348) * (.94 + .10 * grain(vec2(board, 1.0)) - .35 * seam * fade);
-		paint = mix(paint, frost(paint, fade, UV, dot(VIEW, NORMAL)), .48);
+		paint = mix(paint, frost(paint, fade, UV), .48);
 	} else {
-		paint = frost(paint, fade, UV, dot(VIEW, NORMAL));
+		paint = frost(paint, fade, UV);
 		float rubber = abs(abs(UV.x + UV2.x * 2.3 - sin(UV.y * .075)) - .86);
 		float wear = smoothstep(.16, .27, abs(UV2.x));
 		paint *= 1.0 - wear * .22 * (1. - smoothstep(.08, .18 + pixel, rubber));
 	}
 	paint *= 1.0 - .23 * (1.0 - smoothstep(.7, 2.6, edge));
+	if (!launch && !landing && (precipitation.x > 0.0 || precipitation.y > 0.0)) {
+		// Keep hazard markings and lane paint clear in every phase.
+		paint *= 1. - .31 * precipitation.x;
+		float drift = .18 + .56 * (1. - smoothstep(.12, 2.8, edge - coarse));
+		float tracks = 1. - .51 * (1. - smoothstep(.15, .41 + pixel, abs(abs(UV.x) - .96)));
+		paint = mix(paint, vec3(.83, .94, 1.), precipitation.y * tracks * drift);
+	}
+	if (reflection_quality > 0 && !launch && !landing) {
+		float grazed = pow(1. - clamp(dot(VIEW, NORMAL), 0., 1.), 3.);
+		vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+		float pool = .55 + .18 * sin(UV.y * .43 + UV.x * 1.24) + .27 * coarse;
+		float gloss = (reflection_quality == 1 ? .14 : .215) + .57 * precipitation.x * pool;
+		float coating = (UV2.y > -1.5 ? .47 : 1.) * (1. - .78 * precipitation.y);
+		paint = mix(paint, mirrored_sky(ray), grazed * gloss * coating);
+	}
 	if (night) {
 		float side = UV.x > 0.0 ? 0.0 : 11.2;
 		float along = mod(UV.y + side + 11.2, 22.4) - 11.2;

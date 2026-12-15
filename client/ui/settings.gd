@@ -1,11 +1,16 @@
 extends ColorRect
 signal closed
+signal restored
+var allow_restore := true
+const SavePanel := preload("res://client/ui/save_panel.gd")
 
 const UI := preload("res://client/ui/widgets.gd")
 const MobilePreview := preload("res://client/ui/touch_preview.gd")
+const TouchEditor := preload("res://client/ui/touch_editor.gd")
+var _editor: TouchEditor
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const ReleaseCheck := preload("res://client/game/release_check.gd")
-const TABS := ["Display", "Driving", "Controls", "Mobile", "Audio"]
+const TABS := ["Display", "Driving", "Controls", "Mobile", "Audio", "Saves"]
 const MOBILE_TYPES := ["Buttons", "360° joystick", "Steering wheel", "Slide", "Gyro"]
 const MOBILE_HELP := [
 	"Hold either arrow to steer. Use the pedals for gas and brake.",
@@ -43,6 +48,8 @@ func _layout() -> void:
 
 
 func gamepad_cycle(direction: int) -> void:
+	if is_instance_valid(_editor):
+		return
 	_select(posmod(_page + direction, TABS.size()))
 	%Tabs.get_child(_page).grab_focus()
 
@@ -64,6 +71,11 @@ func _select(index: int) -> void:
 				_toggle("VSync", "vsync")
 				_toggle("Fullscreen", "fullscreen")
 			_toggle("Show FPS", "show_fps")
+			_toggle("Network details", "diagnostics")
+			_choice("Color assist", "palette", ["Standard", "Protan", "Deutan", "Tritan", "Contrast"])
+			_choice("Shadows", "shadows", ["Auto", "Off", "Low", "High"])
+			_choice("Reflections", "reflections", ["Auto", "Off", "Low", "High"])
+			_choice("Particles", "particles", ["Auto", "Off", "Low", "High"])
 			_toggle("Tire effects", "effects")
 			_info("Auto resolution adjusts the 3D view between 50% and your selected limit. It aims for 60 FPS, or 30 when capped at 30. Menus and HUD stay sharp.")
 			if _feed and _feed.available():
@@ -71,6 +83,7 @@ func _select(index: int) -> void:
 		1:
 			_choice("Camera", "camera", ["Chase", "Close", "Wide"])
 			_toggle("Rear-view mirror", "mirror")
+			_choice("Mirror detail", "mirror_quality", ["Auto", "Low", "Balanced", "High"])
 			_slider("Steering", "sensitivity", 50, 150)
 			_toggle("Camera shake", "shake")
 			_toggle("Best-time ghost", "show_ghost")
@@ -79,6 +92,7 @@ func _select(index: int) -> void:
 		2:
 			%Controls.add_child(UI.label("Gamepad", 22, true))
 			_slider("Stick deadzone", "deadzone", 0, 45)
+			_slider("Vibration", "rumble")
 			_gamepad_help()
 			%Controls.add_child(UI.label("Keyboard", 22, true))
 			for action in Profile.ACTIONS:
@@ -87,10 +101,12 @@ func _select(index: int) -> void:
 				%Controls.add_child(UI.labeled(Profile.ACTIONS[action], b, 170))
 			%Controls.add_child(UI.button("Reset bindings", _reset_keys, "", 52))
 			_info("Choose a key to rebind it. Esc cancels. Arrow keys always drive.")
+			_info("If a reset or another action changes your talk key, turn Hold to talk back on in Audio.")
 		3:
 			_choice("Touch controls", "touch", ["Auto", "On", "Off"])
 			_choice("Layout", "mobile_control", MOBILE_TYPES)
 			_slider("Edge spacing", "touch_inset")
+			%Controls.add_child(UI.button("Edit positions & sizes", _edit_touch, "Quiet", 48))
 			var preview := MobilePreview.new()
 			var row := _slider("Full turn", "gyro_lock", 12, 50, "°")
 			row.name = "GyroOptions"
@@ -107,7 +123,52 @@ func _select(index: int) -> void:
 			_slider("Music", "music")
 			_slider("Engine", "engine")
 			_slider("Effects", "sfx")
+			_voice_settings()
 			_info("Rival engines and horns follow their cars. Try headphones to hear a pass on either side.")
+		5:
+			if allow_restore and GameSession.state == "idle":
+				var saves := SavePanel.new()
+				saves.restored.connect(restored.emit)
+				%Controls.add_child(saves)
+			else:
+				_info("Return to the main menu to transfer your profile.")
+
+
+func _edit_touch() -> void:
+	if is_instance_valid(_editor):
+		return
+	var previous := get_viewport().gui_get_focus_owner()
+	_editor = TouchEditor.new()
+	_editor.closed.connect(func():
+		_editor = null
+		$Center.show()
+		_mobile_help()
+		if is_instance_valid(previous):
+			previous.grab_focus()
+	)
+	$Center.hide()
+	add_child(_editor)
+
+
+func _voice_settings() -> void:
+	%Controls.add_child(UI.label("Nearby drivers", 22, true))
+	_choice("Proximity chat", "voice_mode", ["Off", "Listen", "Hold to talk"])
+	_slider("Voice level", "voice_level")
+	_info("Online only, within 60 m. Hold %s, D-pad up or the talk button to use the mic. Audio passes through the room server. The game keeps it out of replays. Other drivers may record you." % OS.get_keycode_string(Profile.keys.talk))
+	if GameSession.state != "in_room":
+		return
+	for driver in GameSession.players:
+		var id := int(driver.id)
+		if id == GameSession.player_id:
+			continue
+		var button := UI.button("Unmute" if GameSession.muted(id) else "Mute", _mute.bind(id), "Quiet", 44)
+		button.name = "Mute%d" % id
+		%Controls.add_child(UI.labeled(GameSession.voice_labels.get(id, driver.name), button, 174))
+
+
+func _mute(id: int) -> void:
+	GameSession.toggle_mute(id)
+	%Controls.find_child("Mute%d" % id, true, false).text = "Unmute" if GameSession.muted(id) else "Mute"
 
 
 func _update_controls() -> void:
@@ -149,7 +210,7 @@ func _gamepad_help() -> void:
 	for pair in [
 		["Left stick / D-pad", "Steer or navigate"], ["RT / LT", "Gas / brake or reverse"],
 		["A", "Handbrake or select"], ["X / Y", "Camera / recover"],
-		["LB / RB", "Horn / look back"], ["Start / B", "Pause / back"],
+		["LB / RB", "Horn / look back"], ["D-pad up", "Hold to talk online"], ["Start / B", "Pause / back"],
 	]:
 		var line := UI.row()
 		line.add_child(UI.expand(UI.label(pair[0], 17, true, UI.PURPLE)))
@@ -166,6 +227,8 @@ func _info(message: String) -> void:
 
 
 func _mobile_help() -> void:
+	if not is_inside_tree() or not is_node_ready() or not get_node_or_null("%Controls"):
+		return
 	var preview := %Controls.get_node_or_null("MobilePreview") as MobilePreview
 	if not preview or _page != 3:
 		return
@@ -196,7 +259,7 @@ func _mobile_help() -> void:
 
 func _apply(property: String, value: Variant) -> void:
 	Profile.set(property, value)
-	if property in ["quality", "resolution", "auto_resolution", "frame_limit", "vsync", "fullscreen"]:
+	if property in ["quality", "resolution", "auto_resolution", "frame_limit", "vsync", "fullscreen", "shadows", "palette"]:
 		Profile.apply_graphics()
 	Profile.update()
 
@@ -288,7 +351,7 @@ func _cancel_listen() -> void:
 
 
 func _reset_keys() -> void:
-	Profile.keys = Profile.DEFAULT_KEYS.duplicate()
+	Profile.set_bindings(Profile.DEFAULT_KEYS.duplicate())
 	Profile.update()
 	_select(_page)
 
@@ -300,7 +363,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if event.keycode == KEY_ESCAPE:
 			_cancel_listen()
-		elif event.keycode not in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_NONE]:
+		elif Profile.can_bind(event.keycode):
 			Profile.bind(_rebinding, event.keycode)
 			_select(_page)
 	elif event.is_action_pressed("ui_cancel"):
@@ -309,13 +372,17 @@ func _input(event: InputEvent) -> void:
 
 
 func back() -> void:
-	if _rebinding.is_empty():
+	if is_instance_valid(_editor):
+		_editor.close()
+	elif _rebinding.is_empty():
 		close()
 	else:
 		_cancel_listen()
 
 
 func close() -> void:
+	if is_instance_valid(_editor):
+		_editor.close()
 	_cancel_listen()
 	Profile.save()
 	hide()

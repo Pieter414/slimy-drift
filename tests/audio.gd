@@ -171,6 +171,12 @@ func _traffic() -> void:
 	_check(_sound._horn.stream == _sound._horns.grt, "Local horn interrupted")
 	_check(left.horn.bus == left.bus and right.horn.bus == right.bus, "Horns not attached to cars")
 	_check(left.horn.volume_db > right.horn.volume_db, "Horn distance attenuation")
+	roster[3].car = "chair"
+	_sound.update_model("sundae")
+	_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
+	_check(_sound._motor.stream == _sound._engines.sundae, "Swap local engine at lap boundary")
+	_check(left == _sound._sources[3] and left.stream == _sound._engines.chair, "Swap rival engine in place")
+	_check(left.horn.playing and _sound._horn.playing, "Lap swap cut off horns")
 	cars[1].x = 4
 	cars[1].vx = -22
 	cars[2].x = -5
@@ -205,6 +211,7 @@ func _spectator() -> void:
 	var theme = _sound._music.stream
 	_sound.silence_car()
 	_sound.silence_car()
+	_sound.update_model("cart")
 	_sound.horn("bison")
 	_sound.driving(STEP, 20., 1., .35, 3)
 	_check(_sound._sources.is_empty() and not _sound._motor.playing, "No remaining targets")

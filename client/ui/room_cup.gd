@@ -1,5 +1,7 @@
 extends "res://client/ui/room_page.gd"
 ## A point belongs to a seat, so switching captain does not erase results.
+signal plan
+var _edit: Button
 var _table := UI.column(5)
 var _schedule := UI.column(6)
 var _scroll := ScrollContainer.new()
@@ -36,6 +38,8 @@ func _build() -> void:
 		scores.append(str(n))
 	var scoring := UI.label("Points by finish  ·  %s    DNF  0" % "   ".join(scores), 17, true, UI.PURPLE)
 	footer.add_child(UI.expand(scoring))
+	_edit = UI.button("Plan GP", plan.emit, "Quiet", 50)
+	footer.add_child(_edit)
 	_restart = UI.button("Restart series", _reset, "Quiet", 50)
 	_restart.name = "RestartSeries"
 	footer.add_child(_restart)
@@ -47,6 +51,7 @@ func refresh() -> void:
 	var table: Array = cup.standings
 	var rounds: int = cup.rounds
 	detail.text = "Round %d of %d   ·   Most points wins. Race wins break ties." % [cup.round, rounds]
+	_edit.visible = GameSession.is_host()
 	_restart.visible = GameSession.is_host() and cup.round > 1
 	if not _restart.visible:
 		_confirm = false
@@ -55,10 +60,12 @@ func refresh() -> void:
 	for i in rounds:
 		var current: bool = i == cup.round - 1
 		var label := "To be drawn"
+		if i < cup.get("schedule", []).size():
+			label = Data.route(cup.schedule[i]).name
 		if current:
-			label = Data.tracks[GameSession.track_id].name + "   ·   Up next"
+			label = Data.route(GameSession.track_id).name + "   ·   Up next"
 		elif i < cup.played.size():
-			label = Data.tracks[cup.played[i]].name
+			label = Data.route(cup.played[i]).name
 		var line := UI.label("%02d     %s" % [i + 1, label], 18, current, UI.PURPLE if current else UI.INK)
 		if i >= cup.round:
 			line.modulate.a = 0.65

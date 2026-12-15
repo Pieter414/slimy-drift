@@ -157,6 +157,7 @@ func (r *room) drive(s *seat, cmd command) {
 		if r.race.tick >= p.nextHorn {
 			p.nextHorn = r.race.tick + hornCooldown
 			d.honks++
+			r.race.blast(d)
 			r.broadcast(event{Type: "horn", ID: s.id})
 		}
 	case "call":

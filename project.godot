@@ -11,12 +11,16 @@ config_version=5
 [application]
 
 config/name="Slimmy Drift"
-config/version="0.5.0"
+config/version="0.6.0"
 run/main_scene="res://client/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.141, 0.106, 0.282, 1)
 boot_splash/image="res://client/boot.png"
 config/icon="res://client/slime.svg"
+
+[audio]
+
+driver/enable_input=true
 
 [autoload]
 

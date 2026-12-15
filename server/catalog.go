@@ -22,6 +22,7 @@ type carSpec struct {
 	ID                             string
 	Speed, Accel, Turn, Grip, Mass float64
 	Paint                          int
+	Capsule                        [2]float64 // optional half length and bumper radius in metres
 }
 
 type segment struct {
@@ -38,6 +39,8 @@ type circuit struct {
 	RampStarts []int `json:"ramp_starts"`
 	Ramps      []int
 	Landings   []int
+	Shortcuts  []shortcut
+	Hazards    []hazard
 	segments   []segment
 	spacing    float64
 	limits     []float64
@@ -48,6 +51,7 @@ type projection struct {
 	offset, progress float64
 	height, slope    float64
 	segment          int
+	shortcut         bool
 }
 
 var cars, tracks, reverseTracks = readCatalog()
@@ -70,6 +74,10 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit, map[string]*circui
 	cars := make(map[string]*carSpec)
 	for i := range models {
 		m := &models[i]
+		if m.Capsule != [2]float64{} && (m.Capsule[0] < m.Capsule[1] || m.Capsule[0] > 3 ||
+			m.Capsule[1] < .5 || m.Capsule[1] > 1.5) {
+			panic(fmt.Sprintf("invalid capsule on %q", m.ID))
+		}
 		if m.ID == "" || cars[m.ID] != nil || m.Accel <= 0 || m.Turn <= 0 || m.Speed <= 0 ||
 			m.Grip <= 0 || m.Mass <= 0 || m.Paint < 0 || m.Paint > maxPaint {
 			panic(fmt.Sprintf("invalid or duplicate car %q", m.ID))
@@ -143,6 +151,7 @@ func circuits(paths []circuit) map[string]*circuit {
 			}
 		}
 		path.spacing /= float64(len(path.Points))
+		path.checkFeatures()
 		path.limits = path.speedPlan()
 		tracks[path.ID] = path
 	}

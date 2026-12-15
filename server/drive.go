@@ -5,17 +5,18 @@ import "math"
 // Keep the fixed-step model in sync with client/driving/drive_model.gd.
 // Coordinates are XZ meters. Godot's positive Y rotation turns left.
 const (
-	dt           = 1.0 / 60
-	axle         = 1.35 // meters from the center of mass to each axle
-	radius       = 1.05
-	shoulder     = 2.6
-	gravity      = 20.0
-	roadGravity  = 2.0 // Reduced so every car can still climb.
-	fallTime     = 1.35
-	iceGrip      = .23
-	brake        = 13.0 // m/s² before drag
-	tinyScale    = .62
-	weatherTicks = 15 * 60
+	dt              = 1.0 / 60
+	axle            = 1.35 // meters from the center of mass to each axle
+	radius          = 1.05
+	shoulder        = 2.6
+	gravity         = 20.0
+	roadGravity     = 2.0 // Reduced so every car can still climb.
+	fallTime        = 1.35
+	iceGrip         = .23
+	brake           = 13.0 // m/s² before drag
+	tinyScale       = .62
+	weatherTicks    = 15 * 60
+	transitionTicks = 5 * 60
 )
 
 type vec struct{ x, z float64 }
@@ -50,6 +51,7 @@ type body struct {
 	offroad                    bool
 	yaw, yawRate, steer        float64
 	mass                       float64
+	capsule                    [2]float64
 	spin, stun, protect, crash float64
 	drifting                   float64
 	braking                    bool
@@ -57,6 +59,8 @@ type body struct {
 	mods, elapsed              int
 	contacts, victims          int
 	victimTicks                int
+	dirt, draft                int
+	forklift, hazards          bool
 }
 
 // Weather uses ticks since the green light. One deterministic clock
@@ -71,8 +75,37 @@ func wind(tick int) vec {
 	return vec{1.14 * math.Sin(t*1.25), .84 * math.Cos(t*.9)}
 }
 
+func weatherBlend(tick int) float64 {
+	t := min(1., float64(max(0, tick)%weatherTicks)/transitionTicks)
+	return t * t * (3 - 2*t)
+}
+
+// Fade both grip and crosswind on the visual weather clock. The first
+// shower arrives gradually after the green light, starting from clear.
+func weatherForces(tick int) (loss, windFactor float64) {
+	stage := weather(tick)
+	prev := (stage + 4) % 5
+	blend := weatherBlend(tick)
+	reductions := [...]float64{0, .15, .32, 0, 0}
+	loss = reductions[prev]*(1-blend) + reductions[stage]*blend
+	if stage == 4 {
+		windFactor = blend
+	} else if prev == 4 {
+		windFactor = 1 - blend
+	}
+	return
+}
+
 func (b *body) drive(car *carSpec, in controls) {
 	b.mass = car.Mass
+	b.capsule = car.Capsule
+	b.forklift = car.ID == "fork"
+	if b.mods&randomSteering != 0 && inverted(b.elapsed) {
+		in.steer *= -1
+	}
+	if b.mods&noBrakes != 0 {
+		in.handbrake = false
+	}
 	b.lastPos = b.pos
 	b.lastY = b.y
 	b.victimTicks = max(0, b.victimTicks-1)
@@ -107,6 +140,15 @@ func (b *body) drive(car *carSpec, in controls) {
 
 	f := forward(b.yaw)
 	longitudinal, lateral := b.vel.dot(f), b.vel.dot(f.right())
+	// Keep reverse available from rest, never as a substitute brake.
+	if b.mods&noBrakes != 0 && in.throttle*longitudinal < 0 && math.Abs(longitudinal) > .25 {
+		in.throttle = 0
+	}
+	if b.offroad {
+		b.dirt = dirtTicks
+	} else {
+		b.dirt = max(0, b.dirt-1)
+	}
 	omega := -b.yawRate // positive when steering right
 	speed := math.Abs(longitudinal)
 	motion := math.Sqrt(longitudinal*longitudinal + lateral*lateral)
@@ -128,6 +170,9 @@ func (b *body) drive(car *carSpec, in controls) {
 		drag = -car.Accel * (.60*max(0, -in.throttle)*reverse + .02*speed/12)
 	}
 	thrust := drive - clamp(drag, -40, 40)
+	if b.draft > 0 && in.throttle > 0 && !opposite && !b.offroad {
+		thrust += in.throttle * 1.65 * float64(b.draft) / draftTicks
+	}
 	if b.offroad {
 		if !opposite {
 			thrust -= drive * .45
@@ -153,13 +198,16 @@ func (b *body) drive(car *carSpec, in controls) {
 	if b.mods&blackIce != 0 {
 		grip *= 1 - .82*slip
 	}
+	if b.dirt > 0 && !b.offroad {
+		// Mud sticks to the tires on the way back onto the road. Keep
+		// a little bite at walking pace so an uphill hairpin is recoverable.
+		grip *= 1 - .24*slip*float64(b.dirt)/dirtTicks
+	}
+	windFactor := 0.0
 	if b.mods&unstableWeather != 0 {
-		switch weather(b.elapsed) {
-		case 1:
-			grip *= 1 - .15*slip
-		case 2:
-			grip *= 1 - .32*slip
-		}
+		loss, gust := weatherForces(b.elapsed)
+		grip *= 1 - loss*slip
+		windFactor = gust
 	}
 	if b.stun > 0 {
 		grip *= .18
@@ -173,6 +221,12 @@ func (b *body) drive(car *carSpec, in controls) {
 	front := -grip * clamp(frontSlip*rolling, -9, 9) * (1 + transfer)
 	rear := -grip * clamp(rearSlip*rolling, -9, 9) * (1 - transfer)
 	target := wheel * longitudinal / (2 * axle)
+	if b.mods&missingWheel != 0 {
+		// Less side bite at the rear and a small tug toward the bare
+		// right axle when the driver gets back on the power.
+		rear *= .52
+		target += .085 * max(0, in.throttle) * clamp(longitudinal/12, -1, 1)
+	}
 	assist := 1.35
 	if sliding {
 		// Locked rear wheels allow full rotations even as the chassis
@@ -195,6 +249,11 @@ func (b *body) drive(car *carSpec, in controls) {
 		longitudinal = 0
 	}
 	losses := math.Abs(front*wheel) * .18
+	if b.mods&noBrakes != 0 && in.throttle == 0 {
+		// Lower gearing lets every driver lift before a corner. Even at speed
+		// this sheds only a fraction of the usual 13 m/s² braking force.
+		losses += 1.6 * min(1, motion/6)
+	}
 	if math.Abs(in.throttle) < .01 {
 		losses += .18
 	}
@@ -212,8 +271,8 @@ func (b *body) drive(car *carSpec, in controls) {
 		longitudinal = math.Sqrt(longitudinal*longitudinal + retained*max(0, sideEnergy-lateral*lateral))
 	}
 	b.vel = f.mul(longitudinal).add(f.right().mul(lateral))
-	if b.mods&unstableWeather != 0 && weather(b.elapsed) == 4 {
-		b.vel = b.vel.add(wind(b.elapsed).mul(dt * clamp((motion-4)/8, 0, 1)))
+	if windFactor > 0 {
+		b.vel = b.vel.add(wind(b.elapsed).mul(dt * windFactor * clamp((motion-4)/8, 0, 1)))
 	}
 	b.pos = b.pos.add(b.vel.mul(dt))
 	b.drifting = 0
@@ -332,7 +391,10 @@ func (b *body) surface(track *circuit, near projection) {
 			b.pitch = wrap(b.pitch-5.5*dt+math.Pi, 2*math.Pi) - math.Pi
 		}
 	}
-	if b.rampContact(track, near, along) || b.fall > 0 {
+	if b.hazards && !near.shortcut && b.fall == 0 && b.hazardContact(track, near, along) {
+		return
+	}
+	if !near.shortcut && b.rampContact(track, near, along) || b.fall > 0 {
 		return
 	}
 	if b.air > 0 && b.y > near.height {
@@ -347,45 +409,58 @@ func (b *body) surface(track *circuit, near projection) {
 	}
 	// Use the road tangent even in reverse and sideways. Fade below walking
 	// pace so a stopped car stays put at a checkpoint.
-	if accel := track.segments[near.segment].roadAccel; b.air == 0 && accel != 0 {
+	if accel := track.segments[near.segment].roadAccel; !near.shortcut && b.air == 0 && accel != 0 {
 		change := accel * min(1, b.vel.length()/2) * dt
 		b.vel = b.vel.add(near.tangent.mul(change))
 		along += change
+	}
+	if b.mods&noBrakes != 0 && b.air > 0 && b.vy < -4 {
+		// A hard touchdown scrubs speed after a mandatory fast jump.
+		b.vel = b.vel.mul(max(.5, 1+.045*b.vy))
+		along = b.vel.dot(near.tangent)
 	}
 	b.air, b.y, b.vy = 0, near.height, along*near.slope
 	b.pitch = math.Atan(near.slope * forward(b.yaw).dot(near.tangent))
 	b.offroad = offset > track.HalfWidth
 }
 
-// Cars are 4.1 m capsules with a two-meter spine. The shortest distance
-// between spines determines the collision normal even for a side swipe.
-func collide(a, b *body) {
-	scale := 1.0
-	if a.mods&tinyTrouble != 0 {
-		scale = tinyScale
+// The stock car is a 4.1 m capsule with a two-metre spine. A microcar
+// should not get hit in empty space or disappear inside a bus. Scale
+// the rounded ends and the spine together for Tiny and Growing Cars.
+func (b *body) dimensions(scale float64) (spine, bumper float64) {
+	if b.capsule[0] == 0 {
+		return scale, radius * scale
 	}
-	if a.fall > 0 || b.fall > 0 || a.protect > .5 || b.protect > .5 || math.Abs(a.y-b.y) > 1.55*scale {
+	return (b.capsule[0] - b.capsule[1]) * scale, b.capsule[1] * scale
+}
+
+func collide(a, b *body) {
+	sizeA, sizeB := a.scale(), b.scale()
+	if a.fall > 0 || b.fall > 0 || a.protect > .5 || b.protect > .5 || math.Abs(a.y-b.y) > 1.55*max(sizeA, sizeB) {
 		return
 	}
 	delta := b.pos.sub(a.pos)
-	if delta.dot(delta) > 17 {
+	spineA, bumperA := a.dimensions(sizeA)
+	spineB, bumperB := b.dimensions(sizeB)
+	reach := spineA + spineB + bumperA + bumperB
+	if delta.dot(delta) > reach*reach {
 		return
 	}
 	fa, fb := forward(a.yaw), forward(b.yaw)
 	closest := delta
-	for _, end := range []float64{-scale, scale} {
-		offset := delta.sub(fa.mul(end))
-		candidate := offset.sub(fb.mul(clamp(fb.dot(offset), -scale, scale)))
+	for _, end := range []float64{-1, 1} {
+		offset := delta.sub(fa.mul(end * spineA))
+		candidate := offset.sub(fb.mul(clamp(fb.dot(offset), -spineB, spineB)))
 		if candidate.dot(candidate) < closest.dot(closest) {
 			closest = candidate
 		}
-		offset = delta.add(fb.mul(end))
-		candidate = offset.sub(fa.mul(clamp(fa.dot(offset), -scale, scale)))
+		offset = delta.add(fb.mul(end * spineB))
+		candidate = offset.sub(fa.mul(clamp(fa.dot(offset), -spineA, spineA)))
 		if candidate.dot(candidate) < closest.dot(closest) {
 			closest = candidate
 		}
 	}
-	overlap := 2*radius*scale - closest.length()
+	overlap := bumperA + bumperB - closest.length()
 	if overlap <= 0 {
 		return
 	}
@@ -442,6 +517,11 @@ func ram(attacker, victim *body, normal vec, power float64) {
 		shove *= 3
 	}
 	victim.vel = victim.vel.add(normal.right().mul(direction * 4.5 * shove))
+	if attacker.forklift && forward(attacker.yaw).dot(normal) > .6 && victim.air == 0 {
+		// A head-on fork engagement lifts the victim; a side swipe still
+		// behaves like any other car. The normal flight model takes over.
+		victim.air, victim.vy = dt, 4.5+5*power
+	}
 	attacker.hits++
 	attacker.contacts++
 	victim.contacts++

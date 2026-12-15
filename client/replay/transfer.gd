@@ -8,6 +8,10 @@ const Tape := preload("res://client/replay/tape.gd")
 const Library := preload("res://client/replay/library.gd")
 const PREFIX := "SLIMMY-REPLAY:"
 const TYPE := "application/octet-stream"
+var extension := "sdr"
+var description := "replay"
+var prefix := PREFIX
+var limit := Tape.MAX_BYTES
 var _dialog: FileDialog
 var _input: JavaScriptObject
 var _reader: JavaScriptObject
@@ -51,8 +55,8 @@ func _native_dialog(data := PackedByteArray(), suggested := "") -> void:
 	_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_dialog.use_native_dialog = true
 	_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
-	_dialog.title = "Export replay" if save else "Import replay"
-	_dialog.add_filter("*.sdr", "Slimmy Drift replay", TYPE if OS.get_name() == "Android" else "")
+	_dialog.title = ("Export " if save else "Import ") + description
+	_dialog.add_filter("*." + extension, "Slimmy Drift " + description, TYPE if OS.get_name() == "Android" else "")
 	if OS.has_feature("pc"):
 		var downloads := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
 		if DirAccess.dir_exists_absolute(downloads):
@@ -73,20 +77,21 @@ func _dismiss() -> void:
 func _picked(path: String, data: PackedByteArray) -> void:
 	_dismiss()
 	if data.is_empty():
-		_accept(Library.read_file(path))
+		_accept(Library.read_file(path, limit))
 		return
 	# SAF picks an opaque document URI. On desktops keep the exact confirmed
 	# destination and avoid silently changing a different file's extension.
-	if not path.begins_with("content://") and path.get_extension().to_lower() != "sdr":
-		status.emit("Choose a file name ending in .sdr.")
+	if not path.begins_with("content://") and path.get_extension().to_lower() != extension:
+		status.emit("Choose a file name ending in .%s." % extension)
 		return
 	var result := Library.write_file(path, data)
-	status.emit("Replay exported. Send the .sdr file to a friend." if result == OK else Library.message(result))
+	var msg := "Replay exported. Send the .sdr file to a friend." if extension == "sdr" else "Profile backup exported."
+	status.emit(msg if result == OK else "Couldn’t export. Check storage and file access.")
 
 
 func _accept(data: PackedByteArray) -> void:
-	if data.is_empty() or data.size() > Tape.MAX_BYTES:
-		status.emit(Library.message(ERR_FILE_CANT_READ))
+	if data.is_empty() or data.size() > limit:
+		status.emit(Library.message(ERR_FILE_CANT_READ) if extension == "sdr" else "Choose a valid .sdsave file up to 128 KiB.")
 	else:
 		selected.emit(data)
 
@@ -99,7 +104,7 @@ func _web_pick() -> void:
 		return
 	_input = document.createElement("input")
 	_input.type = "file"
-	_input.accept = ".sdr," + TYPE
+	_input.accept = "." + extension + "," + TYPE
 	_input.hidden = true
 	_input.onchange = _callback(_web_file)
 	_input.oncancel = _callback(_web_cancel)
@@ -118,7 +123,7 @@ func _web_file(_args: Array) -> void:
 		_clear_web()
 		return
 	var file: JavaScriptObject = _input.files.item(0)
-	if not file or file.size <= 0 or file.size > Tape.MAX_BYTES:
+	if not file or file.size <= 0 or file.size > limit:
 		_web_error([])
 		return
 	_reader = JavaScriptBridge.create_object("FileReader")
@@ -133,7 +138,7 @@ func _web_loaded(_args: Array) -> void:
 		return
 	var buffer: JavaScriptObject = _reader.result
 	var data := PackedByteArray()
-	if buffer and JavaScriptBridge.is_js_buffer(buffer) and buffer.byteLength <= Tape.MAX_BYTES:
+	if buffer and JavaScriptBridge.is_js_buffer(buffer) and buffer.byteLength <= limit:
 		data = JavaScriptBridge.js_buffer_to_packed_byte_array(buffer)
 	_clear_web()
 	_accept(data)
@@ -141,7 +146,7 @@ func _web_loaded(_args: Array) -> void:
 
 func _web_error(_args: Array) -> void:
 	_clear_web()
-	status.emit(Library.message(ERR_FILE_CANT_READ))
+	status.emit(Library.message(ERR_FILE_CANT_READ) if extension == "sdr" else "Choose a valid .sdsave file up to 128 KiB.")
 
 
 func _web_cancel(_args: Array) -> void:
@@ -201,7 +206,7 @@ static func parse_code(value: String) -> PackedByteArray:
 
 
 func copy(data: PackedByteArray) -> void:
-	var text := code(data)
+	var text := prefix + Marshalls.raw_to_base64(data) if data.size() <= limit else ""
 	if OS.has_feature("web"):
 		var clipboard: JavaScriptObject = JavaScriptBridge.get_interface("navigator").clipboard
 		_wait_for_clipboard(clipboard.writeText(text), _copied)
@@ -212,7 +217,7 @@ func copy(data: PackedByteArray) -> void:
 
 func _copied(_args: Array) -> void:
 	_clipboard_callbacks.clear()
-	status.emit("Code copied. Send it as plain text to a friend.")
+	status.emit("Code copied. Send it as plain text to a friend." if extension == "sdr" else "Backup copied. Keep this code private.")
 
 
 func paste() -> void:
@@ -225,9 +230,11 @@ func paste() -> void:
 
 func _pasted(args: Array) -> void:
 	_clipboard_callbacks.clear()
-	var data := parse_code(args[0]) if args.size() and args[0] is String else PackedByteArray()
+	var data := PackedByteArray()
+	if args.size() and args[0] is String and args[0].length() <= prefix.length() + 4 * ceili(limit / 3.0) and args[0].begins_with(prefix):
+		data = parse_code(PREFIX + args[0].trim_prefix(prefix))
 	if data.is_empty():
-		status.emit("Copy a Slimmy Drift replay code first.")
+		status.emit("Copy a Slimmy Drift %s code first." % description)
 	else:
 		_accept(data)
 
@@ -242,4 +249,4 @@ func _wait_for_clipboard(promise: JavaScriptObject, done: Callable) -> void:
 
 func _clipboard_denied(_args: Array) -> void:
 	_clipboard_callbacks.clear()
-	status.emit("Clipboard unavailable. Try a .sdr file instead.")
+	status.emit("Clipboard unavailable. Try a .%s file instead." % extension)

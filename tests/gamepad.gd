@@ -1,6 +1,8 @@
 extends SceneTree
 ## Synthetic Godot joypad events. No connected hardware or network required.
 const Crew := preload("res://client/game/crew.gd")
+const Couch := preload("res://client/driving/couch.gd")
+const PadRumble := preload("res://client/driving/pad_rumble.gd")
 const PAD := 8
 const SECOND := 9
 const UP := JOY_BUTTON_DPAD_UP
@@ -64,6 +66,7 @@ func _focus() -> String:
 func _run() -> void:
 	_profile = root.get_node("Profile")
 	_profile.persistent = false
+	_feedback()
 	_profile.tutorial_seen = true
 	_profile.touch = 1
 	_profile.rivals = 0
@@ -81,8 +84,57 @@ func _run() -> void:
 	await _lobby()
 	await _race()
 	if _errors.is_empty():
-		print("Controller menus, text entry, hotplug, driving, horn and rematch passed")
+		print("Controller menus, text entry, hotplug, driving, vibration, horn and rematch passed")
 	quit(0 if _errors.is_empty() else 1)
+
+
+func _feedback() -> void:
+	var motors := {}
+	var feedback := PadRumble.new()
+	feedback._start = func(id, quick, heavy, duration):
+		motors[id] = Vector3(quick, heavy, duration)
+	feedback._stop = func(id): motors.erase(id)
+	feedback.connect_devices([PAD, SECOND])
+	var driver := {"id": 7, "finish_ms": 0, "air": 0., "fall": 0., "drifting": 0.}
+	var rival := driver.duplicate()
+	rival.id = 9
+	var racers := [driver, rival]
+	feedback.impact(rival.id, 1.)
+	feedback.tick(.016, 100, SECOND, driver, null, racers)
+	_check(motors.is_empty(), "ignore a spectator target or rival impact")
+	feedback.impact(driver.id, 1.)
+	feedback.tick(.016, 65, SECOND, driver, null, racers)
+	_check(motors.size() == 1 and motors.has(SECOND) and is_equal_approx(motors[SECOND].y, .65),
+		"impact uses active gamepad at selected strength")
+	feedback.impact(driver.id, .8, true)
+	feedback.tick(.016, 100, -1, driver, null, racers)
+	_check(motors.size() == 1 and motors.has(PAD) and motors[PAD].x < motors[PAD].y * .3,
+		"landing is a heavy pulse on fallback gamepad")
+	driver.drifting = .9
+	feedback.tick(.016, 100, PAD, driver, null, racers)
+	_check(motors[PAD].x < .15, "skids do not mask a landing")
+	feedback.tick(.2, 100, PAD, driver, null, racers)
+	_check(motors[PAD].x > .29 and motors[PAD].z < .1, "short skid pulse")
+	driver.air = .016
+	feedback.tick(.1, 100, PAD, driver, null, racers)
+	_check(motors.is_empty(), "no skids in midair")
+	driver.air = 0.
+	var split := Couch.new([SECOND, PAD], false)
+	driver.finish_ms = 72450
+	feedback.impact(driver.id, 1.)
+	feedback.impact(rival.id, .83)
+	feedback.tick(.016, 100, SECOND, driver, split, racers)
+	_check(motors.size() == 1 and motors.has(PAD), "finished P1 silenced while P2 races")
+	var shared := Couch.new([SECOND, Couch.WASD, PAD], true)
+	driver.finish_ms = 0
+	feedback.impact(driver.id, 1.)
+	feedback.tick(.016, 100, PAD, driver, shared, racers)
+	_check(motors.size() == 2 and motors[PAD] == motors[SECOND], "both shared seats receive impact")
+	feedback.connect_devices([PAD])
+	_check(motors.is_empty(), "hotplug stops ongoing pulses")
+	feedback.impact(driver.id, 1.)
+	feedback.tick(.016, 0, PAD, driver, shared, racers)
+	_check(motors.is_empty() and feedback._pending.is_empty(), "vibration disabled")
 
 
 func _menus() -> void:
@@ -102,7 +154,10 @@ func _menus() -> void:
 	_check(_focus() == "deadzone", "controls tab")
 	var previous: int = _profile.deadzone
 	await _press([RIGHT, DOWN])
-	_check(_profile.deadzone == previous + 1 and _focus() == "gas", "slider adjustment")
+	_check(_profile.deadzone == previous + 1 and _focus() == "rumble", "slider adjustment")
+	var intensity: int = _profile.rumble
+	await _press([LEFT, DOWN])
+	_check(_profile.rumble == intensity - 1 and _focus() == "gas", "vibration slider")
 	await _press([A, B])
 	_check(_game._options and _game._options._rebinding.is_empty(), "cancel keyboard rebinding")
 	await _press([B, LEFT, A, RB])

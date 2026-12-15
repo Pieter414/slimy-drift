@@ -11,17 +11,18 @@ const CAPACITY := 96
 var _marks := MultiMeshInstance3D.new()
 var _rubber := ShaderMaterial.new()
 var _smoke: Array[CPUParticles3D] = []
-var _sparks := CPUParticles3D.new()
-var _dust := CPUParticles3D.new()
+var _sparks: CPUParticles3D
+var _dust: CPUParticles3D
 var _clock := 0.0
 var _last_mark := -2.0
 var _cursor := 0
 var _tracing := false
 var _last := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _spec: Spec
+var missing_wheel := false
 
 
-func setup(spec: Spec, style := 0) -> void:
+func setup(spec: Spec, style := 0, density := 2) -> void:
 	_spec = spec
 	var strip := PlaneMesh.new()
 	strip.size = Vector2.ONE
@@ -41,7 +42,8 @@ func setup(spec: Spec, style := 0) -> void:
 	_marks.top_level = true
 	add_child(_marks)
 	_marks.transform = Transform3D.IDENTITY
-	_add_emitters(Style.read(style, "smoke"))
+	if density > 0:
+		_add_emitters(Style.read(style, "smoke"), density)
 
 
 func _material() -> StandardMaterial3D:
@@ -52,7 +54,8 @@ func _material() -> StandardMaterial3D:
 	return mat
 
 
-func _add_emitters(color: int) -> void:
+func _add_emitters(color: int, density: int) -> void:
+	var fraction: float = [0., .4, 1., 1.5][density]
 	var puff := SphereMesh.new()
 	puff.radial_segments = 8
 	puff.rings = 3
@@ -79,20 +82,21 @@ func _add_emitters(color: int) -> void:
 		smoke.emitting = false
 		smoke.mesh = puff
 		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		smoke.position = _spec.wheel(i + 2) + Vector3(0, 0.063 - _spec.radius, 0.15)
+		smoke.position = _rear(i) + Vector3(0, 0.063 - _spec.radius, 0.15)
 		smoke.direction = Vector3(0.47 if i else -0.47, 0.32, 0.8)
 		smoke.spread = 31.0
 		smoke.initial_velocity_min = 1.0
 		smoke.initial_velocity_max = 2.96
 		smoke.gravity = Vector3.UP * 2.14
 		smoke.randomness = 0.29
-		smoke.amount = 20
+		smoke.amount = roundi(20 * fraction)
 		smoke.lifetime = 0.658
 		smoke.scale_amount_curve = growth
 		smoke.color_ramp = ramp
 		add_child(smoke)
 		_smoke.append(smoke)
 	# A single reusable burst across the footprint on landing.
+	_dust = CPUParticles3D.new()
 	_dust.emitting = false
 	_dust.mesh = puff
 	_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -104,7 +108,7 @@ func _add_emitters(color: int) -> void:
 	_dust.direction = Vector3.UP
 	_dust.spread = 89.0
 	_dust.gravity = Vector3.DOWN * 3.5
-	_dust.amount = 18
+	_dust.amount = roundi(18 * fraction)
 	_dust.lifetime = 0.43
 	_dust.scale_amount_curve = growth
 	_dust.color_ramp = ramp
@@ -115,6 +119,7 @@ func _add_emitters(color: int) -> void:
 	var heat := Gradient.new()
 	heat.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
 	heat.colors = PackedColorArray([Color("#fffecd"), Color("#ffca44"), Color("#ff643800")])
+	_sparks = CPUParticles3D.new()
 	_sparks.emitting = false
 	_sparks.mesh = glint
 	_sparks.color_ramp = heat
@@ -122,7 +127,7 @@ func _add_emitters(color: int) -> void:
 	_sparks.one_shot = true
 	_sparks.explosiveness = 0.957
 	_sparks.lifetime = 0.54
-	_sparks.amount = 19
+	_sparks.amount = roundi(19 * fraction)
 	_sparks.particle_flag_align_y = true
 	_sparks.spread = 56
 	_sparks.scale_amount_min = 0.42
@@ -132,8 +137,17 @@ func _add_emitters(color: int) -> void:
 	add_child(_sparks)
 
 
+func cut() -> void:
+	_tracing = false
+	_marks.multimesh.visible_instance_count = 0
+	_cursor = 0
+	_last_mark = -2.
+	for emitter in _smoke:
+		emitter.emitting = false
+
+
 func crash(strength: float, impulse: Vector3) -> void:
-	if strength < 0.17:
+	if not _sparks or strength < 0.17:
 		return
 	_sparks.position = Vector3(-impulse.x * _spec.track, 0.461, -impulse.z * _spec.tail)
 	_sparks.direction = Vector3(-impulse.x, 1.0, -impulse.z).normalized()
@@ -142,13 +156,23 @@ func crash(strength: float, impulse: Vector3) -> void:
 
 
 func landing(power: float) -> void:
-	if power < 0.16:
+	if not _dust or power < 0.16:
 		return
 	_dust.initial_velocity_min = 1.18 + 1.82 * power
 	_dust.initial_velocity_max = 2.6 + 3.3 * power
 	_dust.scale_amount_min = 0.33 + 0.72 * power
 	_dust.scale_amount_max = 0.62 + 1.22 * power
 	_dust.restart()
+
+
+func _rear(index: int) -> Vector3:
+	return _spec.wheel(2 if index == 0 else _spec.wheel_count - 1)
+
+
+func _driven(index: int) -> bool:
+	if _spec.wheel_count == 3:
+		return index == 0 and not missing_wheel
+	return index == 0 or not missing_wheel
 
 
 func animate(
@@ -160,8 +184,9 @@ func animate(
 		intensity = smoothstep(0.125, 0.71, absf(slip)) * smoothstep(2.6, 12.3, absf(speed))
 		if braking:
 			intensity = maxf(intensity, 0.68 * smoothstep(6.0, 17.0, absf(speed)))
-	for smoke in _smoke:
-		smoke.emitting = intensity > 0.052
+	for i in _smoke.size():
+		var smoke := _smoke[i]
+		smoke.emitting = intensity > 0.052 and _driven(i)
 		if smoke.emitting:
 			smoke.scale_amount_min = 0.43 + intensity * 0.337
 			smoke.scale_amount_max = 0.716 + intensity * 0.736
@@ -181,7 +206,9 @@ func animate(
 func _trace(intensity: float, contact: Vector4) -> void:
 	var up := global_basis.y.normalized()
 	for i in 2:
-		var point := _spec.wheel(i + 2)
+		if not _driven(i):
+			continue
+		var point := _rear(i)
 		point.y = 0.022 + contact[i + 2]
 		var tip := to_global(point)
 		var line := tip - _last[i]

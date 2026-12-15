@@ -7,6 +7,8 @@ var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
 var _uv := PackedVector2Array()
 var _indices := PackedInt32Array()
+# UV.y is the rigid part index. Keep the whole chassis in one draw call.
+var joint := 0
 
 
 func build() -> ArrayMesh:
@@ -27,7 +29,7 @@ func _add(point: Vector3, normal: Vector3, color: Color) -> void:
 	_normals.append(normal)
 	# Opaque meshes use the alpha channel as a part ID while modelling.
 	# Store it in UV.x so the GPU receives a full precision material tag.
-	_uv.append(Vector2(color.a, 0.0))
+	_uv.append(Vector2(color.a, joint))
 	_colors.append(Color(color, 1.0))
 
 

@@ -6,6 +6,7 @@ const GATES := 8
 const LANDING_MARKS := 6
 
 var id: String
+var custom: bool
 var reverse: bool
 var half_width: float
 var count: int
@@ -16,10 +17,17 @@ var points := PackedVector3Array()
 var right := PackedVector3Array()
 var center := Vector3.ZERO
 var _flat := PackedVector2Array()
+var hazards: Array
+var shortcuts: Array
+var crossings: Array
 
 
 func _init(track: Dictionary) -> void:
-	id = track.id
+	id = track.get("theme", track.id)
+	custom = id != track.id
+	hazards = track.get("hazards", [])
+	shortcuts = track.get("shortcuts", [])
+	crossings = track.get("crossings", [])
 	reverse = track.get("reverse", false)
 	half_width = track.half_width
 	ramp_starts = PackedInt32Array(track.ramp_starts)
@@ -69,6 +77,12 @@ func is_gap(index: int, margin := 0) -> bool:
 	for i in landings.size():
 		if index >= ramps[i] - margin and index < landings[i] + margin:
 			return true
+	# Leave space for the separate moving deck and its approach kicker.
+	for hazard: Dictionary in hazards:
+		if hazard.kind in ["bridge", "crumble"]:
+			var step := index - int(hazard.index)
+			if step >= -2 - margin and step < 4 + margin:
+				return true
 	return false
 
 
@@ -83,7 +97,7 @@ func is_pier(index: int) -> bool:
 	var t := float(posmod(index, count)) / count
 	if reverse:
 		t = 1.0 - t
-	return id == "tide" and not is_gap(index, 9) and (
+	return id == "tide" and not custom and not is_gap(index, 9) and (
 		(t > .245 and t < .34) or (t > .59 and t < .705) or (t > .84 and t < .91)
 	)
 
@@ -94,13 +108,31 @@ func viaduct(index: int) -> bool:
 		var k := 1 if reverse else 2
 		return i >= ramps[k] - 15 and i < landings[k] + (11 if reverse else 17)
 	var p := points[i]
-	return id == "neon" or (id == "paris" and p.x > 16. and p.x < 108.)
+	return id in ["neon", "port", "junction", "jakarta", "kitchen", "dragon"] or (
+		id == "paris" and p.x > 16. and p.x < 108.
+	)
+
+
+func near_crossing(i: int, margin: int) -> bool:
+	for pair: Array in crossings:
+		if absi(int(pair[0]) - i) <= margin or absi(int(pair[1]) - i) <= margin:
+			return true
+	return false
+
+
+func near_cut(point: Vector3, margin: float) -> bool:
+	var flat := Vector2(point.x, point.z)
+	for cut: Dictionary in shortcuts:
+		var foot := Geometry2D.get_closest_point_to_segment(flat, _flat[int(cut.from)], _flat[int(cut.to)])
+		if foot.distance_squared_to(flat) < margin * margin:
+			return true
+	return false
 
 
 ## Check the whole footprint against nearby switchbacks, even when
 ## a landmark is anchored relative to a different part of the same road.
 func fits(point: Vector3, radius: float) -> bool:
-	return clearance(point, nearest(point)) >= SHOULDER + radius + .5
+	return clearance(point, nearest(point)) >= SHOULDER + radius + .5 and not near_cut(point, radius + 2.5)
 
 
 func nearest(point: Vector3) -> int:

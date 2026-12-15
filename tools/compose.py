@@ -18,6 +18,8 @@ TITLES = {
     "neon": "Bayside Voltage", "sakura": "Petal Rush", "paris": "Minuit sur la Seine",
     "fuji": "Snow Lanterns", "bali": "Sunlit Bronze", "monaco": "Pole Position", "amalfi": "Limone",
     "aurora": "Northern Lights", "caldera": "Lava Rush",
+    "swiss": "Fondue Rally", "jakarta": "Lampu Hijau", "dragon": "Cloud Pavilion",
+    "kitchen": "Whisk Taker", "port": "Heavy Freight", "junction": "Unlimited Loops",
 }
 
 
@@ -195,7 +197,7 @@ def music(name):
 def finish_song(name, tick, rhythm, synth, lead):
     echo = np.roll(lead[:, ::-1], round(tick * 3 * SR), axis=0) * 0.24
     echo += np.roll(lead, round(tick * 6 * SR), axis=0) * 0.12
-    if name in ("fuji", "aurora"):
+    if name in ("fuji", "aurora", "swiss", "dragon"):
         # Longer, diffuse reflections trail the flute between the peaks.
         for lag, level in ((.182, .105), (.377, .081), (.612, .061), (.915, .043)):
             echo += np.roll(lead[:, ::-1], round(SR * lag), axis=0) * level
@@ -337,6 +339,72 @@ SCORES = {
             (-3, 3, (9, 11, 12, 16, 14, 12, 9, 7)), (-7, 4, (5, 9, 12, 9, 5, 2)),
             (-5, 4, (7, 9, 11, 14, 12, 11, 7, 2)), (0, 4, (4, 7, 12, 0, 2, 4)),
         ))),
+    "swiss": Score(156, 62, "alphorn", .11,
+        Passage(((0, 3, 6, 8, 12, 14),), (
+            (0, 4, (0, 7, 12, 16, 12, 7)), (-7, 4, (5, 12, 17, 21, 17, 12)),
+            (-5, 4, (7, 11, 14, 19, 14, 11)), (0, 4, (12, 7, 4, 0, 2, 4)),
+        )),
+        Passage(((0, 2, 4, 6, 8, 11, 14), (0, 3, 7, 8, 11)), (
+            (-7, 4, (5, 9, 12, 16, 17, 16, 12)), (0, 4, (16, 12, 7, 4, 7)),
+            (-3, 3, (9, 12, 16, 19, 21, 19, 16)), (-5, 4, (14, 11, 7, 2, 11)),
+            (-7, 4, (12, 14, 17, 21, 17, 14, 12)), (0, 4, (16, 14, 12, 7, 4)),
+            (-5, 4, (7, 11, 14, 19, 14, 11, 7)), (0, 4, (12, 7, 4, 0, -5)),
+        ))),
+    "jakarta": Score(148, 66, "bamboo", .17,
+        Passage(((0, 2, 3, 6, 8, 11, 13),), (
+            (0, 3, (7, 10, 12, 7, 3, 5, 7)), (-2, 4, (10, 12, 14, 10, 5, 7, 10)),
+            (-4, 4, (8, 12, 15, 12, 7, 3, 5)), (-5, 4, (7, 8, 11, 14, 11, 8, 7)),
+        )),
+        Passage(((0, 1, 4, 6, 7, 8, 11, 14), (1, 3, 5, 8, 10, 14)), (
+            (-7, 3, (5, 8, 12, 10, 12, 17, 12, 8)), (0, 3, (7, 12, 15, 14, 12, 7)),
+            (-4, 4, (8, 12, 15, 17, 15, 12, 10, 8)), (-2, 4, (10, 7, 5, 2, 5, 10)),
+            (3, 4, (15, 14, 10, 7, 10, 15, 19, 15)), (-7, 3, (12, 8, 5, 12, 17, 12)),
+            (-5, 4, (14, 11, 8, 7, 8, 11, 14, 11)), (0, 3, (12, 7, 3, 0, 3, 7)),
+        ))),
+    "dragon": Score(144, 64, "bow", .01,
+        Passage(((0, 5, 6, 8, 13),), (
+            (0, 3, (7, 10, 12, 15, 12)), (-2, 0, (10, 7, 5, 10, 7)),
+            (-7, 0, (5, 7, 10, 12, 17)), (0, 0, (15, 12, 10, 7, 3)),
+        )),
+        Passage(((0, 2, 3, 4, 8, 10, 14), (0, 6, 9, 11, 12)), (
+            (3, 4, (3, 5, 7, 10, 15, 10, 7)), (0, 3, (12, 7, 10, 12, 15)),
+            (-2, 0, (10, 12, 15, 17, 22, 19, 17)), (-7, 0, (12, 17, 15, 12, 10)),
+            (-4, 4, (15, 12, 10, 7, 3, 7, 12)), (0, 3, (19, 15, 12, 10, 7)),
+            (-7, 0, (5, 7, 10, 12, 17, 15, 10)), (0, 0, (12, 7, 5, 3, 0)),
+        ))),
+    "kitchen": Score(166, 60, "mallet", .22,
+        Passage(((0, 2, 4, 5, 7, 10, 12, 15),), (
+            (0, 4, (12, 4, 7, 12, 16, 19, 12, 4)), (2, 3, (14, 5, 9, 14, 17, 21, 14, 5)),
+            (-5, 4, (11, 2, 7, 11, 14, 17, 11, 2)), (0, 4, (12, 7, 4, 7, 12, 16, 12, 11)),
+        )),
+        Passage(((0, 1, 3, 6, 8, 9, 11, 14), (0, 2, 4, 7, 10, 11, 13)), (
+            (-3, 3, (9, 12, 16, 21, 19, 16, 12, 9)), (-7, 4, (5, 9, 12, 17, 16, 14, 12)),
+            (2, 4, (14, 9, 6, 2, 9, 14, 18, 21)), (-5, 4, (19, 14, 11, 7, 5, 2, -1)),
+            (0, 4, (0, 4, 7, 12, 16, 12, 7, 4)), (-3, 3, (9, 12, 16, 21, 16, 12, 9)),
+            (-5, 4, (7, 11, 14, 19, 17, 14, 11, 7)), (0, 4, (12, 4, 7, 0, -5, 0, 7)),
+        ))),
+    "port": Score(136, 61, "siren", .06,
+        Passage(((0, 3, 7, 8, 11, 14),), (
+            (0, 0, (0, 0, 7, 12, 10, 7)), (-4, 4, (8, 8, 3, 12, 8, 7)),
+            (3, 3, (3, 3, 6, 10, 13, 10)), (-5, 0, (7, 7, 5, 2, 7, -5)),
+        )),
+        Passage(((0, 6, 7, 8, 12), (0, 2, 5, 6, 8, 11, 14)), (
+            (-7, 3, (5, 8, 10, 12, 5)), (-4, 4, (8, 12, 15, 12, 8, 7, 3)),
+            (0, 0, (0, 7, 10, 12, 7)), (0, 3, (15, 15, 14, 12, 7, 6, 3)),
+            (-7, 3, (5, 8, 10, 12, 17)), (-2, 4, (14, 10, 7, 5, 2, 5, 10)),
+            (-5, 0, (7, 7, 14, 13, 7)), (0, 0, (12, 7, 3, 0, 0, -5, 7)),
+        ))),
+    "junction": Score(176, 57, "arcade", 0.,
+        Passage(((0, 2, 3, 6, 8, 10, 12, 14),), (
+            (0, 3, (12, 15, 19, 12, 22, 19, 15, 19)), (-4, 4, (8, 12, 15, 8, 20, 15, 12, 15)),
+            (-7, 3, (5, 8, 12, 17, 20, 17, 15, 12)), (-5, 4, (7, 11, 14, 19, 23, 19, 14, 11)),
+        )),
+        Passage(((0, 3, 4, 7, 8, 11, 12), (0, 2, 4, 6, 8, 12)), (
+            (3, 4, (15, 10, 19, 15, 22, 19, 15)), (-2, 4, (14, 10, 5, 2, 10, 14)),
+            (0, 3, (12, 7, 15, 12, 19, 15, 12)), (0, 3, (24, 22, 19, 15, 12, 7)),
+            (-4, 4, (8, 3, 12, 8, 15, 12, 8)), (-2, 4, (10, 14, 17, 22, 17, 14)),
+            (-5, 4, (11, 7, 14, 11, 19, 14, 11)), (0, 0, (12, 7, 3, 0, 7, 19)),
+        ))),
 }
 
 
@@ -378,6 +446,34 @@ def solo(midi, seconds, voice):
     hz = 440 * 2 ** ((midi - 69) / 12)
     p = TAU * hz * t
     env = np.minimum(1, t * 270) * np.minimum(1, (seconds - t) * 28)
+    if voice == "alphorn":
+        # Soft lip attack followed by a brightening, slightly unstable column.
+        pressure = 1 - np.exp(-t * 25)
+        p += 2.6 * np.exp(-t * 41) + .19 * np.sin(TAU * 5.7 * t) * pressure
+        y = np.sin(p) + (.32 * np.sin(2*p) + .21 * np.sin(3*p)) * pressure
+        return env * pressure * np.tanh(y * 1.34)
+    if voice == "bow":
+        # Slide into the attack then rock the sustained note under the bow.
+        finger = .26 * np.sin(TAU * 6.17 * t) * (1 - np.exp(-8*t))
+        p = np.cumsum(TAU * hz / SR * 2 ** ((finger - 2.75 * np.exp(-29*t)) / 12))
+        y = sum(np.sin(h*p + .05*h) / h**.92 for h in range(1, min(15, int(12300 / hz))))
+        y += .034 * noise(t, 920, 6500, np.random.default_rng(579 + midi))
+        return env * np.minimum(1., 48*t) * np.tanh(y * 1.26)
+    if voice == "mallet":
+        # The rim of a bowl rings at a non-harmonic fifth. Leave room for
+        # the harder clink at the start of the note.
+        y = np.sin(p) + .42 * np.sin(2.51*p) * np.exp(-17*t) + .22 * np.sin(4.02*p) * np.exp(-24*t)
+        y += .14 * noise(t, 1060, 6300, np.random.default_rng(midi)) * np.exp(-130*t)
+        return env * y * np.exp(-6.4*t)
+    if voice == "siren":
+        p += .62 * np.sin(TAU * 3.1*t) + 1.26 * np.exp(-32*t)
+        y = np.sin(p) + .44*np.sin(1.006*p) + .51*np.sin(1.5*p) + .27*np.sin(3*p)
+        return env * np.tanh(y * 1.58) * np.minimum(1., 62*t)
+    if voice == "arcade":
+        # Narrow pulse with a sweeping duty cycle, like a racing cabinet.
+        pwm = .46 + .27 * np.sin(TAU * 3.7*t)
+        y = sum(np.sin(h*p) * np.sin(np.pi*h*pwm) / h for h in range(1, min(16, int(12500 / hz))))
+        return env * np.tanh(1.6 * y) * np.exp(-1.5*t)
     if voice == "fiddle":
         p += .24 * np.sin(TAU * 5.75 * t) * np.minimum(1., 7 * t)
         sympathy = np.sin(p * .996) * .42 + .19 * np.sin(p * 3.007)
@@ -452,8 +548,9 @@ def festival_drums(play, rhythm, bar):
 def circuit_melody(name, score, play, tick, bus, bar, onsets, pitches):
     q = bar * 16
     bridge = 16 <= bar < 24
-    plucked = score.voice in ("koto", "mandolin", "bronze")
-    volume = {"sakura": .58, "fuji": .412, "bali": .44}.get(name, .36)
+    plucked = score.voice in ("koto", "mandolin", "bronze", "mallet")
+    volume = {"sakura": .58, "fuji": .412, "bali": .44, "kitchen": .53,
+              "dragon": .33, "port": .34, "swiss": .45}.get(name, .36)
     for i, (start, pitch) in enumerate(zip(onsets, pitches, strict=True)):
         if bridge and i % 2:
             continue
@@ -477,6 +574,12 @@ def circuit_melody(name, score, play, tick, bus, bar, onsets, pitches):
                 kind = "bamboo" if bar % 2 == 0 else "ice"
         elif name == "bali":
             pan = -.33 if i % 2 else .31
+        elif name == "dragon" and bridge:
+            kind = "bend" if i % 4 else "koto"
+        elif name == "kitchen":
+            pan = (.38 if i % 2 else -.32) * (-1 if bar % 2 else 1)
+        elif name == "junction" and bridge:
+            kind = "laser"
         level = .9 * volume if kind == "bamboo" and key > 76 else volume
         play(bus, q + start, solo(key, length, kind), level, pan)
         if name == "amalfi" and duration >= 2:
@@ -484,6 +587,52 @@ def circuit_melody(name, score, play, tick, bus, bar, onsets, pitches):
                 play(bus, q + start + j, solo(key, tick * 2., kind), .21, -.24)
         if bar >= 24 and i % 2 == 0:
             play(bus, q + start, solo(key - 12, length, kind), .17, -.29)
+
+
+def landmark_part(name, play, tick, rhythm, bass, lead, bar, chord):
+    """A local instrument or mechanical rhythm answering each new hook."""
+    q = bar * 16
+    bridge = 16 <= bar < 24
+    if name == "swiss":
+        for i in (2, 6, 10, 14):
+            for k, midi in enumerate(chord):
+                play(bass, q + i, solo(midi - 12, tick * 1.7, "reed"), .10, .27 * (k - 1))
+        for i in (0, 3, 8, 12) if bar % 2 else (0, 6, 8):
+            play(rhythm, q + i, solo(73 if i == 0 else 80, tick * 2.8, "bronze"), .15, -.51)
+    elif name == "jakarta":
+        # Interlock a muted high hand drum and a sliding low answer.
+        for k in (1, 2, 6, 8, 11, 14) if bar % 2 else (0, 3, 6, 9, 10, 13):
+            play(rhythm, q + k, drum_skin(243 if k % 2 else 107), .33, .34 if k % 2 else -.27)
+        for i, k in enumerate((2, 5, 10, 13)):
+            play(lead, q + k, solo(chord[(bar + i) % 3], tick * 4., "bronze"), .21, .55)
+    elif name == "dragon":
+        play(rhythm, q, taiko(61), .40)
+        play(rhythm, q + 11, taiko(107), .29, .28)
+        if bar % 4 == 3:
+            for i, key in enumerate((0, 3, 5, 7, 10, 12, 15, 19)):
+                play(lead, q + 12 + .5*i, solo(64 + key, tick * 4., "koto"), .21, -.54 + .15*i)
+        for i in (1, 6, 9, 12):
+            play(bass, q + i, solo(chord[i % 3] - 12, tick * 5., "koto"), .26, -.41)
+    elif name == "kitchen":
+        for i, k in enumerate((1, 3, 4, 7, 9, 12, 13, 15)):
+            clip = drum_skin(320 + i*14) if i % 2 else solo(76 + i, tick * .9, "bronze")
+            play(rhythm, q + k, clip, .21, .52 if i % 2 else -.55)
+        if bar % 2:
+            play(lead, q + 11, solo(chord[1], tick * 3., "brass"), .18, .41)
+    elif name == "port":
+        play(lead, q, solo(chord[0] - 12, tick * 10., "siren"), .20, -.33)
+        for k in (0, 3, 6, 9, 10, 12):
+            play(rhythm, q + k, solo(58 + k % 5, tick * 4., "bronze"), .20, .41)
+            if not bridge:
+                play(bass, q + k, solo(chord[0] - 12, tick * 1.35, "fuzz"), .25, -.37)
+    elif name == "junction":
+        for i in range(16):
+            j = (0, 1, 2, 1)[i % 4]
+            pitch = chord[j] + (12 if i % 8 > 3 else 0)
+            play(lead, q + i, solo(pitch, tick * .92, "arcade"), .106, (-1)**i * .62)
+        if bar % 4 == 3:
+            for i, pitch in enumerate((24, 22, 19, 15)):
+                play(lead, q + 12 + i, solo(57 + pitch, tick, "laser"), .15)
 
 
 def circuit_music(name, score):
@@ -503,6 +652,7 @@ def circuit_music(name, score):
         key = score.tonic + degree
         chord = [key, key + third, key + 7] if third else [key, key + 7, key + 12]
         bridge = 16 <= bar < 24
+        landmark_part(name, play, tick, rhythm, bass, lead, bar, chord)
         if name == "aurora":
             for i, offset in enumerate((-12, -5)):
                 play(bass, q, solo(score.tonic + offset, tick * 16., "fiddle"), .118, -.62 + i * 1.24)
@@ -535,6 +685,27 @@ def circuit_music(name, score):
         for beat in range(4):
             p = q + beat * 4
             root = key - 24 + (7 if beat == 3 and bar % 2 else 0)
+            if name in ("swiss", "kitchen"):
+                if beat % 2:
+                    play(rhythm, p, snare, .51)
+                else:
+                    play(rhythm, p, kick, .86)
+                play(rhythm, p + 2, hat, .10, .34)
+                play(bass, p, note(root + (7 if beat % 2 else 0), tick * 3.4, "bass"), .51)
+                if name == "kitchen":
+                    for i, tone in enumerate(chord):
+                        play(bass, p + 2, solo(tone - 12, tick * 1.8, "brass"), .109, .46 * (i - 1))
+                continue
+            if name in ("dragon", "port", "jakarta"):
+                if not bridge or beat % 2 == 0:
+                    play(rhythm, p + (2 if beat == 1 else 0), kick, .68)
+                if beat == 2 or (name == "jakarta" and beat == 3):
+                    play(rhythm, p, snare, .44)
+                play(rhythm, p + 2, hat if bridge else open_hat, .12, .41)
+                play(bass, p, note(root, tick * (1.3 if beat % 2 else 3.2), "bass"), .41)
+                if beat % 2:
+                    play(bass, p + 2, note(root + 12, tick * 1.5, "bass"), .24)
+                continue
             if name == "sakura":
                 if not bridge or beat in (0, 2):
                     play(rhythm, p, kick, .39 if beat % 2 == 0 else .64)
@@ -672,6 +843,19 @@ MOTORS = {
     "pip": Motor(48, (1, .44, .67, .49), (138, 368, 853), (22, .16), .69),
     "skiff": Motor(57, (1, .51), (74, 238, 636), (11, .1), 1.29),
     "sting": Motor(31, (1, .61, .44, 1, .52, .81, .76, .41), (164, 331, 930), (52, .28), .58),
+    # Rally six, screaming ten, turbo straight-six and lumpy wagon five.
+    "rsr": Motor(43, (1, .56, .79, .38, .92, .37), (110, 412, 1740), (31, .25), .88),
+    "bull": Motor(41, (1, .64, .82, .98, .75, .83, .77, .91, .8, .79), (271, 789, 2160), (67, .24), .29),
+    "soup": Motor(36, (1, .84, .86, 1, .86, .83), (142, 315, 1270), (79, .26), .52),
+    "brick": Motor(30, (1, .29, .75, .51, .67), (95, 461, 653), (17, .08), .80),
+    # Moped, rattling shopping trolley, school diesel, hydraulic pump,
+    # delivery van and powered swivel chair.
+    "peel": Motor(94, (1.,), (253, 645, 1510), (11, .17), 1.39),
+    "cart": Motor(68, (1, .3, .2), (397, 1107, 2210), (7, .11), 1.76),
+    "bus": Motor(18, (1, .68, .49, .71, .26, .34), (62, 206, 434), (15, .13), 1.19),
+    "fork": Motor(26, (1, .47, .51), (91, 245, 870), (41, .52), .94),
+    "sundae": Motor(34, (1, .29, .81, .39), (116, 316, 926), (25, .14), .86),
+    "chair": Motor(59, (1, .31), (202, 623, 1773), (14, .44), .99),
 }
 
 
@@ -730,6 +914,17 @@ HORNS = {
     "pip":    (12, -2.4, [(0, .109, 80), (.171, .105, 80)]),
     "skiff":  (5, -.7, [(0, .68, 44)]),
     "sting":  (4, 1.9, [(0, .27, 61), (.335, .26, 66)]),
+    "rsr":    (7, -.9, [(0, .12, 63), (.156, .115, 63), (.312, .345, 70)]),
+    "bull":   (4, 1.3, [(0, .23, 65), (.25, .11, 72), (.4, .25, 72)]),
+    "soup":   (4, -1.3, [(0, .145, 77), (.171, .105, 75), (.331, .281, 73)]),
+    "brick":  (7, -.5, [(0, .353, 58), (.461, .205, 51)]),
+    "peel":   (12, 3.2, [(0, .163, 81), (.23, .17, 83), (.45, .117, 85)]),
+    "cart":   (0, 0, [(0, .42, 88), (.215, .49, 96)]),
+    "bus":    (5, .2, [(0, .26, 46), (.31, .395, 46)]),
+    "fork":   (12, 0, [(0, .102, 79), (.22, .102, 79), (.44, .102, 79)]),
+    "sundae": (0, 0, [(0, .18, 84), (.102, .17, 88), (.204, .17, 91),
+                      (.305, .17, 88), (.41, .18, 86), (.527, .192, 84)]),
+    "chair":  (3, -4.2, [(0, .11, 78), (.15, .115, 73), (.313, .36, 66)]),
 }
 
 
@@ -738,6 +933,11 @@ def horn(interval, bend, blasts):
     result = np.zeros(round(SR * (length + .08)))
     for start, duration, midi in blasts:
         t = time(duration)
+        i = round(start * SR)
+        if not interval:
+            # A checkout bell and the ice cream van's wind-up jingle.
+            result[i:i+len(t)] += solo(midi, duration, "ice") * np.exp(-3*t)
+            continue
         pitch = midi + bend * (t / duration - np.exp(-65*t)) + .06 * np.sin(TAU * 11 * t)
         phase = TAU * np.cumsum(440 * 2 ** ((pitch - 69) / 12)) / SR
         voice = np.zeros_like(t)
@@ -746,7 +946,6 @@ def horn(interval, bend, blasts):
             voice += strength * (np.sin(reed) + .46 * np.sin(2*reed + .4)
                                  + .34 * np.sin(3*reed) + .14 * np.sin(5*reed + .8))
         env = np.minimum(1., 110*t) * np.minimum(1., (duration - t) * 28)
-        i = round(start * SR)
         result[i:i+len(t)] += np.tanh(.88 * voice) * env * (1. + .28 * np.exp(-27*t))
     delay = round(.057 * SR)
     result[delay:] += result[:-delay] * .12

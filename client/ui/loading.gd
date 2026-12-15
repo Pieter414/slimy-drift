@@ -67,8 +67,8 @@ func warm_menu() -> void:
 func begin(id: String, laps: int, model: String, allow_cancel := true) -> void:
 	_booting = false
 	_cancel.visible = allow_cancel
-	var course: Dictionary = Data.tracks[id]
-	_image = load("res://client/world/previews/%s.png" % id)
+	var course: Dictionary = Data.route(id)
+	_image = Data.preview(id)
 	_name = course.name
 	_description = "%.2f km   ·   %d %s   ·   %s" % [
 		course.distance * 0.001, laps, "lap" if laps == 1 else "laps", Data.cars[model].name]

@@ -3,7 +3,10 @@ extends RefCounted
 ## centerline distance can skip a section on the inside of a hairpin and
 ## freeze on its outside, moving the wheels vertically in a series of steps.
 const Drive := preload("res://client/driving/drive_model.gd")
+const Roads := preload("res://client/driving/road_features.gd")
 
+var elapsed := -1 # Only races with opponents activate the moving decks.
+var _track: Dictionary
 var _path: PackedVector2Array
 var _heights: PackedFloat32Array
 var _directions := PackedVector2Array()
@@ -13,6 +16,7 @@ var _count: int
 
 
 func _init(track: Dictionary) -> void:
+	_track = track
 	_path = track.path
 	_heights = track.heights
 	_count = _path.size()
@@ -63,7 +67,9 @@ func height_at(p: Vector2, hint: int) -> float:
 	# A front wheel hanging over a jump follows the lip until takeoff.
 	if _gaps[i]:
 		return _heights[i] if _gaps[i - 1] == 0 else _heights[j]
-	return lerpf(_heights[i], _heights[j], _fraction(p, i, j))
+	var height := lerpf(_heights[i], _heights[j], _fraction(p, i, j))
+	var ramp := Roads.ramp(_track, i, elapsed)
+	return height + Roads.lift(_path, ramp, p) if ramp >= 0 else height
 
 
 func _grade(i: int, offset: float) -> float:
@@ -73,13 +79,42 @@ func _grade(i: int, offset: float) -> float:
 	return (_heights[j] - _heights[i]) / maxf(1., _lengths[i] - turn * offset)
 
 
-func sample(p: Vector2, hint := -1) -> Dictionary:
+## A late spectator or replay seek can start exactly above a crossing with
+## no history for the fast path. Choose the correct deck by height once.
+func _nearest_deck(p: Vector2, height: float, current: int) -> int:
+	var best := INF
+	var winner := current
+	for i in _count:
+		var line := _path[(i + 1) % _count] - _path[i]
+		var t := clampf((p - _path[i]).dot(line) / line.length_squared(), 0.0, 1.0)
+		var y := lerpf(_heights[i], _heights[(i + 1) % _count], t)
+		var distance := p.distance_squared_to(_path[i] + line * t) + (y - height) * (y - height)
+		if distance < best:
+			best = distance
+			winner = i
+	return winner
+
+
+func sample(p: Vector2, hint := -1, height := INF, camera := false) -> Dictionary:
 	var i := _segment(p, hint)
+	if is_finite(height) and absf(_heights[i] - height) > 12.0:
+		i = _nearest_deck(p, height, i)
 	var j := (i + 1) % _count
 	var t := _fraction(p, i, j)
 	var forward := _directions[i].lerp(_directions[j], t).normalized()
 	var point := _path[i].lerp(_path[j], t)
 	var offset := forward.cross(p - point)
+	if _track.has("shortcuts"):
+		var shortcut := Roads.shortcut(_track, p, hint, 7.0 if camera else Roads.SHORTCUT_WIDTH)
+		if not shortcut.is_empty() and p.distance_squared_to(shortcut.point) < p.distance_squared_to(point):
+			return shortcut
+	var ramp := Roads.ramp(_track, i, elapsed)
+	if ramp >= 0 and absf(offset) <= _track.half_width:
+		return {
+			"segment": i, "t": t, "point": point, "tangent": forward, "offset": offset,
+			"height": lerpf(_heights[i], _heights[j], t) + Roads.lift(_path, ramp, p),
+			"slope": 1.0 / _path[ramp].distance_to(_path[ramp - 2]),
+		}
 	var slope := _grade(i, offset)
 	var before := posmod(i - 1, _count)
 	var left := _grade(before, offset) if not _gaps[before] else slope

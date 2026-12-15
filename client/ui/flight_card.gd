@@ -14,6 +14,8 @@ const TINT := {
 	"neon": Color("55e3ff"), "sakura": Color("ff99c7"), "paris": Color("ffb763"),
 	"fuji": Color("95d8ff"), "bali": Color("43ebcc"), "monaco": Color("ff947b"),
 	"amalfi": Color("ffdf60"), "aurora": Color("85ffde"), "caldera": Color("ff9665"),
+	"swiss": Color("87e0ff"), "jakarta": Color("ffc961"), "dragon": Color("ff8975"),
+	"kitchen": Color("ffd377"), "port": Color("65e6e3"), "junction": Color("fc9df7"),
 }
 
 var _lens: Camera3D
@@ -38,13 +40,14 @@ func setup(world: Node3D, track: Dictionary, laps: int, online: bool) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_circuit = track
-	_song = Sound.track_title(track.id)
+	var style: String = track.get("theme", track.id)
+	_song = Sound.track_title(style)
 	_online = online
-	_shots = Vistas.shots(track.id, track.get("reverse", false))
-	_tint = TINT.get(track.id, UI.MINT)
+	_shots = Vistas.shots(track.id, track.get("reverse", false), track)
+	_tint = TINT.get(style, UI.MINT)
 	_badge = UI.shape(_tint, 10)
-	_lap_text = "%.2f km   ·   %d jumps   ·   %d %s" % [
-		track.distance / 1000.0, track.ramps.size(), laps, "lap" if laps == 1 else "laps"]
+	_lap_text = "%.2f km   ·   %s   ·   %d %s" % [
+		track.distance / 1000.0, Data.jump_count(track), laps, "lap" if laps == 1 else "laps"]
 	_lens = Camera3D.new()
 	_lens.name = "Drone"
 	_lens.fov = 65
@@ -139,14 +142,17 @@ func _draw() -> void:
 	draw_style_box(_plate, Rect2(lower, Vector2(638, 162)))
 	var badge := Rect2(lower + Vector2(172, 19), Vector2(127, 28))
 	draw_style_box(_badge, badge)
-	_type("CIRCUIT  %02d" % n, badge.position + Vector2(0, 20), 16, UI.INK, 127, true)
-	var subtitle := ("Reverse  ·  " if _circuit.get("reverse", false) else "") + str(Data.ROUTES[_circuit.id])
+	_type("CIRCUIT  %02d" % n if n else "CUSTOM", badge.position + Vector2(0, 20), 16, UI.INK, 127, true)
+	var route := str(Data.ROUTES.get(_circuit.id, "Track Workshop"))
+	var subtitle := ("Reverse  ·  " if _circuit.get("reverse", false) else "") + route
 	_type(subtitle, lower + Vector2(313, 40), 18, _tint, 304)
 	_type(_circuit.name, lower + Vector2(169, 102), 49, UI.PAPER, 444)
 	_type(_lap_text, lower + Vector2(172, 137), 21, UI.PAPER, 436)
 	draw_set_transform(lower + Vector2(85, 81))
 	draw_polyline(_outline, Color(0.02, 0.015, 0.09, .9), 11, true)
 	draw_polyline(_outline, _tint, 5.0, true)
+	for cut: Dictionary in _circuit.get("shortcuts", []):
+		draw_dashed_line(_outline[int(cut.from)], _outline[int(cut.to)], UI.MINT, 3.0, 4.0)
 	draw_circle(_outline[0], 8, UI.INK, true, -1, true)
 	draw_circle(_outline[0], 5.5, UI.HONEY, true, -1, true)
 	draw_set_transform(Vector2.ZERO)

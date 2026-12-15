@@ -145,18 +145,30 @@ func follow_car(model: String) -> void:
 		return
 	_clear_traffic()
 	_horn.stop()
-	_model = model
-	_engine_gain = 0.0
-	_motor.pitch_scale = .48
-	_motor.volume_db = -80
-	_loop(_motor, _engines[model])
+	_start_engine(model)
 	_rubber.volume_db = -80
 	if not _rubber.playing:
 		_loop(_rubber, preload("res://client/audio/slide.wav"))
 	# The server can finish a watched car while the menu is open.
 	if _paused:
-		_motor.stream_paused = true
 		_rubber.stream_paused = true
+
+
+## Musical Cars changes the model under the same seat. Leave every horn,
+## spatial voice, tyre sound and the circuit score exactly where they are.
+func update_model(model: String) -> void:
+	if _racing and not _model.is_empty() and _model != model:
+		_start_engine(model)
+
+
+func _start_engine(model: String) -> void:
+	_model = model
+	_engine_gain = 0.0
+	_motor.pitch_scale = .48
+	_motor.volume_db = -80
+	_loop(_motor, _engines[model])
+	if _paused:
+		_motor.stream_paused = true
 
 
 ## There may be no one to watch while the last driver reconnects.
@@ -275,7 +287,7 @@ func _mix_rival(
 	var pitch := _pitch(speed, model, gear_for(speed, model), pedal) * voice.doppler
 	var level := (.14 + .115 * pace + .065 * pedal) / sqrt(1. + distance * distance / 144.)
 	level *= 1.0 - smoothstep(36., ENGINE_RANGE, distance)
-	if not voice.playing:
+	if not voice.playing or voice.stream != _engines[model]:
 		voice.stream = _engines[model]
 		voice.volume_db = -80
 		voice.pitch_scale = pitch

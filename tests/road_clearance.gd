@@ -10,6 +10,7 @@ const CLEARANCE := 6.5
 var _failed := false
 var _path: Path
 var _cameras := PackedVector3Array()
+var _cuts := PackedVector3Array()
 var _offsets := PackedFloat32Array()
 
 
@@ -27,6 +28,17 @@ func _check_course(track: Dictionary) -> void:
 	var shoulder := edge + Path.SHOULDER - .32
 	_offsets = PackedFloat32Array([0., -2., 2., -edge, edge, -shoulder, shoulder])
 	_cameras.clear()
+	_cuts.clear()
+	for cut: Dictionary in _path.shortcuts:
+		var a := _path.at(int(cut.from))
+		var b := _path.at(int(cut.to))
+		var width := a.direction_to(b).cross(Vector3.UP) * 1.8
+		var samples := ceili(a.distance_to(b) / 2.)
+		for k in samples:
+			var center := a.lerp(b, (k + .5) / samples)
+			_cuts.append(center)
+			_cuts.append(center - width)
+			_cuts.append(center + width)
 	var flights := Vistas.shots(track.id, track.reverse)
 	if not Vistas.FLIGHTS.has(track.id) or flights.size() != 3:
 		_fail("missing camera flight")
@@ -86,6 +98,10 @@ func _probe(mesh: TriangleMesh, bounds: AABB, pose: Transform3D, label: String) 
 			_fail("%s clips drone sample %d" % [label, i])
 			return
 	var road_box := region.grow(maxf(CLEARANCE, _path.half_width + Path.SHOULDER))
+	for point in _cuts:
+		if road_box.has_point(point) and _hit(mesh, inverse, point, .32, CLEARANCE):
+			_fail("%s obstructs shortcut at %s" % [label, point])
+			return
 	for i in _path.count:
 		if not road_box.has_point(_path.points[i]):
 			continue

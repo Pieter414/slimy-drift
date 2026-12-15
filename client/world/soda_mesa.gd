@@ -19,7 +19,7 @@ var _arch_feet := PackedVector3Array()
 
 func build(scene: Scenery, land: Terrain) -> void:
 	for i: int in [35, 198, 395]:
-		if scene.path.is_gap(i, 17):
+		if scene.path.custom or scene.path.is_gap(i, 17):
 			continue
 		var left := scene.path.at(i, -20)
 		var right := scene.path.at(i, 20)
@@ -27,12 +27,14 @@ func build(scene: Scenery, land: Terrain) -> void:
 			_rock_arch(scene, i)
 			_arch_feet.append(left)
 			_arch_feet.append(right)
-	_soda_stop(scene)
+	if not scene.path.custom:
+		_soda_stop(scene)
 	_balloons(scene)
 	scene.model(&"Buttes", _butte())
 	scene.model(&"Saguaro", _cactus())
-	scene.place(&"Saguaro", Vector3(17.5, -3.25, -33), 1.25, -.54)
-	scene.place(&"Saguaro", Vector3(-15, -2.52, -59), 1.62, .4)
+	if not scene.path.custom:
+		scene.place(&"Saguaro", Vector3(17.5, -3.25, -33), 1.25, -.54)
+		scene.place(&"Saguaro", Vector3(-15, -2.52, -59), 1.62, .4)
 	scene.model(&"Agave", _agave(), true)
 	var sandstone := Geometry.new()
 	sandstone.column(Vector3.DOWN * 1.4, 2.8, 2.55, 1.65, RED, 6, Vector3(.4, 0, .3))

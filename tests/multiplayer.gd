@@ -121,6 +121,16 @@ func _full_grid() -> bool:
 		return seat.players.size() == 20 and seat.revision == _host.revision
 	if not await _until("20 joins", func(): return clients.all(joined)):
 		return false
+	# Link samples identify people, not just the ten captains. Polling must
+	# neither disturb setup nor leave stale entries at the starting grid.
+	var revision := _host.revision
+	var measured := func(seat: Session):
+		return seat.connections.size() == 20 and seat.connections.has_all(range(1, 21))
+	if not await _until("every driver can see every ping", func(): return clients.all(measured)):
+		return false
+	if _host.revision != revision:
+		_fail("measuring connections should not change race settings")
+		return false
 	var roles := []
 	for i in range(1, 21, 2):
 		roles.append({"id": i, "team": i + 1, "controls": 44})
@@ -139,6 +149,9 @@ func _full_grid() -> bool:
 	if not await _until("20 flyovers", func(): return clients.all(intro)):
 		return false
 	for seat in clients:
+		if not seat.connections.is_empty():
+			_fail("lobby samples must clear on race start")
+			return false
 		if seat.snapshot.cars.size() != 10 or seat.snapshot.cars.back().id != 20 or seat.drive(1, 1, true) != 0:
 			_fail("wrong grid or unlocked intro")
 			return false
@@ -166,7 +179,7 @@ func _full_grid() -> bool:
 	var closed := func(seat: Session): return seat._socket == null
 	if not await _until("20 clean closes", func(): return clients.all(closed)):
 		return false
-	print("20 Godot clients, 10 shared cars, flyover, horn and acknowledgments passed")
+	print("20 Godot clients, all 400 ping readings, 10 shared cars, flyover, horn and acknowledgments passed")
 	return true
 
 

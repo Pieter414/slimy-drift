@@ -10,44 +10,61 @@ import (
 )
 
 const (
-	version      = 5
+	version      = 6
 	codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	codeLength   = 6
 	maxCars      = 10
 	maxPlayers   = 2 * maxCars
 	maxBots      = maxCars - 1 // At least one human team.
 	maxPaint     = 8
-	maxStyle     = (1 << 29) - 1
+	maxStyle     = (1 << 30) - 1
 )
 
 // Clients send intentions. Neither identity nor room state is writable.
 type command struct {
-	Version     int          `json:"v"`
-	Type        string       `json:"type"`
-	Name        string       `json:"name"`
-	Code        string       `json:"code"`
-	Token       string       `json:"token"`
-	Ready       *bool        `json:"ready"`
-	Car         string       `json:"car"`
-	Paint       *int         `json:"paint"`
-	Style       *int         `json:"style"`
-	Watch       *bool        `json:"watch"`
-	Track       string       `json:"track"`
-	Laps        int          `json:"laps"`
-	Mode        string       `json:"mode"`
-	Adaptive    *bool        `json:"adaptive"`
-	Bots        *int         `json:"bots"`
-	Level       *int         `json:"level"`
-	Rounds      *int         `json:"rounds"`
-	Mods        *int         `json:"mods"`
-	Swap        *bool        `json:"swap"`
-	Cue         string       `json:"cue"`
-	Revision    *int         `json:"revision"`
-	Assignments []assignment `json:"assignments"`
-	Seq         int          `json:"seq"`
-	Throttle    *float64     `json:"throttle"`
-	Steer       *float64     `json:"steer"`
-	Handbrake   *bool        `json:"handbrake"`
+	Channel     *int          `json:"channel"`
+	Mutes       uint32        `json:"mutes"`
+	workshop    *workshopPair // precomputed outside the room lock
+	Version     int           `json:"v"`
+	Type        string        `json:"type"`
+	Name        string        `json:"name"`
+	Code        string        `json:"code"`
+	Token       string        `json:"token"`
+	Ready       *bool         `json:"ready"`
+	Car         string        `json:"car"`
+	Paint       *int          `json:"paint"`
+	Card        *licenseCard  `json:"card"`
+	Style       *int          `json:"style"`
+	Watch       *bool         `json:"watch"`
+	Track       string        `json:"track"`
+	Laps        int           `json:"laps"`
+	Mode        string        `json:"mode"`
+	Adaptive    *bool         `json:"adaptive"`
+	Bots        *int          `json:"bots"`
+	Level       *int          `json:"level"`
+	Rounds      *int          `json:"rounds"`
+	Mods        *int          `json:"mods"`
+	Swap        *bool         `json:"swap"`
+	Schedule    []string      `json:"schedule"`
+	Cue         string        `json:"cue"`
+	Revision    *int          `json:"revision"`
+	Assignments []assignment  `json:"assignments"`
+	Seq         int           `json:"seq"`
+	Throttle    *float64      `json:"throttle"`
+	Steer       *float64      `json:"steer"`
+	Handbrake   *bool         `json:"handbrake"`
+}
+
+type licenseCard struct {
+	Title int `json:"title"`
+	Color int `json:"color"`
+	Races int `json:"races"`
+	Wins  int `json:"wins"`
+	Rams  int `json:"rams"`
+}
+
+func (c *licenseCard) valid() bool {
+	return c == nil || (c.Title >= 0 && c.Title < 8 && c.Color >= 0 && c.Color < 5 && c.Races >= 0 && c.Races <= 9999999 && c.Wins >= 0 && c.Wins <= c.Races && c.Rams >= 0 && c.Rams <= 9999999)
 }
 
 type assignment struct {
@@ -64,6 +81,7 @@ type RoomRules struct {
 	Revision int    `json:"revision"`
 	Options
 	Round     int          `json:"round"`
+	Schedule  []string     `json:"schedule,omitempty"`
 	Played    []string     `json:"played,omitempty"`
 	Standings []standing   `json:"standings,omitempty"`
 	Grid      []botInfo    `json:"grid,omitempty"`
@@ -72,17 +90,25 @@ type RoomRules struct {
 
 // Keep the public player fields separate from server-only session data.
 type playerInfo struct {
+	Practice bool `json:"practice,omitempty"`
 	assignment
-	Name   string `json:"name"`
-	Ready  bool   `json:"ready"`
-	Online bool   `json:"online"`
-	Car    string `json:"car"`
-	Paint  int    `json:"paint"`
-	Style  int    `json:"style"`
-	Vote   string `json:"vote,omitempty"`
+	Name   string       `json:"name"`
+	Ready  bool         `json:"ready"`
+	Online bool         `json:"online"`
+	Car    string       `json:"car"`
+	Paint  int          `json:"paint"`
+	Style  int          `json:"style"`
+	Card   *licenseCard `json:"card,omitempty"`
+	Vote   string       `json:"vote,omitempty"`
+}
+
+type linkSample struct {
+	ID int `json:"id"`
+	MS int `json:"ms"`
 }
 
 type event struct {
+	Links    []linkSample `json:"links,omitempty"`
 	Version  int          `json:"v"`
 	Type     string       `json:"type"`
 	ID       int          `json:"id,omitempty"`
@@ -124,11 +150,13 @@ func decode(data []byte) (command, string) {
 		cmd.Type == "roll" || cmd.Type == "tally" || cmd.Type == "restart"
 	if (cmd.Type != "join" && (cmd.Code != "" || cmd.Watch != nil)) ||
 		(!opening && cmd.Name != "") ||
-		(!opening && cmd.Type != "car" && (cmd.Car != "" || cmd.Paint != nil || cmd.Style != nil)) ||
+		(!opening && cmd.Type != "car" && (cmd.Car != "" || cmd.Paint != nil || cmd.Style != nil || cmd.Card != nil)) ||
+		!cmd.Card.valid() ||
 		(cmd.Type != "settings" && cmd.Type != "ready" && (cmd.Laps != 0 || (cmd.Type != "vote" && cmd.Track != ""))) ||
 		(cmd.Type != "rules" && (cmd.Mode != "" || cmd.Adaptive != nil)) ||
-		(cmd.Type != "options" && (cmd.Bots != nil || cmd.Level != nil || cmd.Rounds != nil || cmd.Mods != nil || cmd.Swap != nil)) ||
+		(cmd.Type != "options" && (cmd.Schedule != nil || cmd.Bots != nil || cmd.Level != nil || cmd.Rounds != nil || cmd.Mods != nil || cmd.Swap != nil)) ||
 		(cmd.Type != "call" && cmd.Cue != "") ||
+		(cmd.Type != "voice" && (cmd.Channel != nil || cmd.Mutes != 0)) ||
 		(cmd.Type != "crew" && cmd.Assignments != nil) ||
 		(cmd.Type != "ready" && revisioned != (cmd.Revision != nil)) ||
 		(cmd.Type != "input" && cmd.Type != "ping" && cmd.Seq != 0) ||
@@ -153,6 +181,10 @@ func decode(data []byte) (command, string) {
 				return cmd, "invalid_code"
 			}
 		}
+	case "settings":
+		if tracks[cmd.Track] == nil {
+			cmd.workshop = parseWorkshop(cmd.Track)
+		}
 	case "ready":
 		if cmd.Ready == nil {
 			return cmd, "invalid_message"
@@ -169,6 +201,10 @@ func decode(data []byte) (command, string) {
 		if cmd.Bots == nil || cmd.Rounds == nil || cmd.Mods == nil || cmd.Swap == nil {
 			return cmd, "invalid_message"
 		}
+	case "voice":
+		if cmd.Channel == nil || *cmd.Channel < 0 || *cmd.Channel > 2 || cmd.Mutes >= (1<<maxPlayers) {
+			return command{}, "invalid_message"
+		}
 	case "ping", "input":
 		if cmd.Seq < 1 || cmd.Seq > 2147483647 {
 			return cmd, "invalid_message"
@@ -178,8 +214,8 @@ func decode(data []byte) (command, string) {
 			*cmd.Steer < -1 || *cmd.Steer > 1) {
 			return cmd, "invalid_message"
 		}
-	case "resume", "wave", "horn", "leave", "car", "settings", "start", "rematch", "reset",
-		"crew", "vote", "tally", "restart", "roll":
+	case "resume", "wave", "horn", "leave", "car", "start", "rematch", "reset",
+		"crew", "vote", "tally", "restart", "roll", "practice", "pit":
 	default:
 		return cmd, "invalid_message"
 	}

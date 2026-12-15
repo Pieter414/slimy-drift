@@ -1,9 +1,10 @@
 extends RefCounted
 
 const Data := preload("res://client/game/catalog.gd")
+const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Style := preload("res://client/game/driver_style.gd")
-const VERSION := 5
+const VERSION := 6
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const MAX_PLAYERS := Crew.MAX_PLAYERS
 const MAX_BOTS := Crew.MAX_CARS - 1
@@ -12,7 +13,7 @@ const MAX_STYLE := Style.MAX_STYLE
 const CALLOUTS := ["go", "brake", "left", "right"]
 const ROUNDS := [1, 3, 5, 10]
 const MAX_TIME_MS := 5 * 360_000
-const AWARDS := ["contacts", "airtime_ms", "victims", "honks", "drift_ms", "comeback"]
+const AWARDS := ["contacts", "airtime_ms", "victims", "honks", "drift_ms", "comeback", "air_distance", "longest_fall"]
 const ERROR_MESSAGES := {
 	"invalid_name": "Use a name with 1 to 16 characters.",
 	"invalid_code": "Enter the six letters or numbers in the room code.",
@@ -38,6 +39,7 @@ const ERROR_MESSAGES := {
 	"settings_changed": "Race settings changed. Review the setup and ready up again.",
 	"host_only": "Only the host can do that.",
 	"players_needed": "Invite a driver or add bots in Race rules.",
+	"practice_full": "Ten drivers are already practicing. Join when a spot opens.",
 	"not_ready": "Wait until everyone is ready.",
 	"wrong_phase": "This action is unavailable right now.",
 }
@@ -57,13 +59,39 @@ static func valid_id(value: Variant) -> bool:
 	return _whole(value, 1, MAX_PLAYERS)
 
 
+static func valid_links(links: Variant) -> bool:
+	if links is not Array or links.size() > MAX_PLAYERS:
+		return false
+	var seen := {}
+	for sample in links:
+		if sample is not Dictionary or not valid_id(sample.get("id")) or int(sample.id) in seen \
+				or not _whole(sample.get("ms"), 0, 9999):
+			return false
+		seen[int(sample.id)] = true
+	return true
+
+
 static func valid_options(options: Dictionary) -> bool:
 	return (
 		_whole(options.get("rounds"), 1, 10) and int(options.rounds) in ROUNDS
+		and valid_schedule(options.get("schedule", []), int(options.rounds))
 		and _whole(options.get("bots"), 0, MAX_BOTS)
 		and _whole(options.get("level", 1), 0, 2)
-		and _whole(options.get("mods"), 0, 255) and options.get("swap") is bool
+		and _whole(options.get("mods"), 0, Rules.MAX_MODS) and options.get("swap") is bool
 	)
+
+
+static func valid_schedule(value: Variant, rounds: int) -> bool:
+	if value is not Array:
+		return false
+	if value.is_empty():
+		return true
+	if value.size() != rounds or rounds == 1:
+		return false
+	for id in value:
+		if id is not String or id not in Data.tracks:
+			return false
+	return true
 
 
 static func valid_vote(track: Variant) -> bool:
@@ -79,6 +107,14 @@ static func _valid_driver(driver: Variant, low: int, high: int) -> bool:
 		or not _whole(driver.get("style", 0), 0, MAX_STYLE)
 	):
 		return false
+	if driver.has("card"):
+		var card: Variant = driver.card
+		if (card is not Dictionary or card.size() != 5 or not _whole(card.get("color"), 0, 4)
+			or not _whole(card.get("title"), 0, 7) or not _whole(card.get("races"), 0, 9999999)
+			or not _whole(card.get("wins"), 0, int(card.races)) or not _whole(card.get("rams"), 0, 9999999)):
+			return false
+		for key in card:
+			card[key] = int(card[key])
 	driver.id = int(driver.id)
 	driver.paint = int(driver.paint)
 	driver.style = int(driver.get("style", 0))
@@ -95,7 +131,7 @@ static func _valid_cup(message: Dictionary) -> bool:
 	):
 		return false
 	for route in played:
-		if not Data.tracks.has(route):
+		if not Data.valid_route(route):
 			return false
 	var seen := {}
 	for entry in standings:
@@ -122,7 +158,7 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 		or message.players.size() > message.capacity
 		or not valid_id(message.get("host"))
 		or message.get("phase") not in ["lobby", "intro", "countdown", "racing", "results"]
-		or not Data.tracks.has(message.get("track"))
+		or not Data.valid_route(message.get("track"))
 		or not valid_id(message.get("laps")) or message.laps > 5
 		or message.get("mode") not in Crew.MODES or message.get("adaptive") is not bool
 		or message.capacity > Crew.capacity(message.mode)
@@ -145,15 +181,21 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 	if message.mode == "classic" and highest_id == Crew.MAX_CARS:
 		highest_id = MAX_PLAYERS
 	var occupied := {}
+	var warm := 0
 	for player in message.players + watchers:
 		if (
 			not _valid_driver(player, 1, highest_id) or player.id in occupied
+			or player.get("practice", false) is not bool
 			or player.get("ready") is not bool or player.get("online") is not bool
 			or not valid_id(player.get("team"))
 			or not _whole(player.get("controls"), 1, Crew.ALL)
 			or not valid_vote(player.get("vote", ""))
 		):
 			return false
+		if player.get("practice", false):
+			warm += 1
+			if warm > Crew.MAX_CARS or message.phase != "lobby" or player.ready or not player.online:
+				return false
 		player.team = int(player.team)
 		player.controls = int(player.controls)
 		occupied[player.id] = player.online
@@ -206,6 +248,7 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 	for car in frame.cars:
 		if (
 			car is not Dictionary or not _whole(car.get("id"), 1, MAX_GRID_ID) or int(car.id) in occupied
+			or not Rules.valid_state(car, int(frame.tick))
 			or car.get("braking") is not bool or car.get("offroad") is not bool
 			or not _whole(car.get("lap"), 1, 5) or not _whole(car.get("gate"), 0, 7)
 			or not _whole(car.get("checkpoint"), 0, 7) or not _whole(car.get("place"), 1, frame.cars.size())
@@ -252,6 +295,12 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 		if car.swap_tick and (car.swap_tick < frame.tick or car.swap_tick > frame.tick + 180):
 			return false
 		if frame.phase == "results":
+			var impacts: Variant = car.get("impacts", [])
+			if impacts is not Array or (impacts.size() != 0 and impacts.size() != MAX_GRID_ID + 1):
+				return false
+			for count in impacts:
+				if not _whole(count, 0, MAX_TIME_MS):
+					return false
 			for key in AWARDS:
 				if not _whole(car.get(key, 0), 0, MAX_TIME_MS):
 					return false

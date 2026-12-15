@@ -2,6 +2,7 @@ extends SceneTree
 ## Guest, spectator and host results use a single snapshot, including after
 ## a replay. Exercise every optional page and the largest possible tables.
 const Data := preload("res://client/game/catalog.gd")
+const Claims := preload("res://client/game/claims.gd")
 const Career := preload("res://client/game/career.gd")
 var _fail := false
 var _panel
@@ -82,8 +83,22 @@ func _go() -> void:
 	_check(_panel._hint.text.contains("Sakura Ridge"), "Show next circuit")
 	extras.cup.round = extras.cup.rounds
 	extras.split = true
+	var history := {}
+	frame.cars[0].impacts = [0, 0, 4]
+	Claims.compile(frame.cars, roster, history)
+	extras.claims = Claims.compile(frame.cars, roster, history)
+	_check(extras.claims[0].most == 8 and extras.claims[0].contacts == 4, "Rematch rivalry")
+	var duplicate_names := roster.duplicate(true)
+	duplicate_names[3].name = roster[2].name
+	duplicate_names[4].name = roster[1].name
+	var next := Claims.compile(frame.cars, duplicate_names, history)
+	_check(next[0].most == 12 and next[0].rival != roster[2].name and next[0].rival == next[1].name,
+		"New duplicate names change the labels without clearing contacts")
 	_panel.results(frame, mine, roster, false, false, extras)
 	await _fits("split final")
+	_panel._select(4)
+	await _fits("podium and receipt")
+	_panel._select(0)
 	_check(_panel._rematch.text == "New series" and _panel.find_child("Headline", true, false).text == "Race complete!",
 		"End of local series")
 	var challenge := {"ghost": {"name": "Jelly", "time": 132990}}

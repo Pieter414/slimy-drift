@@ -4,6 +4,8 @@
 [ext_resource type="Texture2D" path="res://client/ui/art/avatar.svg" id="2_avatar"]
 [ext_resource type="Texture2D" path="res://client/ui/art/wave.svg" id="3_wave"]
 
+[ext_resource type="Script" path="res://client/ui/connection.gd" id="4_link"]
+
 [node name="PlayerRow" type="HBoxContainer"]
 custom_minimum_size = Vector2(0, 44)
 theme_override_constants/separation = 8
@@ -84,9 +86,24 @@ theme_override_font_sizes/font_size = 17
 text = "Waiting"
 horizontal_alignment = 2
 
-[node name="Model" type="Label" parent="State"]
+[node name="Link" type="Label" parent="State"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(98, 21)
+layout_mode = 2
+mouse_filter = 1
+theme_type_variation = &"Caption"
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 2
+text = "— ms"
+script = ExtResource("4_link")
+
+[node name="Inset" type="Control" parent="."]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Model" type="Label" parent="Identity"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"Caption"
 theme_override_font_sizes/font_size = 14
-horizontal_alignment = 2
+text_overrun_behavior = 3

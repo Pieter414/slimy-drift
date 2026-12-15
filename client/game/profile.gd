@@ -7,19 +7,23 @@ const Career := preload("res://client/game/career.gd")
 const Scaler := preload("res://client/game/resolution_scaler.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
+const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const PATH := "user://driver.cfg"
 const FPS_LIMITS := [30, 60, 90, 120, 0]
 const RESOLUTIONS := [0.65, 0.80, 1.0]
 const DEFAULT_KEYS := {
 	"gas": KEY_W, "brake": KEY_S, "left": KEY_A, "right": KEY_D,
-	"drift": KEY_SPACE, "reset": KEY_R, "camera": KEY_C, "rear": KEY_Q, "horn": KEY_H,
+	"drift": KEY_SPACE, "reset": KEY_R, "camera": KEY_C, "rear": KEY_Q, "horn": KEY_H, "talk": KEY_V,
 }
 const ACTIONS := {
 	"gas": "Accelerate", "brake": "Brake / reverse", "left": "Steer left", "right": "Steer right",
-	"drift": "Handbrake", "reset": "Recover car", "camera": "Camera", "rear": "Look back", "horn": "Horn",
+	"drift": "Handbrake", "reset": "Recover car", "camera": "Camera", "rear": "Look back", "horn": "Horn", "talk": "Push to talk",
 }
 
 var driver_name := ""
+var license_title := 0
+var license_color := 0
+var share_license := false
 var model := "grt"
 var paint := 0
 var career := Career.new()
@@ -30,16 +34,29 @@ var style: int:
 	set(value):
 		_styles[model] = career.wearable(value)
 var track := "tide"
+var circuits: Array[String] = []
+var draft := ""
+var championships := {}
+var certified := ""
 var laps := 3
 var rivals := 3
 var difficulty := 1
 var quality := 1
+var shadows := 0
+var reflections := 0
+var particles := 0
+var mirror_quality := 0
+var rumble := 65
+var palette := 0
 var resolution := 2
 var auto_resolution := OS.has_feature("mobile") or OS.has_feature("web")
 var frame_limit := 1
 var vsync := true
 var fullscreen := false
 var show_fps := false
+var diagnostics := false
+var voice_mode := 0
+var voice_level := 70
 var effects := true
 var camera := 0
 var mirror := true
@@ -49,6 +66,7 @@ var shake := true
 var touch := 0
 var mobile_control := 0
 var touch_inset := 50
+var touch_layouts := {}
 var gyro_lock := 28
 # Recenter for the current hold. A new session starts level again.
 var gyro_center := 0.0
@@ -72,16 +90,23 @@ var _sample_time := 0
 
 # Bounds also describe the on-disk settings schema. Unknown entries survive upgrades.
 const LIMITS := {
-	"paint": [0, 8], "laps": [1, 5], "rivals": [0, Crew.MAX_CARS - 1], "difficulty": [0, 2],
-	"quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
+	"license_title": [0, 7], "license_color": [0, 4], "paint": [0, 8], "laps": [1, 5], "rivals": [0, Crew.MAX_CARS - 1], "difficulty": [0, 2],
+	"shadows": [0, 3], "reflections": [0, 3], "particles": [0, 3], "mirror_quality": [0, 3],
+	"rumble": [0, 100], "palette": [0, 4], "quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
 	"camera": [0, 2], "touch": [0, 2], "sensitivity": [50, 150], "deadzone": [0, 45],
 	"mobile_control": [0, 4], "touch_inset": [0, 100], "gyro_lock": [12, 50],
-	"master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
+	"voice_mode": [0, 2], "voice_level": [0, 100], "master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
 }
 const TOGGLES := [
 	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive",
-	"tutorial_seen", "auto_resolution", "check_updates",
+	"diagnostics", "share_license", "tutorial_seen", "auto_resolution", "check_updates",
 ]
+
+
+func license_card() -> Dictionary:
+	var races := mini(career.totals.races, 9999999)
+	return {"title": license_title, "color": license_color, "races": races,
+		"wins": mini(races, career.totals.wins), "rams": mini(career.totals.hits, 9999999)}
 
 
 func style_for(id: String) -> int:
@@ -102,15 +127,16 @@ func _ready() -> void:
 	for id in LIMITS:
 		var number: Variant = _saved.get_value("settings", id, get(id))
 		if number is int:
+			# An unknown future voice mode must never clamp to microphone access.
+			if id == "voice_mode" and number > LIMITS[id][1]:
+				continue
 			set(id, clampi(number, LIMITS[id][0], LIMITS[id][1]))
 	for id in TOGGLES:
 		var enabled: Variant = _saved.get_value("settings", id, get(id))
 		if enabled is bool:
 			set(id, enabled)
-	for action in keys:
-		var key: Variant = _saved.get_value("keys", action, keys[action])
-		if key is int and key > 0 and key < 0x2000000:
-			keys[action] = key
+	touch_layouts = TouchLayout.clean_layouts(_saved.get_value("settings", "touch_layouts", {}))
+	_load_keys()
 	driver_name = str(_saved.get_value("driver", "name", "")).strip_edges().left(16)
 	skipped_release = str(_saved.get_value("driver", "skipped_release", "")).left(32)
 	if not OS.has_feature("web"):
@@ -120,7 +146,20 @@ func _ready() -> void:
 	track = str(_saved.get_value("driver", "track", track))
 	if not Data.cars.has(model):
 		model = "grt"
-	if not Data.tracks.has(track):
+	var events: Variant = _saved.get_value("workshop", "championships", {})
+	if events is Dictionary:
+		for i in 3:
+			var order: Variant = events.get(i, [])
+			if order is Array and order.size() in [3, 5, 10] and order.all(func(id): return id is String and id in Data.tracks):
+				championships[i] = order
+	draft = str(_saved.get_value("workshop", "draft", "")).left(129)
+	certified = str(_saved.get_value("workshop", "lap", "")).left(129)
+	var custom: Variant = _saved.get_value("workshop", "circuits", [])
+	if custom is Array:
+		for id in custom.slice(0, 12):
+			if id is String and id.begins_with("SD6") and Data.valid_route(id) and not id in circuits:
+				circuits.append(id)
+	if track not in circuits and not Data.tracks.has(track):
 		track = "tide"
 	career.load_from(_saved)
 	for car: String in Data.cars:
@@ -129,6 +168,14 @@ func _ready() -> void:
 			_styles[car] = career.wearable(choice)
 	get_tree().node_added.connect(_configure_view)
 	apply_graphics()
+
+
+func render_level(option: int) -> int:
+	return quality if option == 0 else option - 1
+
+
+func particle_level() -> int:
+	return quality + 1 if particles == 0 else [0, 0, 1, 3][particles]
 
 
 func apply_graphics() -> void:
@@ -142,16 +189,17 @@ func apply_graphics() -> void:
 	_apply_scale()
 	set_process(auto_resolution and DisplayServer.get_name() != "headless")
 	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
-	if _shadow_quality != quality:
-		_shadow_quality = quality
+	var lighting := render_level(shadows)
+	if _shadow_quality != lighting:
+		_shadow_quality = lighting
 		# This atlas is global, including the rear camera. Avoid reallocating
 		# it on volume, resolution or FPS changes.
-		RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][quality], false)
+		RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][lighting], false)
 		RenderingServer.directional_soft_shadow_filter_set_quality([
 			RenderingServer.SHADOW_QUALITY_HARD,
 			RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 			RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
-		][quality])
+		][lighting])
 	if DisplayServer.get_name() != "headless" and OS.has_feature("pc"):
 		var mode := DisplayServer.window_get_mode()
 		if (mode == DisplayServer.WINDOW_MODE_FULLSCREEN) != fullscreen:
@@ -206,12 +254,56 @@ func safe_insets(control: Control) -> Vector4:
 	return base + Vector4(horizontal, vertical, horizontal, vertical).ceil()
 
 
+## Use the same rules for live rebinding, disk settings and imported profiles.
+## Arrow keys always drive, Escape pauses. Store bare keys without modifier masks.
+func can_bind(key: int) -> bool:
+	if key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+		return false
+	if key < KEY_SPECIAL:
+		return (key >= KEY_SPACE and key < 127) or (key >= 160 and key <= 0x10ffff and (key < 0xd800 or key > 0xdfff))
+	return (key >= KEY_TAB and key <= KEY_F35) or key in [KEY_MENU, KEY_HYPER, KEY_HELP] \
+		or (key >= KEY_BACK and key <= KEY_VOLUMEUP) or (key >= KEY_MEDIAPLAY and key <= KEY_JIS_KANA) \
+		or (key >= KEY_KP_MULTIPLY and key <= KEY_KP_9)
+
+
+func _load_keys() -> void:
+	var loaded := {}
+	var missing: Array[String] = []
+	# Driving actions take priority over Talk. A pre-voice layout may already use V.
+	for action in DEFAULT_KEYS:
+		var key: Variant = _saved.get_value("keys", action, KEY_NONE if action == "talk" else DEFAULT_KEYS[action])
+		if key is int and can_bind(key) and key not in loaded.values():
+			loaded[action] = key
+		else:
+			missing.append(action)
+	# Reserve all valid choices before filling missing or conflicting entries.
+	for action in missing:
+		for candidate in [DEFAULT_KEYS[action], KEY_T, KEY_B, KEY_M, KEY_J, KEY_K, KEY_Y, KEY_G, KEY_F, KEY_X]:
+			if candidate not in loaded.values():
+				loaded[action] = candidate
+				break
+	if "talk" in missing and voice_mode == 2:
+		voice_mode = 1
+	keys = loaded
+
+
+func set_bindings(layout: Dictionary, talk_confirmed := false) -> void:
+	# A restore, reset or key swap must not silently arm a different key.
+	if not talk_confirmed and voice_mode == 2 and keys.talk != layout.talk:
+		voice_mode = 1
+	keys = layout
+
+
 func bind(action: String, key: int) -> void:
-	for other in keys:
-		if keys[other] == key:
-			keys[other] = keys[action]
+	if action not in keys or not can_bind(key):
+		return
+	var layout := keys.duplicate()
+	for other in layout:
+		if layout[other] == key:
+			layout[other] = layout[action]
 			break
-	keys[action] = key
+	layout[action] = key
+	set_bindings(layout, action == "talk")
 	update()
 
 
@@ -220,25 +312,42 @@ func update() -> void:
 	_timer.start(0.35)
 
 
-func save() -> void:
+func save() -> bool:
 	if not persistent:
-		return
+		return true
 	for id in LIMITS:
 		_saved.set_value("settings", id, get(id))
 	for id in TOGGLES:
 		_saved.set_value("settings", id, get(id))
 	for action in keys:
 		_saved.set_value("keys", action, keys[action])
+	_saved.set_value("settings", "touch_layouts", touch_layouts)
 	_saved.set_value("driver", "name", driver_name)
 	_saved.set_value("driver", "skipped_release", skipped_release)
 	_saved.set_value("driver", "server", Endpoint.preferred)
 	_saved.set_value("driver", "model", model)
 	_saved.set_value("driver", "track", track)
+	_saved.set_value("workshop", "circuits", circuits)
+	_saved.set_value("workshop", "draft", draft)
+	_saved.set_value("workshop", "championships", championships)
+	_saved.set_value("workshop", "lap", certified)
 	for car in _styles:
 		_saved.set_value("styles", car, _styles[car])
 	career.save_to(_saved)
 	if _saved.save(PATH) != OK:
 		push_warning("Could not save driver settings")
+		return false
+	return true
+
+
+func add_circuit(id: String) -> bool:
+	if id in circuits:
+		return true
+	if circuits.size() >= 12 or not id.begins_with("SD6") or not Data.valid_route(id):
+		return false
+	circuits.append(id)
+	save()
+	return true
 
 
 func log_race(
@@ -250,19 +359,27 @@ func log_race(
 	return unlocked
 
 
-func best_time(circuit: String, count: int, assisted := false) -> int:
-	var section := "adaptive_records" if assisted else "records"
-	return int(_saved.get_value(section, "%s_%d" % [Data.tracks[circuit].record_id, count], 0))
+## Even with catch-up disabled, opponents provide a slipstream, collisions
+## and moving hazards. Keep those finishes out of clean time trials.
+static func _record_section(assisted: bool, rivals_present: bool) -> String:
+	if assisted:
+		return "adaptive_records"
+	return "rivals_records" if rivals_present else "records"
 
 
-func record_result(circuit: String, count: int, time: int, assisted := false) -> bool:
+func best_time(circuit: String, count: int, assisted := false, rivals_present := false) -> int:
+	var section := _record_section(assisted, rivals_present)
+	return int(_saved.get_value(section, "%s_%d" % [Data.route(circuit).record_id, count], 0))
+
+
+func record_result(circuit: String, count: int, time: int, assisted := false, rivals_present := false) -> bool:
 	if time <= 0:
 		return false
-	var previous := best_time(circuit, count, assisted)
+	var previous := best_time(circuit, count, assisted, rivals_present)
 	if previous > 0 and previous <= time:
 		return false
-	var section := "adaptive_records" if assisted else "records"
-	_saved.set_value(section, "%s_%d" % [Data.tracks[circuit].record_id, count], time)
+	var section := _record_section(assisted, rivals_present)
+	_saved.set_value(section, "%s_%d" % [Data.route(circuit).record_id, count], time)
 	save()
 	return true
 

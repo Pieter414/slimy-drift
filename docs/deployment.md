@@ -6,9 +6,9 @@ the same hostname in **Play online**. No hostname is selected in this repo.
 The examples below are a runbook for a future deployment. GitHub Actions
 and the local test commands do not connect to a VPS.
 
-## Upgrade to 0.5.0
+## Upgrade to 0.6.0
 
-Use **protocol 5** on the server and every racing client. Mixed versions can
+Use [**protocol 6**](protocol.md) on the server and every racing client. Mixed versions can
 fail with `version_mismatch` or `invalid_message` if an older server receives
 new fields. Plan the switch between events. Restarting the server discards
 all rooms, reservations and Grand Prix standings. Keep the previous server
@@ -18,8 +18,26 @@ open browser tabs and update native installs before trying to resume play.
 The Go executable embeds the car catalog and both circuit directions.
 Build clients and server from the same commit. Check older `ROOM_CAPACITY`
 overrides before inviting a full room. No extra database, asset service or
-WebSocket endpoint is required for bots, spectators or championships.
-[Replay files](replays.md) stay on players' devices unless shared.
+WebSocket endpoint is required for custom circuits, practice or voice.
+The server validates each Workshop layout and distributes the code to room
+members. [Replay files](replays.md) and profile backups stay on players'
+devices unless shared.
+
+### What travels through the server
+
+Each seat has a ping indicator in the lobby. The server times a round trip
+to each client about every two seconds. Only the room gets those numbers.
+A missing sample shows an empty meter until a fresh measurement arrives.
+Compare the same player's row on two devices. See [connection quality](protocol.md#connection-quality)
+for the separate game and WebSocket measurements.
+
+[Proximity chat](play.md#talk-to-nearby-drivers) defaults to off. It uses
+short binary frames on the gameplay WebSocket. A proxy must support both
+text and binary frames. Use HTTPS for the public Web client and allow the
+game origin to request microphone permission if players want to talk.
+The room server can read the speech it relays. Keep message bodies out of
+proxy traces and logs. Voice is audible to nearby opponents too. The
+server keeps no recordings and the replay format excludes speech.
 
 ## Try the stack locally
 
@@ -41,6 +59,8 @@ For a focused preflight, run `python tools/project.py check --group party`
 with the Godot console executable on `PATH` or set in `GODOT_BIN`. It uses
 a temporary loopback service and checks shared controls, a bot opponent,
 championship scoring, late spectator admission, reconnect and rematch.
+Use `--group paddock` for practice, voice relay with generated samples,
+custom circuits, license sharing and a return to the lobby.
 To exercise the proxy manually, start a Pairs lobby with two people and a
 bot. Have a third person use the same code during the race. Verify that the
 spectator can watch without taking the wheel, then enter setup when the
@@ -137,10 +157,12 @@ contains 20 seats sharing 10 cars. The benchmark includes
 three physics steps, encoding the snapshot and queueing it for every driver.
 Compare `ns/op` with that 50,000,000 ns budget. The `payload-MB/s` column counts
 total outbound game data per simulated second across all rooms. A local
-protocol 5 run used roughly 1.83 MB/s for one full Pairs room. The 64-room
+protocol 6 run used roughly 1.85 MB/s for one full Pairs room. The 64-room
 case exercises 1,280 simulated seats and bypasses socket admission limits.
 Allow extra capacity for incoming controls, framing, TLS, network latency
-and the Web download. Those costs are outside this benchmark. Test with real
+optional voice and the Web download. Those costs are outside this benchmark.
+A talking driver sends about 8 KB/s of audio payload. The relay caps each
+listener at 75 packets per second, about 24 KB/s. Test with real
 clients before setting connection limits.
 
 Bots use server CPU and take vehicle slots without opening sockets. A

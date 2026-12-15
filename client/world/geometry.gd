@@ -50,6 +50,28 @@ func beam(a: Vector3, b: Vector3, width: float, height: float, color: Color) -> 
 	box((b + a) * 0.5, Vector3(width, height, a.distance_to(b)), color, Basis(x, z.cross(x), z))
 
 
+## Sweep a faceted tube. Transport the normal between samples so adjacent
+## rings keep their orientation through twists and vertical sections.
+func tube(points: PackedVector3Array, radius: float, color: Color, sides := 7) -> void:
+	var normal := Vector3.UP
+	var previous := PackedVector3Array()
+	for i in points.size():
+		var a := points[maxi(0, i - 1)]
+		var dir := a.direction_to(points[mini(points.size() - 1, i + 1)])
+		if absf(normal.dot(dir)) > .999:
+			normal = Vector3.RIGHT if absf(dir.x) < .99 else Vector3.BACK
+		var side := normal.cross(dir).normalized()
+		normal = dir.cross(side)
+		var ring := PackedVector3Array()
+		for j in sides:
+			var angle := j * TAU / sides
+			ring.append(points[i] + (cos(angle) * normal + sin(angle) * side) * radius)
+		if i > 0:
+			for j in sides:
+				quad(previous[j - 1], previous[j], ring[j], ring[j - 1], color)
+		previous = ring
+
+
 ## Open ends for stacked segments. The adjoining pieces hide the caps.
 func band(
 	base: Vector3, height: float, bottom: float, top: float, color: Color,

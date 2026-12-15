@@ -8,6 +8,9 @@ signal horn_received(player_id: int)
 signal callout_received(player_id: int, word: String)
 signal snapshot_received(frame: Dictionary)
 signal ping_changed(ms: int)
+signal connections_changed
+signal voice_received(id: int, packet: PackedByteArray)
+signal voice_muted
 
 const Protocol := preload("res://client/network/lobby_protocol.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
@@ -37,6 +40,7 @@ var mode := "classic"
 var adaptive := true
 var revision := 0
 var ping_ms := -1
+var connections: Dictionary[int, int] = {}
 var snapshot := {}
 var sequence := 0
 var finished: bool:
@@ -59,6 +63,9 @@ var _ping_seq := 0
 var _ping_sent_ms := -1
 var _next_ping_ms := 0
 var _next_call_ms := 0
+var voice_channel := 0
+var voice_labels := {}
+var voice_mutes := 0
 
 
 func _ready() -> void:
@@ -86,12 +93,20 @@ func is_host() -> bool:
 
 
 func team_id(seat := 0) -> int:
+	if phase == "practice":
+		return player_id if seat == 0 else seat
 	return Crew.team_id(players, player_id if seat == 0 else seat)
 
 
 func cars() -> Array[Dictionary]:
 	# Only humans own seats, send inputs and cast votes. Synthetic rivals are
 	# separate so a full set never interferes with the twenty-seat crew split.
+	if phase == "practice":
+		var drivers: Array[Dictionary] = []
+		for seat in players:
+			if seat.get("practice", false):
+				drivers.append(seat.merged({"team": seat.id, "controls": Crew.ALL}, true))
+		return Crew.cars(drivers)
 	var grid := Crew.cars(players)
 	for bot in bots:
 		var car: Dictionary = bot.duplicate()
@@ -106,6 +121,8 @@ func cars() -> Array[Dictionary]:
 
 
 func control_mask() -> int:
+	if state == "in_room" and phase == "practice":
+		return Crew.ALL
 	return Crew.effective(players, player_id) if state == "in_room" else 0
 
 
@@ -114,6 +131,7 @@ func choose_car(model: String, paint: int, style := 0) -> void:
 		return
 	# Keep only the latest choice until the server confirms it in the roster.
 	_pending_car = {"type": "car", "car": model, "paint": paint, "style": style}
+	_attach_card(_pending_car)
 	if state == "in_room":
 		_send(_pending_car)
 
@@ -128,7 +146,7 @@ func _sync_car(resumed: bool) -> void:
 		if player.id == player_id:
 			if (
 				player.car == _pending_car.car and player.paint == _pending_car.paint
-				and player.style == _pending_car.style
+				and player.style == _pending_car.style and player.get("card", {}) == _pending_car.get("card", {})
 			):
 				_pending_car = {}
 			elif resumed:
@@ -155,10 +173,13 @@ func set_options(draft: Dictionary) -> void:
 	if not Protocol.valid_options(draft):
 		error_received.emit(Protocol.ERROR_MESSAGES.invalid_options)
 		return
-	_send({
+	var packet := {
 		"type": "options", "revision": revision, "bots": int(draft.bots), "rounds": int(draft.rounds),
 		"mods": int(draft.mods), "swap": draft.swap, "level": int(draft.get("level", 1)),
-	})
+	}
+	if draft.has("schedule"):
+		packet.schedule = draft.schedule
+	_send(packet)
 
 
 func vote(track: String) -> void:
@@ -188,6 +209,11 @@ func set_crew(assignments: Array) -> void:
 	_send({"type": "crew", "assignments": seats, "revision": revision})
 
 
+func practice(enabled: bool) -> void:
+	if state == "in_room" and phase == ("lobby" if enabled else "practice"):
+		_send({"type": "practice" if enabled else "pit"})
+
+
 func start_race() -> void:
 	if state == "in_room" and is_host() and phase == "lobby":
 		_send({"type": "start"})
@@ -199,7 +225,7 @@ func rematch() -> void:
 
 
 func drive(throttle: float, steer: float, handbrake: bool) -> int:
-	if state != "in_room" or phase != "racing" or finished:
+	if state != "in_room" or phase not in ["racing", "practice"] or finished:
 		return 0
 	var mask := control_mask()
 	var axes := Crew.masked(Vector2(steer, throttle), mask)
@@ -212,7 +238,7 @@ func drive(throttle: float, steer: float, handbrake: bool) -> int:
 
 
 func reset_car() -> void:
-	if state == "in_room" and phase == "racing" and not finished and control_mask() & Crew.RECOVER:
+	if state == "in_room" and phase in ["racing", "practice"] and not finished and control_mask() & Crew.RECOVER:
 		_send({"type": "reset"})
 
 
@@ -232,7 +258,7 @@ func wave() -> void:
 
 
 func honk() -> void:
-	if state == "in_room" and phase in ["countdown", "racing"] and not finished:
+	if state == "in_room" and phase in ["countdown", "racing", "practice"] and not finished:
 		_send({"type": "horn"})
 
 
@@ -247,12 +273,45 @@ func callout(word: String) -> void:
 	_send({"type": "call", "cue": word})
 
 
+func set_voice(channel: int) -> void:
+	if channel == voice_channel or state != "in_room":
+		return
+	voice_channel = channel
+	_send({"type": "voice", "channel": channel, "mutes": voice_mutes})
+
+
+func muted(id: int) -> bool:
+	return bool(voice_mutes & (1 << (id - 1)))
+
+
+func toggle_mute(id: int) -> void:
+	if id != player_id and Protocol.valid_id(id) and state == "in_room":
+		voice_mutes ^= 1 << (id - 1)
+		if voice_channel:
+			_send({"type": "voice", "channel": voice_channel, "mutes": voice_mutes})
+		voice_muted.emit()
+
+
+func send_voice(packet: PackedByteArray) -> void:
+	if voice_channel != 2 or state != "in_room" or finished or phase not in ["countdown", "racing", "practice"]:
+		return
+	if _socket and _socket.get_current_outbound_buffered_amount() < 4096:
+		_socket.put_packet(packet)
+
+
 func leave_room() -> void:
 	if state == "idle":
 		return
 	if _socket and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_send({"type": "leave"})
 	_reset()
+
+
+func _attach_card(packet: Dictionary) -> void:
+	if is_inside_tree():
+		var profile := get_node("/root/Profile")
+		if profile.share_license:
+			packet.card = profile.license_card()
 
 
 func _begin(request: Dictionary) -> void:
@@ -270,6 +329,7 @@ func _begin(request: Dictionary) -> void:
 		error_received.emit(Protocol.ERROR_MESSAGES[reason])
 		return
 	state = "connecting"
+	_attach_card(request)
 	_connect_socket(request)
 	if state == "connecting":
 		state_changed.emit()
@@ -348,12 +408,16 @@ func _poll_ping(now: int) -> void:
 		_send({"type": "ping", "seq": _ping_seq})
 
 
-func _pong(seq: int, now: int) -> void:
+func _pong(seq: int, now: int, links: Array = []) -> void:
 	if seq != _ping_seq or _ping_sent_ms < 0:
 		return
 	var elapsed := now - _ping_sent_ms
+	if elapsed >= PING_TIMEOUT_MS:
+		_clear_ping()
+		return
 	_ping_sent_ms = -1
-	_update_ping(elapsed if elapsed < PING_TIMEOUT_MS else -1)
+	_connections(links)
+	_update_ping(elapsed)
 
 
 func _update_ping(ms: int) -> void:
@@ -362,7 +426,17 @@ func _update_ping(ms: int) -> void:
 		ping_changed.emit(ms)
 
 
+func _connections(links: Array) -> void:
+	var fresh: Dictionary[int, int] = {}
+	for sample in links:
+		fresh[int(sample.id)] = int(sample.ms)
+	if fresh != connections:
+		connections = fresh
+		connections_changed.emit()
+
+
 func _clear_ping() -> void:
+	_connections([])
 	_next_ping_ms = 0
 	_ping_sent_ms = -1
 	_update_ping(-1)
@@ -386,10 +460,16 @@ func _read_messages() -> void:
 			break
 		var packet := peer.get_packet()
 		if not peer.was_string_packet():
-			_fail("invalid_message")
-			return
+			if packet.size() != 322 or packet[0] < 1 or packet[0] > Crew.MAX_PLAYERS:
+				_fail("invalid_message")
+				return
+			# Mute immediately, including audio already in transit. Drop old
+			# speech after a suspended tab without dropping any race updates.
+			if voice_channel and not muted(packet[0]) and peer.get_available_packet_count() < 12:
+				voice_received.emit(packet[0], packet)
+			continue
 		var message: Variant = JSON.parse_string(packet.get_string_from_utf8())
-		if message is Dictionary and message.get("type") == "race":
+		if message is Dictionary and message.get("type") in ["race", "practice"]:
 			latest = message
 			continue
 		if latest != null:
@@ -433,6 +513,7 @@ func _receive(message: Variant) -> void:
 		"room":
 			if (
 				not _welcomed or not Protocol.valid_room(message, player_id)
+				or not Protocol.valid_links(message.get("links", []))
 				or (not room_code.is_empty() and room_code != message.code)
 			):
 				_fail("invalid_message")
@@ -440,6 +521,8 @@ func _receive(message: Variant) -> void:
 			room_code = message.code
 			capacity = int(message.capacity)
 			players.assign(message.players)
+			voice_labels = Crew.display_names(players)
+			_connections(message.get("links", []))
 			watchers.assign(message.get("watchers", []))
 			bots.assign(message.get("grid", []))
 			spectating = watchers.any(func(w): return w.id == player_id)
@@ -450,6 +533,7 @@ func _receive(message: Variant) -> void:
 			cup = {
 				"round": int(message.round), "rounds": int(message.rounds),
 				"standings": message.get("standings", []), "played": message.get("played", []),
+				"schedule": message.get("schedule", []),
 			}
 			host_id = int(message.host)
 			track_id = message.track
@@ -457,7 +541,13 @@ func _receive(message: Variant) -> void:
 			mode = message.mode
 			adaptive = message.adaptive
 			revision = int(message.revision)
+			var was_practicing := phase == "practice"
 			phase = message.phase
+			if players.any(func(p): return p.id == player_id and p.get("practice", false)):
+				phase = "practice"
+				if not was_practicing:
+					snapshot = {}
+					sequence = 0
 			if phase == "lobby":
 				snapshot = {}
 				sequence = 0
@@ -477,9 +567,11 @@ func _receive(message: Variant) -> void:
 			_sync_car(resumed)
 			if state == "in_room":
 				state_changed.emit()
-		"race":
+		"practice", "race":
+			var expected := "racing" if phase == "practice" else phase
 			if (
-				state != "in_room" or message.get("phase") != phase
+				state != "in_room" or message.get("phase") != expected
+				or (phase == "practice") != (message.type == "practice")
 				or not Protocol.valid_snapshot(message) or not _matches_roster(message)
 			):
 				_fail("invalid_message")
@@ -498,10 +590,11 @@ func _receive(message: Variant) -> void:
 				_pending_car = {}
 			error_received.emit(Protocol.ERROR_MESSAGES.get(str(message.get("code", "")), "Try again."))
 		"pong":
-			if state != "in_room" or not Protocol.valid_sequence(message.get("seq")):
+			if state != "in_room" or not Protocol.valid_sequence(message.get("seq")) \
+					or not Protocol.valid_links(message.get("links", [])):
 				_fail("invalid_message")
 				return
-			_pong(int(message.seq), Time.get_ticks_msec())
+			_pong(int(message.seq), Time.get_ticks_msec(), message.get("links", []))
 		"wave":
 			if state != "in_room" or not Protocol.valid_id(message.get("id")):
 				_fail("invalid_message")
@@ -509,7 +602,7 @@ func _receive(message: Variant) -> void:
 			wave_received.emit(int(message.id))
 		"horn":
 			if (
-				state != "in_room" or phase not in ["countdown", "racing"]
+				state != "in_room" or phase not in ["countdown", "racing", "practice"]
 				or not Protocol.valid_id(message.get("id"))
 				or not players.any(func(peer): return peer.id == message.id)
 			):
@@ -535,10 +628,16 @@ func _matches_roster(frame: Dictionary) -> bool:
 	var seats := 0
 	var captains := 0
 	for player in players:
+		if phase == "practice":
+			if player.get("practice", false):
+				seats |= 1 << (player.id - 1)
+				captains |= 1 << (player.id - 1)
+			continue
 		seats |= 1 << (player.id - 1)
 		captains |= 1 << (player.team - 1)
-	for bot in bots:
-		captains |= 1 << (bot.id - 1)
+	if phase != "practice":
+		for bot in bots:
+			captains |= 1 << (bot.id - 1)
 	for i in frame.acks.size():
 		if frame.acks[i] != 0 and not (seats & (1 << i)):
 			return false
@@ -549,6 +648,7 @@ func _matches_roster(frame: Dictionary) -> bool:
 
 
 func _disconnected() -> void:
+	voice_channel = 0
 	if _socket:
 		_socket.close()
 	_socket = null
@@ -576,6 +676,8 @@ func _fail(code: String) -> void:
 
 
 func _reset() -> void:
+	voice_channel = 0
+	voice_mutes = 0
 	if _socket:
 		_socket.close()
 		_connect_deadline = Time.get_ticks_msec() + 1_000
@@ -603,6 +705,7 @@ func _reset() -> void:
 	sequence = 0
 	_finished = false
 	players.clear()
+	voice_labels.clear()
 	state = "idle"
 	_clear_ping()
 	state_changed.emit()

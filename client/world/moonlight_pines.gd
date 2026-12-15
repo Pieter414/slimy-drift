@@ -20,9 +20,10 @@ var _glow_sizes := PackedFloat32Array()
 func build(scene: Scenery, land: Terrain) -> void:
 	_woodland(scene, land)
 	_lights(scene)
-	_chalets(scene)
-	scene.clear_around([&"Spruces", &"SilverFirs"], &"Lodges", 8.4)
-	_bridges(scene)
+	if not scene.path.custom:
+		_chalets(scene)
+		scene.clear_around([&"Spruces", &"SilverFirs"], &"Lodges", 8.4)
+		_bridges(scene)
 	_halos(scene)
 	scene.thin_on_low([&"Spruces", &"SilverFirs", &"Boulders"])
 
@@ -103,11 +104,14 @@ func _lights(scene: Scenery) -> void:
 		var side := 1 if index % 8 == 0 else -1
 		var outward := scene.path.right[index] * side
 		var foot := scene.path.at(index, side * (scene.path.half_width + 5.1))
+		if scene.path.custom and not scene.path.fits(foot, 1.8):
+			continue
 		var yaw := atan2(-outward.z, outward.x)
 		scene.place(&"LampPosts", foot, 1, yaw)
 		scene.place(&"Lanterns", foot, 1, yaw)
 		_point(foot - outward * 1.41 + Vector3.UP * 4.43, 5.12)
-	_strings(scene)
+	if not scene.path.custom:
+		_strings(scene)
 
 
 func _strings(scene: Scenery) -> void:

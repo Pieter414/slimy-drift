@@ -194,7 +194,7 @@ func _draw_list() -> void:
 	var first := _index / PER_PAGE * PER_PAGE
 	for i in range(first, mini(_entries.size(), first + PER_PAGE)):
 		var entry := _entries[i]
-		var route: Dictionary = Data.tracks.get(entry.track, {})
+		var route: Dictionary = Data.route(entry.track)
 		var title: String = route.get("name", "Unknown circuit")
 		var time := Time.get_datetime_string_from_unix_time(entry.stamp / 1000, true).left(16) + " UTC"
 		var selected := i == _index
@@ -231,7 +231,7 @@ func _poster(id: String, height: int) -> TextureRect:
 	image.custom_minimum_size.y = height
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	image.texture = load("res://client/world/previews/%s.png" % id)
+	image.texture = Data.preview(id)
 	return image
 
 
@@ -318,7 +318,7 @@ func _confirm() -> void:
 	_mode = DELETE
 	_title("Delete replay?")
 	var entry := _entries[_index]
-	var title: String = Data.tracks.get(entry.track, {}).get("name", "Unknown circuit")
+	var title: String = Data.route(entry.track).get("name", "Unknown circuit")
 	_caption(title, true)
 	_caption("Saved %s UTC" % Time.get_datetime_string_from_unix_time(entry.stamp / 1000, true))
 	_caption("This removes the recording from this device. You can’t undo it.")

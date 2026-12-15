@@ -65,7 +65,7 @@ func (r *race) botInputs() {
 	var traffic [maxPlayers + maxBots]projection
 	for i, d := range r.cars {
 		if d != nil && d.finishMS == 0 {
-			traffic[i] = r.track.project(d.pos, d.previous)
+			traffic[i] = r.track.roadProject(d.pos, d.previous)
 		}
 	}
 	for _, entry := range r.grid {
@@ -74,6 +74,10 @@ func (r *race) botInputs() {
 			continue
 		}
 		d.input = d.bot.inputFor(r, d, &traffic)
+		if r.mods&randomSteering != 0 && inverted(r.tick-greenTick-12) {
+			// A short reaction delay before the pilot catches an inversion.
+			d.input.steer *= -1
+		}
 		d.held = 0
 		if d.input.throttle > 0 {
 			d.held |= gas
@@ -110,12 +114,28 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	goal *= 1 + .07*max(0, d.assist)
 	// A looser rear end needs more room to unwind in hairpins. Keep
 	// full acceleration on the straights leading up to each jump.
-	grip := d.model().Grip * (1 + .09*min(0, d.assist))
+	model := r.model(d)
+	grip := model.Grip * (1 + .09*min(0, d.assist))
 	margin := clamp((1.4-grip)*.5, 0, .08)
 	if r.mods&(blackIce|unstableWeather) != 0 {
 		margin = max(.05, margin)
 	}
 	goal *= 1 - margin*clamp((18-goal)/6, 0, 1)
+	if r.mods&noBrakes != 0 {
+		// Lift up to 70 m early at 1.12 m/s², leaving room for downhill
+		// acceleration. A jump still needs the full run-up.
+		coast := goal * goal
+		for k := 1; k <= 25; k++ {
+			v := track.limits[(i+k)%n]
+			coast = min(coast, v*v+float64(k)*2*1.12*track.spacing)
+		}
+		goal = math.Sqrt(coast)
+		for _, lip := range track.Ramps {
+			if i >= lip-18 && i <= lip {
+				goal = max(goal, 22)
+			}
+		}
+	}
 	if r.mods&lowGravity != 0 {
 		// Longer airtime needs a slower launch. Start braking up to
 		// fifty metres before the lip, without sacrificing the approach.
@@ -135,6 +155,10 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	}
 	goal = min(goal, p.laneSpeed(r, d, traffic, speed, bend))
 	line := p.lane
+	// Maximize runoff in tight turns unless passing or trying a new line.
+	if r.mods&noBrakes != 0 && line == p.home {
+		line = 0
+	}
 	if p.retries > 0 && d.gates == p.gate {
 		// After missing a gate, try a new line instead of repeatedly
 		// following the exact same path from a standing start.
@@ -160,7 +184,15 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	slide := moving.angleTo(front)
 	rate := clamp(curve*speed, -1.1, 1.1)
 	push := max(0, lateral*math.Sin(slide)*.87) - moving.dot(near.tangent)*grade
-	throttle := clamp((goal-speed)*.2+min(push/d.model().Accel, .95), -1, 1)
+	response := .2
+	if r.mods&noBrakes != 0 && p.retries%2 == 1 && p.gate == d.gates && goal < 14 {
+		// Try a sharper lift on alternate attempts through a hairpin.
+		response = .4
+	}
+	throttle := clamp((goal-speed)*response+min(push/model.Accel, .95), -1, 1)
+	if r.mods&noBrakes != 0 {
+		throttle = max(0, throttle)
+	}
 	desired *= 1 + 1.33*min(0, throttle)
 	steer := clamp((desired-slide)*4.4+rate*2-d.steer*.16, -1, 1)
 	if speed < 4 {

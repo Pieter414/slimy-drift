@@ -8,6 +8,7 @@ signal play_replay(highlight: bool)
 signal save_replay
 
 const UI := preload("res://client/ui/widgets.gd")
+const Ceremony := preload("res://client/ui/ceremony.gd")
 const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Data := preload("res://client/game/catalog.gd")
@@ -66,8 +67,12 @@ func _heading(title: String, subtitle: String) -> void:
 func pause(online: bool, circuit: String) -> void:
 	_results = false
 	_column.add_theme_constant_override("separation", 10)
-	_heading("Race menu" if online else "Paused", "The race is still running" if online else circuit)
-	if online and GameSession.mode != "classic":
+	var practice := online and GameSession.phase == "practice"
+	if practice:
+		_heading("Free drive", "Return to the room to ready up.")
+	else:
+		_heading("Race menu" if online else "Paused", "The race is still running" if online else circuit)
+	if online and GameSession.mode != "classic" and GameSession.phase != "practice":
 		_crew = UI.column(4)
 		_column.add_child(_crew)
 		_room_changed()
@@ -77,7 +82,7 @@ func pause(online: bool, circuit: String) -> void:
 	if not online:
 		_column.add_child(UI.button("Restart race", retry.emit))
 	_column.add_child(UI.button("Settings", options.emit, "Quiet"))
-	_column.add_child(UI.button("Leave room" if online else "Quit race", leave.emit, "Quiet"))
+	_column.add_child(UI.button("Back to room" if practice else ("Leave room" if online else "Quit race"), leave.emit, "Quiet"))
 	UI.focus(go)
 
 
@@ -148,13 +153,17 @@ func results(
 	var unlocked: PackedStringArray = extras.get("unlocked", PackedStringArray())
 	if not unlocked.is_empty():
 		_add_page("Unlocked   %d" % unlocked.size(), Pages.unlocks(unlocked))
+	if extras.has("claims"):
+		var podium := Ceremony.new()
+		podium.populate(extras.claims, me.id)
+		_add_page("Podium & bill", podium)
 	_highlight = UI.button("Highlights", _watch.bind(true), "", 46)
 	_highlight.name = "PlayHighlight"
 	_highlight.add_theme_font_size_override("font_size", 18)
 	_highlight.visible = extras.get("highlight", false)
 	_tabs_row.add_child(UI.expand(_highlight))
 	_tabs_row.visible = _pages.size() > 1 or _highlight.visible
-	var height := board.get_combined_minimum_size().y
+	var height := maxf(300. if extras.has("claims") else 0., board.get_combined_minimum_size().y)
 	if _pages.size() > 1:
 		height = maxf(height, 85.0 * ceili(maxi(awards.size(), unlocked.size()) / 2.0))
 		height = minf(height, maxf(board.get_combined_minimum_size().y, 350))
@@ -174,6 +183,8 @@ func results(
 	_save.name = "SaveReplay"
 	_save.visible = _replay.visible
 	_actions.add_child(UI.expand(_save))
+	if extras.get("trial", false):
+		_exit.text = "Workshop"
 	var again := "Race again"
 	if gp:
 		again = "New series" if final else "Next race"
@@ -239,7 +250,9 @@ func _footer(extras: Dictionary, gp: bool, final: bool, finish_ms: int) -> void:
 	_hint.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var hints := PackedStringArray()
-	if extras.has("ghost"):
+	if extras.get("trial", false):
+		hints.append("Lap verified! Return to Workshop to share." if finish_ms > 0 else "Finish one lap to share this layout.")
+	elif extras.has("ghost"):
 		hints.append(_comparison(extras.ghost, finish_ms))
 	elif gp and final:
 		var table: Array = extras.cup.standings

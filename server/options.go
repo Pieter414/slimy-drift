@@ -18,7 +18,15 @@ const (
 	suddenDeath
 	reverseCircuit
 	unstableWeather
-	allMods = 2*unstableWeather - 1
+	noBrakes
+	sharedFate
+	growingCars
+	randomSteering
+	explosiveHorn
+	blindDriver
+	musicalCars
+	missingWheel
+	allMods = 2*missingWheel - 1
 )
 
 type Options struct {
@@ -93,6 +101,9 @@ func (r *room) scoreRound() {
 func (r *room) nextRound() {
 	if r.options.Rounds <= 1 || r.cup.round >= r.options.Rounds {
 		r.cup = championship{round: 1}
+		if len(r.schedule) > 0 {
+			r.track = r.schedule[0]
+		}
 		return
 	}
 	// Vacant seats may now be reused. A new player starts with zero.
@@ -102,7 +113,11 @@ func (r *room) nextRound() {
 		}
 	}
 	r.cup.round++
-	r.track = r.drawCourse()
+	if r.cup.round <= len(r.schedule) {
+		r.track = r.schedule[r.cup.round-1]
+	} else {
+		r.track = r.drawCourse()
+	}
 }
 
 func (r *room) drawCourse() string {
@@ -165,22 +180,46 @@ func (r *room) changeOptions(cmd command) string {
 			(next.Rounds != 1 && next.Rounds != 3 && next.Rounds != 5 && next.Rounds != 10) {
 			return "invalid_options"
 		}
-		if next == r.options {
+		if len(cmd.Schedule) > 0 {
+			if next.Rounds == 1 || len(cmd.Schedule) != next.Rounds {
+				return "invalid_options"
+			}
+			for _, id := range cmd.Schedule {
+				if tracks[id] == nil {
+					return "invalid_track"
+				}
+			}
+		}
+		order := cmd.Schedule
+		// Adjusting the lobby's bots or modifiers preserves a planned cup.
+		if order == nil && next.Rounds == r.options.Rounds {
+			order = r.schedule
+		}
+		changed := next.Rounds != r.options.Rounds || !slices.Equal(order, r.schedule)
+		if next == r.options && !changed {
 			return ""
 		}
-		if next.Rounds != r.options.Rounds {
+		if changed {
 			r.cup = championship{round: 1}
+			r.schedule = slices.Clone(order)
+			if len(order) > 0 {
+				r.track = order[0]
+			}
+			r.clearVotes()
 		}
 		r.options = next
 	case "roll":
 		// At least one modifier, and never the same roll twice in a row.
 		next := 1 + rand.IntN(allMods)
-		for next == r.options.Mods {
+		for next == r.options.Mods || (r.mode == classic && next&blindDriver != 0) {
 			next = 1 + rand.IntN(allMods)
 		}
 		r.options.Mods = next
 	case "restart":
 		r.cup = championship{round: 1}
+		if len(r.schedule) > 0 {
+			r.track = r.schedule[0]
+		}
 		r.clearVotes()
 	case "tally":
 		track := r.election()

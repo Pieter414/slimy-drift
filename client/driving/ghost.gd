@@ -15,7 +15,7 @@ var _cursor := 0
 
 
 func _init(track: String, laps: int) -> void:
-	_filename = "user://ghost_%s_%d.dat" % [Data.tracks[track].record_id, laps]
+	_filename = "user://ghost_%s_%d.dat" % [Data.route(track).record_id, laps]
 
 
 func read() -> bool:

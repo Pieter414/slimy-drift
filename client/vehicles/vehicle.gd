@@ -6,11 +6,15 @@ extends Node3D
 const Spec := preload("res://client/vehicles/car_spec.gd")
 const CarMesh := preload("res://client/vehicles/car_mesh.gd")
 const SportMesh := preload("res://client/vehicles/sport_mesh.gd")
+const TunerMesh := preload("res://client/vehicles/tuner_mesh.gd")
+const ServiceMesh := preload("res://client/vehicles/service_mesh.gd")
+const NoveltyMesh := preload("res://client/vehicles/novelty_mesh.gd")
 const UtilityMesh := preload("res://client/vehicles/utility_mesh.gd")
 const WheelMesh := preload("res://client/vehicles/wheel_mesh.gd")
 const Jelly := preload("res://client/vehicles/jelly_driver.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Effects := preload("res://client/vehicles/tyre_effects.gd")
+const CrashPanels := preload("res://client/vehicles/crash_panels.gd")
 const PAINT := preload("res://client/vehicles/car_paint.gdshader")
 const SHADOW := preload("res://client/vehicles/contact_shadow.gdshader")
 const LEFT_RIGHT := Vector4(-1, 1, -1, 1)
@@ -31,6 +35,7 @@ var _paint: ShaderMaterial
 var _shadow: MeshInstance3D
 var _preview := false
 var _effects_enabled := true
+var _particle_level := 2
 var _effects: Effects
 var _spin := 0.0
 var _steering := 0.0
@@ -45,6 +50,10 @@ var _braking := false
 var _swing := 0.0
 var _swing_velocity := 0.0
 var _tag_height := 0.0
+var _missing_wheel := false
+var _bent := Vector4.ZERO
+var _damage: CrashPanels
+var _velocity := Vector3.ZERO
 
 
 static func prepare_meshes(model_id: String) -> void:
@@ -55,6 +64,12 @@ static func prepare_meshes(model_id: String) -> void:
 	match spec.id:
 		"papaya", "zed", "pony", "derby", "sting":
 			builder = SportMesh.new()
+		"rsr", "bull", "soup", "brick":
+			builder = TunerMesh.new()
+		"bus", "sundae":
+			builder = ServiceMesh.new()
+		"peel", "cart", "fork", "chair":
+			builder = NoveltyMesh.new()
 		"pip", "winch", "skiff":
 			builder = UtilityMesh.new()
 		_:
@@ -82,6 +97,8 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 	_wheel_v = Vector4.ZERO
 	_chassis_y = Vector4.ZERO
 	_chassis_v = Vector4.ZERO
+	_bent = Vector4.ZERO
+	_velocity = Vector3.ZERO
 	_assembly = Node3D.new()
 	_assembly.name = "RunningGear"
 	add_child(_assembly)
@@ -102,17 +119,31 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 		badge = Vector3(-.376, .46, .383)
 	elif model_id == "winch":
 		badge = Vector3(-.51, .777, .46)
+	elif model_id == "bus":
+		badge = Vector3(-.831, .606, .47)
+	elif model_id == "sundae":
+		badge = Vector3(-.529, .596, .469)
+	elif model_id == "peel":
+		badge = Vector3(.068, .605, .372)
+	elif model_id == "cart":
+		badge = Vector3(-.16, 1.071, .456)
+	elif model_id == "fork":
+		badge = Vector3(.183, .659, .44)
+	elif model_id == "chair":
+		badge = Vector3(.03, 1.192, .18)
 	_paint.set_shader_parameter("badge", badge)
 	_body = MeshInstance3D.new()
 	_body.name = "Chassis"
 	_body.mesh = _shells[_spec.id]
 	_body.material_override = _paint
 	_assembly.add_child(_body)
+	_damage = CrashPanels.new(_spec, _body, _paint)
 
 	_wheels = MultiMesh.new()
 	_wheels.transform_format = MultiMesh.TRANSFORM_3D
 	_wheels.mesh = _rims[_spec.id]
-	_wheels.instance_count = 4
+	_wheels.instance_count = _spec.wheel_count
+	_wheels.visible_instance_count = _spec.wheel_count - int(_missing_wheel)
 	var tyres := MultiMeshInstance3D.new()
 	tyres.name = "Wheels"
 	tyres.multimesh = _wheels
@@ -132,6 +163,34 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 ## Fixed at the rest pose. Impacts can launch the slime without moving its label.
 func tag_height() -> float:
 	return _tag_height
+
+
+## The last MultiMesh instance is the right rear caster, or the only
+## rear tyre on a three-wheeler. Model swaps preserve the active rule.
+func set_missing_wheel(enabled: bool) -> void:
+	_missing_wheel = enabled
+	if _wheels:
+		_wheels.visible_instance_count = _spec.wheel_count - int(enabled)
+	if is_instance_valid(_effects):
+		_effects.missing_wheel = enabled
+
+
+## A recovery or replay cut starts with clean bodywork. Damage is cosmetic
+## and never changes steering, collision radius, checkpoint or finish order.
+func repair() -> void:
+	_bent = Vector4.ZERO
+	_velocity = Vector3.ZERO
+	_contact = Vector4.ZERO
+	_wheel_y = Vector4.ZERO
+	_wheel_v = Vector4.ZERO
+	_chassis_y = Vector4.ZERO
+	_chassis_v = Vector4.ZERO
+	if _jelly:
+		_jelly.reset_motion()
+	if _damage:
+		_damage.reset()
+	if is_instance_valid(_effects):
+		_effects.cut()
 
 
 func _add_shadow() -> void:
@@ -179,15 +238,22 @@ func landing(power: float) -> void:
 		_effects.landing(amount)
 
 
-func set_effects(enabled: bool) -> void:
+func set_effects(enabled: bool, density := -1) -> void:
 	_effects_enabled = enabled
+	if density >= 0 and _particle_level != density:
+		_particle_level = density
+		if is_instance_valid(_effects):
+			_effects.free()
+			_effects = null
 	if not _assembly or _preview:
 		return
+	_damage.density = _particle_level
 	if enabled and not is_instance_valid(_effects):
 		_effects = Effects.new()
 		_effects.name = "TyreEffects"
 		_assembly.add_child(_effects)
-		_effects.setup(_spec, _style)
+		_effects.setup(_spec, _style, _particle_level)
+		_effects.missing_wheel = _missing_wheel
 	elif not enabled and is_instance_valid(_effects):
 		_effects.free()
 		_effects = null
@@ -224,6 +290,10 @@ func animate(
 	var load_shift := LEFT_RIGHT * lateral * 0.105 + FRONT_BACK * longitudinal * 0.084
 	_suspension(dt, speed, load_shift)
 	_pose()
+	if not _preview:
+		var pose := global_transform if is_inside_tree() else transform
+		_velocity = pose.basis.orthonormalized() * Vector3(side_mps, 0., -speed_mps)
+		_damage.animate(dt, pose, lateral, speed)
 	var heave := _chassis_v.dot(Vector4.ONE) * 0.25
 	var force := Vector3(
 		-0.385 * lateral + 0.07 * slip, -heave * 0.073, longitudinal * 0.21 + speed * 0.11
@@ -272,12 +342,14 @@ func _pose() -> void:
 	var height := _chassis_y.dot(Vector4.ONE) * 0.25
 	var tilt := _tilt(_chassis_y)
 	_body.transform = Transform3D(tilt, Vector3.UP * height + PIVOT - tilt * PIVOT)
-	for i in 4:
+	for i in _spec.wheel_count:
 		var pos := _spec.wheel(i)
-		pos.y += _wheel_y[i]
-		var steering := _steering if i < 2 else 0.0
-		var axle := Basis(Vector3.UP, steering) * Basis(Vector3.RIGHT, _spin)
-		if i % 2 == 0:
+		var corner := (0 if pos.z < 0 else 2) + int(pos.x > 0.)
+		pos.y += _wheel_y[corner]
+		var steering := _steering if pos.z < 0. else 0.0
+		var axle := Basis(Vector3.UP, steering) * Basis(Vector3.BACK, _bent[corner])
+		axle *= Basis(Vector3.RIGHT, _spin)
+		if pos.x < 0.:
 			axle *= Basis(Vector3.UP, PI)
 		_wheels.set_instance_transform(i, Transform3D(axle, pos))
 
@@ -292,6 +364,12 @@ func crash(strength: float, direction := Vector3.ZERO) -> void:
 	if impulse.length_squared() < 0.001:
 		impulse = Vector3(0.585, 0, 0.811)
 	impulse = impulse.normalized()
+	if not _preview:
+		var pose := global_transform if is_inside_tree() else transform
+		_damage.hit(amount, impulse, pose, _velocity, _air_height == 0.)
+		if amount >= .35:
+			var hit := (0 if impulse.z > 0 else 2) + int(impulse.x < 0.)
+			_bent[hit] = clampf(_bent[hit] + LEFT_RIGHT[hit] * amount * .41, -.59, .59)
 	var twist := LEFT_RIGHT * impulse.x + FRONT_BACK * impulse.z
 	_chassis_v += (Vector4.ONE * 2.2 + twist * 3.97) * amount
 	_wheel_v += (Vector4.ONE * 1.68 + twist * 1.5) * amount

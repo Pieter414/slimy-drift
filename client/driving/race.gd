@@ -20,9 +20,13 @@ const Series := preload("res://client/game/series.gd")
 const Awards := preload("res://client/game/awards.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Couch := preload("res://client/driving/couch.gd")
+const PadRumble := preload("res://client/driving/pad_rumble.gd")
+const Proximity := preload("res://client/audio/proximity.gd")
 const CrewRadio := preload("res://client/ui/crew_radio.gd")
 const SplitScreen := preload("res://client/ui/split_screen.gd")
 const Weather := preload("res://client/world/weather.gd")
+const Claims := preload("res://client/game/claims.gd")
+const Reel := preload("res://client/replay/reel.gd")
 const Director := preload("res://client/replay/director.gd")
 const Tape := preload("res://client/replay/tape.gd")
 const Library := preload("res://client/replay/library.gd")
@@ -37,6 +41,8 @@ var challenge := 0
 var _radio: CrewRadio
 var _split: SplitScreen
 var _weather: Weather
+var rivalries := {}
+var practice := false
 var _director: Director
 var _tape: Tape
 var _guest_ghost := {}
@@ -54,6 +60,7 @@ var _watch := WatchBar.new()
 var _last_targets: Array[int] = []
 var _ghost: Ghost
 var _paused := false
+var _rumble := PadRumble.new()
 var _results := false
 var _finished := false
 var _record := false
@@ -87,6 +94,7 @@ func _ready() -> void:
 		_open_library_replay()
 		return
 	if online:
+		practice = GameSession.phase == "practice"
 		_id = GameSession.team_id()
 		_sim = OnlineRace.new(GameSession)
 		GameSession.horn_received.connect(_rival_horn)
@@ -113,10 +121,11 @@ func _ready() -> void:
 	_watch.fast_requested.connect(_toggle_fast)
 	_watch.get_viewport().size_changed.connect(_refresh_watch)
 	_world(_sim.track, _sim.players, _sim.mods)
-	_record_race()
-	if _eligible() and not _sim.adaptive:
+	if not practice:
+		_record_race()
+	if _eligible() and _roster.size() == 1:
 		_ghost = Ghost.new(_sim.track.id, _sim.laps)
-		if Profile.persistent and _roster.size() == 1 and _ghost.read():
+		if Profile.persistent and _ghost.read():
 			$Fleet.add_ghost(_ghost.model)
 	%HUD.setup(_sim.track, _sim.laps, _sim.players)
 	%HUD.local_id = _id
@@ -129,7 +138,8 @@ func _ready() -> void:
 		_setup_challenge()
 	if online:
 		%HUD.online = true
-		%HUD.shared = GameSession.mode != "classic" and _id != 0
+		%HUD.shared = GameSession.mode != "classic" and _id != 0 and not practice
+		%HUD.practice = practice
 		%HUD.ping_ms = GameSession.ping_ms
 		GameSession.ping_changed.connect(%HUD.set_ping)
 		_sync_crew()
@@ -141,8 +151,14 @@ func _ready() -> void:
 			_radio.setup()
 		else:
 			%HUD.local_roles = couch.labels()
+	if online and _id != 0:
+		var chat := Proximity.new()
+		$Canvas.add_child(chat)
+		chat.setup(self)
+		$Canvas.move_child(chat, %Panel.get_index())
+	_rumble.connect_devices(Input.get_connected_joypads())
+	Input.joy_connection_changed.connect(_pad_changed)
 	if couch:
-		Input.joy_connection_changed.connect(_pad_changed)
 		if not couch.shared:
 			_split = SplitScreen.new()
 			_split.hide()
@@ -159,16 +175,30 @@ func _ready() -> void:
 		for state in ["normal", "hover", "pressed"]:
 			var color := Color(0.11, 0.075, 0.23, 0.85) if state == "normal" else UI.PURPLE
 			tool.add_theme_stylebox_override(state, UI.shape(color, 17))
+	if practice:
+		%HUD.notify("Pause to return to the room", 4.0, UI.MINT)
 	%Panel.resume.connect(toggle_pause)
 	%Panel.leave.connect(quit_race.emit)
 	%Panel.retry.connect(retry.emit)
 	%Panel.options.connect(settings_requested.emit)
 	%Panel.play_replay.connect(_play_replay)
 	%Panel.save_replay.connect(_save_replay)
-	Sound.begin_race(_sim.track.id, _roster[_view.id].car)
+	Sound.begin_race(_sim.track.get("theme", _sim.track.id), _roster[_view.id].car)
 	sync_input()
 	_visuals(STEP)
 	reset_physics_interpolation()
+
+
+func update_practice(snapshot: Dictionary) -> void:
+	var cars: Array = snapshot.cars
+	if cars.size() == _roster.size() and cars.all(func(s): return s.id in _roster):
+		return
+	_sim.practice_grid(snapshot)
+	_roster.clear()
+	for p in _sim.players:
+		_roster[p.id] = p
+	$Fleet.practice_grid(_sim.players)
+	%HUD.set_players(_sim.players)
 
 
 func _setup_local() -> void:
@@ -189,9 +219,10 @@ func _world(track: Dictionary, players: Array[Dictionary], mods: int) -> void:
 	add_child(circuit)
 	if cold:
 		circuit.build(track, Profile.quality)
+	_quality()
 	circuit.set_next_gate(_gate)
 	$Fleet.size_factor = Drive.TINY_SCALE if mods & Rules.TINY else 1.0
-	$Fleet.setup(track, players, circuit)
+	$Fleet.setup(track, players, circuit, mods)
 	$Fleet.hit.connect(_impact)
 	$Fleet.landed.connect(_landed)
 	if mods & Rules.WEATHER:
@@ -241,13 +272,14 @@ func _open_library_replay() -> void:
 	_watch.hide()
 	_world(replay.track, replay.players, replay.mods)
 	_view = {"id": replay.players[0].id}
-	Sound.begin_race(replay.track.id, replay.players[0].car)
+	Sound.begin_race(replay.track.get("theme", replay.track.id), replay.players[0].car)
 	_play_replay(false)
 
 
 func _play_replay(highlight: bool) -> void:
 	if watching_replay() or _tape.frames < 2:
 		return
+	_rumble.stop()
 	%Panel.hide()
 	if _split:
 		_split.hide()
@@ -415,7 +447,10 @@ func _switch_target(direction := 0) -> void:
 
 
 func _quality() -> void:
-	circuit.set_quality(Profile.quality)
+	if Profile.rumble == 0:
+		_rumble.stop()
+	circuit.set_quality(Profile.quality, Profile.render_level(Profile.shadows),
+		Profile.render_level(Profile.reflections), Profile.particle_level())
 	$Mirror.configure()
 
 
@@ -462,7 +497,10 @@ func _rival_horn(seat: int) -> void:
 func _sound_horn(id: int) -> void:
 	if id not in _roster:
 		return
-	_tape.horn(id)
+	if not online:
+		_sim.blast(id)
+	if _tape:
+		_tape.horn(id)
 	if _paused:
 		return
 	if id == _view.id:
@@ -499,6 +537,7 @@ func toggle_pause() -> void:
 		return
 	_paused = not _paused
 	if _paused:
+		_rumble.stop()
 		$Mirror.stop()
 		var missing := couch.reconnect() if couch else 0
 		var message := "Reconnect P%d’s pad to resume" % missing if missing else str(_sim.track.name)
@@ -514,6 +553,9 @@ func show_notice(message: String) -> void:
 
 
 func _pad_changed(id: int, connected: bool) -> void:
+	_rumble.connect_devices(Input.get_connected_joypads())
+	if not couch:
+		return
 	if not connected and id in couch.devices and not _results:
 		pause_on_focus_loss()
 	elif connected and _paused and not couch.reconnect():
@@ -573,10 +615,15 @@ func _physics_process(dt: float) -> void:
 
 
 func _visuals(dt: float) -> void:
+	var visual_tick := int(_sim.frame.get("render_tick", _sim.frame.tick))
+	circuit.tick(maxi(0, visual_tick - LocalRace.COUNTDOWN), _sim.frame.cars.size() > 1)
 	if _weather:
-		_weather.tick(_sim.frame.tick - LocalRace.COUNTDOWN, dt)
+		_weather.tick(visual_tick - LocalRace.COUNTDOWN, dt)
+	$Fleet.prepare_frame(_sim.frame, _roster, _view.id)
 	for s in _sim.frame.cars:
 		$Fleet.move_car(s, dt, s.id == _view.id or (_split != null and _sim.frame.phase == "results"))
+	_feedback(dt)
+	$Fleet.draw_links(_sim.frame)
 	circuit.props.step(dt)
 	if _sim.frame.phase == "intro":
 		_flight.travel(_sim.frame.time_ms)
@@ -598,7 +645,7 @@ func _visuals(dt: float) -> void:
 	var rear: bool = couch.rear[0] if couch else %Controls.rear
 	$Chase.follow(_view, focus, surface.grade, dt, rear, _sim.frame.cars)
 	$Chase.limit_to_road(_sim.track, surface.segment)
-	%HUD.show_mirror = Profile.mirror and not rear and not _split and not _paused and _view.finish_ms == 0
+	%HUD.show_mirror = Profile.mirror and not rear and not _split and not _paused and _view.finish_ms == 0 and not %HUD.blind()
 	if %HUD.show_mirror:
 		$Mirror.follow(_view, focus, surface.grade, dt, $Fleet.layers[_view.id])
 	else:
@@ -629,6 +676,26 @@ func _visuals(dt: float) -> void:
 		Sound.rivals(dt, _view, _sim.frame.cars, _roster, $Chase.global_basis.x, -$Chase.global_basis.z)
 
 
+func _feedback(dt: float) -> void:
+	if (
+		_results or _paused or watching_replay() or not %Controls._focused
+		or _sim.frame.phase != "racing" or (online and GameSession.state != "in_room")
+		or (_finished and not _split)
+	):
+		_rumble.stop()
+		return
+	_rumble.tick(dt, Profile.rumble, %Controls._pad, _driver, couch, _sim.frame.cars)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_rumble.stop()
+
+
+func _exit_tree() -> void:
+	_rumble.stop()
+
+
 func _move_challenger(ms: int) -> void:
 	var pose := {}
 	if not _guest_ghost.is_empty() and ms >= replay.start_ms and ms < _guest_ghost.time:
@@ -650,6 +717,7 @@ func _impact(id: int, power: float) -> void:
 		if not _director.paused:
 			Sound.effect("crash", power * 0.65, 0.84)
 		return
+	_rumble.impact(id, power)
 	if id == _view.id:
 		$Chase.hit(power)
 		Sound.effect("crash", 0.35 + power * 0.64, 1.2 - power * 0.45)
@@ -660,6 +728,8 @@ func _impact(id: int, power: float) -> void:
 
 
 func _landed(id: int, power: float) -> void:
+	if not watching_replay():
+		_rumble.impact(id, power, true)
 	var focus_id: int = _director.focus_id() if watching_replay() else _view.id
 	if id == focus_id and (not watching_replay() or not _director.paused):
 		$Chase.hit(power * 0.48)
@@ -691,7 +761,9 @@ func _events() -> void:
 		Sound.effect("spring", 0.59)
 	_fall = _driver.fall > 0
 	_air = _driver.air > 0
-	if _driver.lap > _lap:
+	if practice:
+		_lap = _driver.lap # Free drive wraps, there is no final lap.
+	elif _driver.lap > _lap:
 		_lap = _driver.lap
 		%HUD.notify("Final lap!" if _lap == _sim.laps else "Lap %d" % _lap, 1.45, UI.MINT)
 		Sound.effect("lap")
@@ -708,7 +780,7 @@ func _events() -> void:
 		Sound.silence_car()
 		Sound.effect("finish")
 		if _eligible() and _driver.finish_ms > 0:
-			_record = Profile.record_result(_sim.track.id, _sim.laps, _driver.finish_ms, _sim.adaptive)
+			_record = Profile.record_result(_sim.track.id, _sim.laps, _driver.finish_ms, _sim.adaptive, _roster.size() > 1)
 			if _record and _ghost and Profile.persistent:
 				_ghost.write(_roster[_id].car)
 		_switch_target()
@@ -716,6 +788,7 @@ func _events() -> void:
 
 func _show_results() -> void:
 	_results = true
+	_rumble.stop()
 	_watch.hide()
 	_flight.finish($Chase)
 	Sound.pause_mix(true)
@@ -737,9 +810,12 @@ func _show_results() -> void:
 	if not online:
 		unlocked = Profile.log_race(_sim.track.id, _sim.laps, _driver, _roster[_id],
 			_roster.size(), false, _mode_label(cup))
-	var highlight := _tape.highlight_ms >= 0 and _tape.frames >= 2
+	var reel := Reel.select(_tape)
+	var highlight := not reel.is_empty()
 	var extras := {
 		"awards": Awards.tally(_sim.frame.cars, _roster), "cup": cup,
+		"claims": Claims.compile(_sim.frame.cars, _roster, rivalries),
+		"trial": not online and series.config.get("trial", false),
 		"unlocked": unlocked, "next_course": next_course, "split": _split != null,
 		"replay": _tape.frames >= 2, "highlight": highlight, "partial": _tape.start_ms > 200,
 		"sudden_death": bool(_sim.mods & Rules.DEATH),
@@ -747,7 +823,7 @@ func _show_results() -> void:
 	if challenge and not _guest_ghost.is_empty():
 		extras.ghost = _guest_ghost
 	%Panel.results(_sim.frame, _driver, _roster, online, _record, extras)
-	if highlight:
+	if highlight and (reel.any(func(shot): return shot.has("gap")) or _tape.highlight_ms >= 0):
 		_play_replay(true)
 
 

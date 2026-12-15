@@ -9,7 +9,22 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _check_connection() -> void:
+	var meter := preload("res://client/ui/connection.gd").new()
+	root.add_child(meter)
+	var cases := {-1: 0, 0: 4, 80: 4, 81: 3, 150: 3, 151: 2, 250: 2, 251: 1, 9999: 1}
+	for ms: int in cases:
+		meter.display(ms, true)
+		_check(meter._bars == cases[ms], "Driver connection bars for %d ms" % ms)
+	meter.display(38, false)
+	_check(meter._bars == 0 and meter.text == "Lost", "Disconnected driver hides last ping")
+	meter.display(-1, true)
+	_check(meter._bars == 0 and meter.text == "— ms", "Reconnecting driver waits for a new sample")
+	meter.free()
+
+
 func _run() -> void:
+	_check_connection()
 	var profile := root.get_node("Profile")
 	profile.persistent = false
 	profile.tutorial_seen = true
@@ -90,6 +105,7 @@ func _run() -> void:
 	_check(chase._traffic > 0.95 and not lens.get_cull_mask_value(2), "camera opens behind the driver")
 	for part in rival.find_children("*", "VisualInstance3D", true, false):
 		_check(part.layers == 4, "rival camera layer")
+	_quality(race, profile, rival)
 	_instruments(hud, driver, other)
 	await _projection(race, chase, rival)
 	profile.mirror = false
@@ -105,6 +121,61 @@ func _run() -> void:
 	if not _failed:
 		print("Landscape, safe HUD, mobile preview, shadow tiers and rear visibility passed")
 	quit(1 if _failed else 0)
+
+
+func _quality(race: Node, profile: Node, rival: Node) -> void:
+	var light: DirectionalLight3D = race.circuit._view.light
+	var mirror: SubViewport = race.get_node("Mirror")
+	var surface: MeshInstance3D = race.circuit.get_node("Scenery/Surface")
+	var road: ShaderMaterial = surface.get_active_material(0)
+	var sky: WorldEnvironment = race.circuit.get_node("Scenery/Sky")
+	var sky_shader: ShaderMaterial = sky.environment.sky.sky_material
+	var active: int = mirror.render_target_update_mode
+	var high_count: int = rival._effects._smoke[0].amount
+	_check(mirror.size == Vector2i(576, 160), "auto high mirror detail")
+	_check(road != surface.mesh.surface_get_material(0), "reflection material is local")
+	_check(road.get_shader_parameter("reflected_horizon") == sky_shader.get_shader_parameter("horizon"),
+		"road uses circuit horizon")
+	_check(rival._paint.get_shader_parameter("reflected_sun") == sky_shader.get_shader_parameter("direction"),
+		"bodywork uses circuit sun")
+	profile.shadows = 1
+	profile.reflections = 1
+	profile.particles = 1
+	profile.mirror_quality = 1
+	profile.apply_graphics()
+	profile.update()
+	_check(not light.shadow_enabled and profile._shadow_quality == 0, "shadow override off")
+	_check(mirror.size == Vector2i(288, 80) and mirror.render_target_update_mode == active,
+		"low mirror detail keeps frame cadence")
+	_check(road.get_shader_parameter("reflection_quality") == 0 and
+		rival._paint.get_shader_parameter("reflection_quality") == 0, "reflections off")
+	_check(rival._effects._smoke.is_empty() and not rival._effects._dust and not rival._effects._sparks,
+		"particles off preserves tyre marks without allocating emitters")
+	_check(race.circuit.props.limit == 0, "no scenery debris")
+	rival.crash(1.)
+	rival.animate(.03, 14., 0., .95, 0., false)
+	_check(rival._effects._tracing and rival._body.extra_cull_margin < 2., "skids without flying debris")
+	rival.repair()
+	profile.quality = 0
+	for level in [2, 3]:
+		profile.shadows = level
+		profile.reflections = level
+		profile.particles = level
+		profile.mirror_quality = level
+		profile.apply_graphics()
+		profile.update()
+		_check(light.shadow_enabled and profile._shadow_quality == level - 1, "shadow tier")
+		_check(mirror.size == (Vector2i(432, 120) if level == 2 else Vector2i(576, 160)), "mirror tier")
+		_check((rival._effects._smoke[0].amount == high_count) == (level == 3), "emitter tier")
+		_check(road.get_shader_parameter("reflection_quality") == level - 1 and
+			rival._paint.get_shader_parameter("reflection_quality") == level - 1, "reflection tier")
+		for part in rival.find_children("*", "VisualInstance3D", true, false):
+			_check(part.layers == 4, "recreated emitter camera layer")
+	profile.quality = 2
+	for key in ["shadows", "reflections", "particles", "mirror_quality"]:
+		profile.set(key, 0)
+	profile.apply_graphics()
+	profile.update()
 
 
 func _instruments(hud: Node, driver: Dictionary, other: Dictionary) -> void:

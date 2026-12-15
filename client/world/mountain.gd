@@ -262,4 +262,5 @@ func _weather(scene: Scenery, winter: bool) -> void:
 	material.shader = WEATHER
 	material.set_shader_parameter("snow", winter)
 	node.material_override = material
-	scene.detail.add_child(node)
+	# Particle density is independent from the roadside detail preset.
+	scene.root.add_child(node)

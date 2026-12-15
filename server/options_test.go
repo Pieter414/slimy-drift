@@ -23,27 +23,27 @@ func drainPeers(players ...*peer) {
 
 func TestOptionWire(t *testing.T) {
 	for _, raw := range []string{
-		`{"v":5,"type":"options","revision":2,"mods":255,"bots":9,"level":2,"swap":true,"rounds":10}`,
-		`{"v":5,"type":"vote","track":"random"}`,
-		`{"v":5,"type":"join","code":"ABCD23","name":"Watcher","watch":true,"style":0}`,
-		`{"v":5,"type":"call","cue":"brake"}`,
-		`{"v":5,"type":"roll","revision":2}`,
-		`{"v":5,"type":"restart","revision":1}`,
+		`{"v":6,"type":"options","revision":2,"mods":255,"bots":9,"level":2,"swap":true,"rounds":10}`,
+		`{"v":6,"type":"vote","track":"random"}`,
+		`{"v":6,"type":"join","code":"ABCD23","name":"Watcher","watch":true,"style":0}`,
+		`{"v":6,"type":"call","cue":"brake"}`,
+		`{"v":6,"type":"roll","revision":2}`,
+		`{"v":6,"type":"restart","revision":1}`,
 	} {
 		if _, code := decode([]byte(raw)); code != "" {
 			t.Errorf("%s returned %s", raw, code)
 		}
 	}
 	for _, raw := range []string{
-		`{"v":5,"type":"options","revision":2,"mods":255,"bots":9,"rounds":10}`,
-		`{"v":5,"type":"vote","laps":2}`,
-		`{"v":5,"type":"create","name":"Watcher","watch":true}`,
-		`{"v":5,"type":"wave","style":1}`,
-		`{"v":5,"type":"wave","cue":"go"}`,
-		`{"v":5,"type":"call","cue":"message"}`,
-		`{"v":5,"type":"roll","mods":1,"revision":2}`,
-		`{"v":5,"type":"tally"}`,
-		`{"v":5,"type":"restart","bots":5,"revision":1}`,
+		`{"v":6,"type":"options","revision":2,"mods":255,"bots":9,"rounds":10}`,
+		`{"v":6,"type":"vote","laps":2}`,
+		`{"v":6,"type":"create","name":"Watcher","watch":true}`,
+		`{"v":6,"type":"wave","style":1}`,
+		`{"v":6,"type":"wave","cue":"go"}`,
+		`{"v":6,"type":"call","cue":"message"}`,
+		`{"v":6,"type":"roll","mods":1,"revision":2}`,
+		`{"v":6,"type":"tally"}`,
+		`{"v":6,"type":"restart","bots":5,"revision":1}`,
 	} {
 		if _, code := decode([]byte(raw)); code != "invalid_message" {
 			t.Errorf("accepted %s", raw)
@@ -54,7 +54,7 @@ func TestOptionWire(t *testing.T) {
 func TestRoomOptionsAndBallots(t *testing.T) {
 	_, r, peers := lobbyPlayers(t, 3)
 	a, b, c := r.seats[0], r.seats[1], r.seats[2]
-	for _, opt := range []Options{{Bots: 10, Rounds: 1}, {Bots: -1, Rounds: 3}, {Mods: 256, Rounds: 1}, {Mods: -1, Rounds: 1}, {Rounds: 2}, {Level: 3, Rounds: 5}} {
+	for _, opt := range []Options{{Bots: 10, Rounds: 1}, {Bots: -1, Rounds: 3}, {Mods: allMods + 1, Rounds: 1}, {Mods: -1, Rounds: 1}, {Rounds: 2}, {Level: 3, Rounds: 5}} {
 		if reason := r.action(a, configure(r, opt)); reason != "invalid_options" {
 			t.Fatalf("options %+v were accepted", opt)
 		}
@@ -91,7 +91,8 @@ func TestRoomOptionsAndBallots(t *testing.T) {
 		r.action(a, command{Type: "tally", Revision: &r.revision}) != "" || r.track == "caldera" || tracks[r.track] == nil {
 		t.Fatal("random ballot did not choose an unplayed course")
 	}
-	if r.action(a, command{Type: "roll", Revision: &r.revision}) != "" || r.options.Mods <= 0 || r.options.Mods >= allMods {
+	if r.action(a, command{Type: "roll", Revision: &r.revision}) != "" || r.options.Mods <= 0 ||
+		r.options.Mods >= allMods || r.options.Mods&blindDriver != 0 {
 		t.Fatal("roll should choose a fresh set of rules")
 	}
 	for _, style := range []int{-1, maxStyle + 1} {
@@ -382,10 +383,13 @@ func TestModifierPhysics(t *testing.T) {
 		return b.vel.x
 	}
 	normal := residual(0, 0)
-	rain, snow := residual(unstableWeather, 1), residual(unstableWeather, weatherTicks)
-	if !(normal < rain && rain < snow && snow < residual(blackIce, 0)) || normal != residual(unstableWeather, 2*weatherTicks) ||
-		normal == residual(unstableWeather, 3*weatherTicks) {
+	rain, snow := residual(unstableWeather, transitionTicks), residual(unstableWeather, weatherTicks+transitionTicks)
+	if !(normal < rain && rain < snow && snow < residual(blackIce, 0)) || normal != residual(unstableWeather, 2*weatherTicks+transitionTicks) ||
+		normal == residual(unstableWeather, 3*weatherTicks+transitionTicks) {
 		t.Fatal("visual-only weather or ice")
+	}
+	if atBoundary, halfway := residual(unstableWeather, weatherTicks), residual(unstableWeather, weatherTicks+transitionTicks/2); atBoundary != rain || halfway <= rain || halfway >= snow {
+		t.Fatal("weather changed abruptly instead of fading between fronts")
 	}
 	b := body{mods: lowGravity, air: dt, y: 20, vy: 3}
 	tr := tracks[defaultTrack]

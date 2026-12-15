@@ -5,6 +5,8 @@ signal hit(id: int, power: float)
 signal landed(id: int, power: float)
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
+const Rules := preload("res://client/game/rules.gd")
+const RuleFX := preload("res://client/driving/rule_fx.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Circuit := preload("res://client/world/circuit.gd")
 const RoadSurface := preload("res://client/driving/road_surface.gd")
@@ -20,30 +22,101 @@ var _motion := {}
 var _ghost: Vehicle
 var _circuit: Circuit
 var _bounces := {}
+var _mods := 0
+var _starting_models: Array[String] = []
+var _slots := {}
+var _active := {}
+var _fx: RuleFX
 
 
-func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit) -> void:
+func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit, mods := 0) -> void:
 	_circuit = circuit
 	surface = RoadSurface.new(track)
-	for p in players:
-		var car := Vehicle.new()
-		car.name = "Car%d" % p.id
-		add_child(car)
-		car.set_effects(Profile.effects)
-		car.setup(p.car, Data.PAINTS[p.paint], false, p.get("style", 0))
-		# A captain can be seat 20. Reserve layer 1 for the circuit and
-		# allocate one bit per physical car, independent of seat numbering.
-		layers[p.id] = 1 << (vehicles.size() + 1)
-		for part in car.find_children("*", "VisualInstance3D", true, false):
-			part.layers = layers[p.id]
-		vehicles[p.id] = car
-		_motion[p.id] = {"velocity": Vector3.ZERO, "crash": 0.0, "recoveries": 0, "air": 0.0}
+	_mods = mods
+	_sync_players(players)
+	if mods & (Rules.SHARED_FATE | Rules.EXPLOSIVE_HORN):
+		_fx = RuleFX.new()
+		add_child(_fx)
+		_fx.setup(mods, players)
 	Profile.changed.connect(_effects)
 
 
+func _sync_players(players: Array[Dictionary]) -> void:
+	_starting_models.clear()
+	_slots.clear()
+	for p in players:
+		_slots[p.id] = _starting_models.size()
+		_starting_models.append(p.car)
+		if vehicles.has(p.id):
+			continue
+		var car := Vehicle.new()
+		car.name = "Car%d" % p.id
+		add_child(car)
+		# A captain can be seat 20. Reserve layer 1 for the circuit and
+		# allocate one bit per physical car, independent of seat numbering.
+		var layer := 2
+		while layers.find_key(layer) != null:
+			layer <<= 1
+		layers[p.id] = layer
+		vehicles[p.id] = car
+		_install(p)
+		_motion[p.id] = {"velocity": Vector3.ZERO, "crash": 0.0, "recoveries": 0, "air": 0.0}
+
+
+func practice_grid(players: Array[Dictionary]) -> void:
+	for id in vehicles.keys():
+		if not players.any(func(p): return p.id == id):
+			var car: Vehicle = vehicles[id]
+			remove_child(car)
+			car.queue_free()
+			for group in [road, _motion, _active, _bounces, layers, vehicles]:
+				group.erase(id)
+	_sync_players(players)
+
+
+func _install(player: Dictionary) -> void:
+	var car: Vehicle = vehicles[player.id]
+	car.set_effects(Profile.effects, Profile.particle_level())
+	car.setup(player.car, Data.PAINTS[player.paint], false, player.get("style", 0))
+	if _mods & Rules.MISSING_WHEEL:
+		car.set_missing_wheel(true)
+	_apply_quality(player.id, car)
+	_active[player.id] = player.car
+
+
+func prepare_frame(frame: Dictionary, roster: Dictionary, focus_id: int) -> void:
+	surface.elapsed = maxi(0, int(frame.get("render_tick", frame.tick)) - 540) if frame.cars.size() > 1 else -1
+	if not _mods & Rules.MUSICAL_CARS:
+		return
+	for state in frame.cars:
+		var i := Rules.model_index(_slots[state.id], _starting_models.size(), state.lap, _mods)
+		var player: Dictionary = roster[state.id]
+		player.car = _starting_models[i]
+		if _active[state.id] != player.car:
+			_install(player)
+			vehicles[state.id].reset_physics_interpolation()
+		if state.id == focus_id:
+			Sound.update_model(player.car)
+
+
+func draw_links(frame: Dictionary) -> void:
+	if _fx:
+		_fx.update(frame, vehicles)
+
+
 func _effects() -> void:
-	for car in vehicles.values():
-		car.set_effects(Profile.effects)
+	for id: int in vehicles:
+		_apply_quality(id, vehicles[id])
+
+
+func _apply_quality(id: int, car: Vehicle) -> void:
+	car.set_effects(Profile.effects, Profile.particle_level())
+	if _circuit:
+		_circuit.apply_reflections(car._paint)
+	# New emitters must share the car layer after a mid-race quality
+	# change. Otherwise the driver sees their own exhaust in the mirror.
+	for part in car.find_children("*", "VisualInstance3D", true, false):
+		part.layers = layers[id]
 
 
 func add_ghost(model: String) -> void:
@@ -74,9 +147,9 @@ func move_ghost(pose: Dictionary, driver: Dictionary, challenge := false) -> voi
 		_ghost.transform = _project(0, pose).scaled_local(Vector3.ONE * size_factor)
 
 
-func _project(id: int, s: Dictionary) -> Transform3D:
+func _project(id: int, s: Dictionary, factor := 1.0) -> Transform3D:
 	var hint: int = road[id].segment if id in road else -1
-	var near := surface.sample(Vector2(s.x, s.z), hint)
+	var near := surface.sample(Vector2(s.x, s.z), hint, s.get("y", INF) if s.air == 0.0 else INF)
 	var height: float = near.height
 	var slope: float = near.slope
 	var normal := Vector3(-near.tangent.x * slope, 1, -near.tangent.y * slope).normalized()
@@ -90,7 +163,7 @@ func _project(id: int, s: Dictionary) -> Transform3D:
 		pose = Basis.from_euler(Vector3(s.pitch, s.yaw, s.fall * 6.0))
 		height = s.y
 	if s.fall > 0:
-		return _tumble(id, s, pose)
+		return _tumble(id, s, pose, factor)
 	_bounces.erase(id)
 	return Transform3D(pose, Vector3(s.x, height + 0.022, s.z))
 
@@ -98,8 +171,8 @@ func _project(id: int, s: Dictionary) -> Transform3D:
 ## Draw a single rebound without modifying the server's airborne trajectory.
 ## Use the center of the chassis as its pivot so an upside-down car lands on
 ## its roof. Once it hits, drag slows the horizontal slide.
-func _tumble(id: int, s: Dictionary, pose: Basis) -> Transform3D:
-	var center := Vector3(s.x, s.y + CENTER_HEIGHT * size_factor, s.z)
+func _tumble(id: int, s: Dictionary, pose: Basis, factor: float) -> Transform3D:
+	var center := Vector3(s.x, s.y + CENTER_HEIGHT * factor, s.z)
 	var bounce: Dictionary = _bounces.get(id, {})
 	var age := 0.0
 	if not bounce.is_empty():
@@ -112,7 +185,7 @@ func _tumble(id: int, s: Dictionary, pose: Basis) -> Transform3D:
 	if not hit.is_empty():
 		var up: Vector3 = hit.normal
 		var axes := (pose.inverse() * up).abs()
-		var radius := (0.22 + axes.dot(Vector3(0.71, 0.5, 1.57))) * size_factor
+		var radius := (0.22 + axes.dot(Vector3(0.71, 0.5, 1.57))) * factor
 		var floor_y: float = hit.position.y + radius / maxf(0.65, up.y)
 		if bounce.is_empty() and center.y <= floor_y:
 			var kick := clampf(-s.get("vy", -11.0) * 0.56, 3.5, 9.0)
@@ -121,10 +194,10 @@ func _tumble(id: int, s: Dictionary, pose: Basis) -> Transform3D:
 		if not bounce.is_empty():
 			var arc: float = bounce.y + age * (bounce.speed - 0.5 * Drive.GRAVITY * age)
 			center.y = maxf(floor_y, arc)
-	return Transform3D(pose, center - pose.y * CENTER_HEIGHT * size_factor)
+	return Transform3D(pose, center - pose.y * CENTER_HEIGHT * factor)
 
 
-func _contacts(transform_on_road: Transform3D, near: Dictionary) -> Vector4:
+func _contacts(transform_on_road: Transform3D, near: Dictionary, factor: float) -> Vector4:
 	var heights := Vector4.ZERO
 	if absf(near.slope) < 0.003:
 		return heights
@@ -134,7 +207,7 @@ func _contacts(transform_on_road: Transform3D, near: Dictionary) -> Vector4:
 		# The stripes are paint. Treating each as a raised bump made the
 		# suspension oscillate continuously even out on the grass.
 		var h := surface.height_at(Vector2(p.x, p.z), near.segment)
-		heights[k] = clampf((h + 0.022 - p.y) / size_factor, -0.13, 0.13)
+		heights[k] = clampf((h + 0.022 - p.y) / factor, -0.13, 0.13)
 	return heights
 
 
@@ -142,10 +215,13 @@ func cut() -> void:
 	# A replay seek is a cut, never a high-speed physical displacement.
 	road.clear()
 	_bounces.clear()
+	if _fx:
+		_fx.cut()
 	if _ghost:
 		_ghost.hide()
 	for id in vehicles:
 		_motion[id] = {"velocity": Vector3.ZERO, "crash": 0.0, "recoveries": 0, "air": 0.0}
+		vehicles[id].repair()
 		vehicles[id].reset_physics_interpolation()
 
 
@@ -159,14 +235,17 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 	var prev: Dictionary = _motion[s.id]
 	var first: bool = s.id not in road
 	var bounced := _bounces.has(s.id)
-	var pose := _project(s.id, s)
-	car.transform = pose.scaled_local(Vector3.ONE * size_factor)
+	var factor := size_factor * Rules.scale_for(_mods, int(s.get("hits", 0)))
+	var pose := _project(s.id, s, factor)
+	car.transform = pose.scaled_local(Vector3.ONE * factor)
 	if not bounced and s.id in _bounces:
 		var strength: float = _bounces[s.id].speed / 9.0
 		car.crash(strength)
 		landed.emit(s.id, strength)
 	var reset: bool = first or s.recoveries != prev.recoveries
 	if reset:
+		if not first:
+			car.repair()
 		car.reset_physics_interpolation()
 	var velocity := Vector3(s.vx, s.vy, s.vz)
 	if s.fall > 0 and Profile.effects:
@@ -181,7 +260,7 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 		car.set_airborne(maxf(0.08, absf(s.y - road[s.id].height)))
 	else:
 		car.set_airborne(0.0)
-		car.set_wheel_heights(_contacts(car.transform, road[s.id]))
+		car.set_wheel_heights(_contacts(car.transform, road[s.id], factor))
 		if prev.air > 0.05 and not reset:
 			var power := clampf((s.vy - prev.velocity.y) / 12.0, 0.25, 1.0)
 			car.landing(power)

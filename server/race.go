@@ -59,21 +59,28 @@ type carState struct {
 	Recoveries int     `json:"recoveries"`
 	FinishMS   int     `json:"finish_ms"`
 	SwapTick   int     `json:"swap_tick,omitempty"`
+	Dirt       int     `json:"dirt,omitempty"`
+	Draft      int     `json:"draft,omitempty"`
+	BlastTick  int     `json:"blast_tick,omitempty"`
 	*AwardStats
 }
 
 // Only the final results need these fields. Avoid adding six counters
 // per car to every 20 Hz frame.
 type AwardStats struct {
-	Contacts  int `json:"contacts"`
-	AirtimeMS int `json:"airtime_ms"`
-	Victims   int `json:"victims"`
-	Honks     int `json:"honks"`
-	DriftMS   int `json:"drift_ms"`
-	Comeback  int `json:"comeback"`
+	Impacts     [maxPlayers + maxBots + 1]int `json:"impacts"`
+	AirDistance int                           `json:"air_distance"`
+	LongestFall int                           `json:"longest_fall"`
+	Contacts    int                           `json:"contacts"`
+	AirtimeMS   int                           `json:"airtime_ms"`
+	Victims     int                           `json:"victims"`
+	Honks       int                           `json:"honks"`
+	DriftMS     int                           `json:"drift_ms"`
+	Comeback    int                           `json:"comeback"`
 }
 
 type race struct {
+	practice                   bool
 	track                      *circuit
 	laps                       int
 	phase                      string
@@ -81,6 +88,7 @@ type race struct {
 	mods                       int
 	swap, changedHands, scored bool
 	grid                       []botInfo
+	order                      []*racer // stable grid, including crews that finish or disconnect
 	draw                       []string
 	tick, deadlineMS           int
 	drivers                    [maxPlayers]driver           // starting roster, stable even after someone leaves
@@ -93,6 +101,9 @@ type racer struct {
 	spec                                          *carSpec
 	paint                                         int
 	bot                                           *pilot
+	slot, blastTick                               int
+	impacts                                       [maxPlayers + maxBots + 1]int
+	airDistance, fallPeak, longestFall            float64
 	crew                                          []*driver
 	input                                         controls
 	held                                          int
@@ -115,6 +126,8 @@ func (d *racer) model() *carSpec {
 
 func (r *race) addCar(s *seat, position int) *racer {
 	d := &racer{seat: s, spec: s.car, paint: s.paint, worst: position}
+	d.slot = len(r.order)
+	r.order = append(r.order, d)
 	if len(r.draw) != 0 {
 		d.spec = cars[r.draw[(position-1)%len(r.draw)]]
 		d.paint = d.spec.Paint
@@ -145,13 +158,16 @@ func (room *room) start() string {
 	if !ready {
 		return "not_ready"
 	}
-	r := &race{track: tracks[room.track], laps: room.laps, phase: "intro", adaptive: room.adaptive,
+	r := &race{track: room.course(false), laps: room.laps, phase: "intro", adaptive: room.adaptive,
 		mods: room.options.Mods, swap: room.options.Swap, grid: grid, deadlineMS: lapTimeMS * room.laps}
 	if r.mods&reverseCircuit != 0 {
-		r.track = reverseTracks[room.track]
+		r.track = room.course(true)
 		if r.track == nil {
 			return "invalid_track"
 		}
+	}
+	if r.track == nil {
+		return "invalid_track"
 	}
 	if r.mods&randomGarage != 0 {
 		r.draw = randomGrid()
@@ -235,6 +251,7 @@ func (r *race) step() {
 	}
 	r.updateBalance()
 	r.botInputs()
+	r.interactions()
 	for _, d := range r.cars {
 		if d == nil || d.finishMS != 0 {
 			continue
@@ -244,9 +261,11 @@ func (r *race) step() {
 		}
 		if d.air > 0 && d.fall == 0 {
 			d.airTicks++
+			d.airDistance += d.vel.length() * dt
 		}
 		d.mods, d.elapsed = r.mods, r.tick-greenTick
-		d.drive(tunedCar(d.model(), d.assist), d.input)
+		d.hazards = len(r.order) > 1
+		d.drive(tunedCar(r.model(d), d.assist), d.input)
 		d.points += d.drifting * d.vel.length() * 10 * dt
 		if d.drifting > 0 {
 			d.driftTicks++
@@ -261,7 +280,12 @@ func (r *race) step() {
 		}
 		for _, b := range r.cars[i+1:] {
 			if b != nil && b.finishMS == 0 && b.online() {
+				contacts := a.contacts
 				collide(&a.body, &b.body)
+				if a.contacts > contacts {
+					a.impacts[b.seat.id]++
+					b.impacts[a.seat.id]++
+				}
 			}
 		}
 	}
@@ -270,11 +294,25 @@ func (r *race) step() {
 		if d == nil || d.finishMS != 0 {
 			continue
 		}
-		near := r.track.project(d.pos, d.previous)
+		near := r.track.roadProject(d.pos, d.previous)
+		if d.fall == 0 {
+			d.fallPeak = d.y
+		}
 		d.surface(r.track, near)
+		if d.fall > 0 {
+			d.fallPeak = max(d.fallPeak, d.y)
+			d.longestFall = max(d.longestFall, d.fallPeak-d.y)
+		}
 		if d.fall >= fallTime {
 			r.recover(d)
 			near = r.track.nearest(d.pos)
+		}
+		if r.practice {
+			if d.fall == 0 && r.cross(d, near) {
+				d.gates, d.progress, d.finishTick = 1, 0, 0
+			}
+			allDone = false
+			continue
 		}
 		if d.fall == 0 && r.cross(d, near) {
 			d.finish(max(1, int(math.Round(d.finishTick*(1000.0/60.0)))))
@@ -453,12 +491,13 @@ func (r *race) snapshot() event {
 		var stats *AwardStats
 		if r.phase == "results" {
 			stats = &AwardStats{Contacts: d.contacts, Victims: d.victims, Honks: d.honks,
+				Impacts: d.impacts, AirDistance: int(math.Round(d.airDistance)), LongestFall: int(math.Round(d.longestFall)),
 				AirtimeMS: d.airTicks * 1000 / 60, DriftMS: d.bestDrift * 1000 / 60, Comeback: max(0, d.worst-place)}
 		}
 		cleared := max(0, d.gates-1)
 		frame.Cars = append(frame.Cars, carState{
 			ID: d.seat.id, Seq: seq, X: rounded(d.pos.x), Z: rounded(d.pos.z),
-			SwapTick: d.swapTick, AwardStats: stats,
+			SwapTick: d.swapTick, AwardStats: stats, Dirt: d.dirt, Draft: d.draft, BlastTick: d.blastTick,
 			Throttle: rounded(d.input.throttle), Steering: rounded(d.input.steer),
 			Handbrake: d.input.handbrake, Held: d.held, Assist: rounded(d.assist),
 			Y: rounded(d.y), VY: rounded(d.vy), Pitch: rounded(d.pitch),
@@ -480,6 +519,12 @@ func (l *lobby) advance() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, room := range l.rooms {
+		if room.practice != nil {
+			room.practice.step()
+			if room.practice.tick%3 == 0 {
+				room.practiceSnapshot()
+			}
+		}
 		r := room.race
 		if r == nil || r.phase == "results" {
 			continue

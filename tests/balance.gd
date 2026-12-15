@@ -59,6 +59,10 @@ func _run() -> void:
 	_check(profile.best_time("tide", 1) == 0, "fixed time trial unaffected")
 	_check(profile.record_result("tide", 1, 64000), "fixed record")
 	_check(profile.best_time("tide", 1, true) == 62000, "separate assisted time")
+	_check(profile.record_result("tide", 1, 61000, false, true), "fixed rivals record")
+	_check(profile.best_time("tide", 1, false, true) == 61000 and profile.best_time("tide", 1) == 64000,
+		"drafting with fixed rivals changed a time trial")
+	_check(profile.best_time("tide", 1, true, true) == 62000, "adaptive rivals changed category")
 	if _failures == 0:
 		print("Adaptive racing, fixed handling and record separation passed")
 	quit(1 if _failures else 0)

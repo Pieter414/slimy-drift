@@ -73,6 +73,11 @@ func _navigation() -> void:
 	_menu.back()
 	_menu._solo()
 	await _fits("solo")
+	_menu._plan_cup()
+	_menu.planner._size(1)
+	_menu.planner.applied.emit([])
+	_check(_menu.race_config().rounds == 5 and not _menu.race_config().schedule, "random order keeps the GP length")
+	_menu._options.rounds = 1
 	_menu._edit_rules()
 	_check(_app._controller_screen() == _menu.picker, "rule picker receives input")
 	_menu.picker._toggle(6)

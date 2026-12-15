@@ -139,7 +139,7 @@ func _approach(road: Dictionary, forward: float) -> void:
 	for jump in _jumps:
 		var ahead := fposmod(jump.lip - road.segment - road.t, _path.size()) * _spacing
 		if ahead <= 80.0:
-			_target_speed = ceili((jump.target - Drive.ramp_boost_limit(_view.mass)) * 3.6)
+			_target_speed = Drive.jump_kmh(jump.target, _view.mass)
 			_jump = "Jump  %d m" % ceili(ahead)
 			_jump_ok = forward * 3.6 >= _target_speed
 			break
@@ -159,7 +159,7 @@ func project_tags(camera: Camera3D, vehicles: Dictionary, target: int) -> void:
 			continue
 		var pose: Transform3D = car.get_global_transform_interpolated()
 		var pivot := pose * (Vector3.UP * Fleet.CENTER_HEIGHT)
-		var anchor: Vector3 = pivot + Vector3.UP * (car.tag_height() + 0.12 - Fleet.CENTER_HEIGHT)
+		var anchor: Vector3 = pivot + Vector3.UP * (car.tag_height() + 0.12 - Fleet.CENTER_HEIGHT) * pose.basis.y.length()
 		var depth := lens.basis.z.dot(lens.origin - anchor)
 		if depth <= camera.near or depth > camera.far:
 			tag.hide()
@@ -234,6 +234,9 @@ func _status(center: float, top: float, bottom: float) -> void:
 			cue = UI.HONEY
 	if event:
 		_badge("   ·   ".join(event), Vector2(center, top + 15), cue)
+	var status := Rules.status(_view, _frame.tick, _mods)
+	if not status.is_empty():
+		_badge(status, Vector2(center, top + (50 if event else 15)), UI.HONEY)
 	if _driver.id != _view.id:
 		_badge("Watching  " + _names[_view.id].left(12), Vector2(center, bottom - 17), UI.MINT)
 	elif _wrong_time > 0.42:

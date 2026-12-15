@@ -64,9 +64,24 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: python3 tools/project.py check --group "$SUITE" --race
+
+  # Expensive full-lap simulations can run alongside the race detector.
+  # The server matrix entry above owns the Godot parity fixture.
+  bots:
+    name: Server coverage and full bot grid
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          cache: false
+          go-version-file: server/go.mod
       - name: Measure coverage and check every bot on both route directions
-        if: matrix.suite == 'server'
-        run: SLIMMY_BOT_MATRIX=1 go -C server test -count=1 -cover ./...
+        run: SLIMMY_BOT_MATRIX=1 go -C server test -count=1 -cover -timeout=14m ./...
 
   templates:
     name: Verify and split Godot export templates
@@ -241,7 +256,7 @@ jobs:
   # cancelled matrix must never be interpreted as a successful release.
   verify:
     if: always()
-    needs: [source, test, templates, export, package]
+    needs: [source, test, bots, templates, export, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -249,11 +264,12 @@ jobs:
         env:
           SOURCE: ${{ needs.source.result }}
           TEST: ${{ needs.test.result }}
+          BOTS: ${{ needs.bots.result }}
           TEMPLATES: ${{ needs.templates.result }}
           EXPORT: ${{ needs.export.result }}
           PACKAGE: ${{ needs.package.result }}
         run: |
-          [[ "$SOURCE" == success && "$TEST" == success && "$TEMPLATES" == success && "$EXPORT" == success ]]
+          [[ "$SOURCE" == success && "$TEST" == success && "$BOTS" == success && "$TEMPLATES" == success && "$EXPORT" == success ]]
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PACKAGE" == skipped ]]
           else

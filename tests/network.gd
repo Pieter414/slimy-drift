@@ -88,7 +88,7 @@ func _test_messages() -> void:
 	room.players[1].ready = "true"
 	_check(not Protocol.valid_room(room, 1), "Invalid ready value")
 	for phase in ["intro", "countdown", "racing", "results"]:
-		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v5 snapshot for " + phase)
+		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v6 snapshot for " + phase)
 	for field in ["mode", "revision", "adaptive", "bots", "round", "rounds", "mods", "swap"]:
 		room = _room()
 		room.erase(field)
@@ -216,7 +216,7 @@ func _test_options() -> void:
 	_check(client.options == draft and client.cup.round == 2 and client.cup.standings == room.standings
 		and client.players[0].style == Protocol.MAX_STYLE and client.cars().size() == 10,
 		"Normalize grid and cup fields without creating extra seats")
-	for changes in [{"bots": 10}, {"mods": -1}, {"mods": 256}, {"swap": 1}, {"round": 4}, {"level": 3},
+	for changes in [{"bots": 10}, {"mods": -1}, {"mods": 65536}, {"swap": 1}, {"round": 4}, {"level": 3},
 		{"rounds": 4}, {"played": ["no"]}, {"grid": []}, {"standings": [{"id": 1}]}]:
 		var bad := room.duplicate(true)
 		bad.merge(changes, true)
@@ -343,6 +343,10 @@ func _test_horn() -> void:
 
 
 func _test_ping() -> void:
+	_check(Protocol.valid_links([{"id": 1., "ms": 0.}, {"id": 20., "ms": 525.}]), "latency ranges")
+	for invalid in [null, {}, [{"id": 21, "ms": 1}], [{"id": 1, "ms": 0}, {"id": 1, "ms": 10}],
+			[{"id": 2, "ms": 1}, {"id": 2., "ms": 2}], [{"id": 1, "ms": 0.01}], [{"id": 1, "ms": -1}]]:
+		_check(not Protocol.valid_links(invalid), "reject invalid latency samples")
 	var client := RecordingSession.new()
 	var samples: Array[int] = []
 	client.ping_changed.connect(samples.append)
@@ -353,8 +357,10 @@ func _test_ping() -> void:
 	_check(client.sent == [{"type": "ping", "seq": 1}], "Only one pending ping")
 	client._pong(2, 30)
 	_check(client.ping_ms == -1, "Ignore mismatched pong")
-	client._pong(1, 65)
+	var links := [{"id": 1., "ms": 60.}, {"id": 4., "ms": 300.}]
+	client._pong(1, 65, links)
 	client._pong(1, 70)
+	_check(client.connections.get(4) == 300, "Duplicate pong does not erase valid rows")
 	_check(samples == [65] and client.sequence == 0, "Pong updates latency only once")
 	client._poll_ping(Session.PING_INTERVAL_MS)
 	client._poll_ping(Session.PING_INTERVAL_MS + Session.PING_TIMEOUT_MS)
@@ -369,6 +375,10 @@ func _test_ping() -> void:
 	client._poll_ping(Time.get_ticks_msec())
 	client._receive({"v": Protocol.VERSION, "type": "pong", "seq": 4.0})
 	_check(client.ping_ms >= 0, "Pong received after resume")
+	client._connections(links)
+	client._poll_ping(client._next_ping_ms)
+	client._pong(client._ping_seq, client._ping_sent_ms + Session.PING_TIMEOUT_MS, links)
+	_check(client.ping_ms == -1 and client.connections.is_empty(), "A suspended tab clears every expired sample")
 	client._receive({"v": Protocol.VERSION, "type": "pong", "seq": 4.5})
 	_check(client.state == "idle" and client.ping_ms == -1, "Invalid pong sequence")
 	client.free()
@@ -473,6 +483,7 @@ func _frame(phase: String) -> Dictionary:
 	var car := Drive.spawn(Vector2.ZERO, 0.0)
 	car.id = 1
 	car.seq = 0
+	car.impacts = Array(car.impacts) # Wire representation.
 	if phase == "results":
 		car.finish_ms = 995
 	car.merge({"throttle": 0, "steering": 0, "handbrake": false, "held": 0, "assist": 0})

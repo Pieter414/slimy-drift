@@ -76,6 +76,11 @@ func _styles() -> void:
 			loadout = code
 	_check(Style.read(Style.MAX_STYLE, "number") == 0, "reserved number")
 	_check(Style.horn("grt", Style.MAX_STYLE) == "grt", "reserved horn")
+	_check(Style.count("horn") == Data.cars.size() + 1, "every horn and Stock selectable")
+	_check(Style.horn("grt", 14 << 25) == "sting", "preserve last v5 horn")
+	for id: String in Data.cars:
+		var option := Style.HORNS.find(id)
+		_check(option > 0 and Style.horn("grt", Style.replace(0, "horn", option)) == id, id + " horn")
 	_check(Style.read(-1, "face") == 0, "invalid style")
 	var car := Vehicle.new()
 	root.add_child(car)
@@ -110,6 +115,17 @@ func _driver(place: int, finish: int) -> Dictionary:
 func _results() -> void:
 	var career := Career.new()
 	var captain := {"car": "grt", "name": "Private racer", "token": "not-for-disk"}
+	var survival := Career.new()
+	var survivor := _driver(1, 30000)
+	survivor.merge({"lap": 1, "progress": 0., "checkpoint": 0}, true)
+	survival.record("tide", 5, survivor, captain, 2, true)
+	_check(survival.totals.wins == 1 and survival.totals.laps == 0, "Survival win is not five completed laps")
+	survivor.merge({"lap": 3, "progress": 2.44, "checkpoint": 3}, true)
+	survival.record("tide", 5, survivor, captain, 2, true)
+	_check(survival.totals.laps == 2, "Credit only completed laps in a shortened race")
+	survivor.merge({"lap": 5, "progress": 5., "checkpoint": 0}, true)
+	survival.record("tide", 5, survivor, captain, 2, true)
+	_check(survival.totals.laps == 7, "Credit every lap on a full finish")
 	var first := career.record("tide", 2, _driver(1, 126021), captain, 1, false)
 	_check(first.has("On the board") and not first.has("Victory lap"), "time trial unlocks")
 	_check(career.totals.wins == 0 and career.totals.podiums == 0, "no unopposed wins")

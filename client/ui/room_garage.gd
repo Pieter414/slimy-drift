@@ -1,8 +1,11 @@
 extends "res://client/ui/room_page.gd"
 ## A single turntable, even in a twenty-seat room. Keep the selected owner's
 ## car in view as other drivers change their loadouts or leave the room.
+const License := preload("res://client/ui/license.gd")
 const Showroom := preload("res://client/ui/showroom.gd")
 const Style := preload("res://client/game/driver_style.gd")
+var _card := License.new()
+var _view: Button
 var _cars := {}
 var _buttons: Dictionary[int, Button] = {}
 var _current := 0
@@ -26,6 +29,8 @@ func _build() -> void:
 	layout.add_child(UI.expand(left))
 	_preview.custom_minimum_size = Vector2(0, 307)
 	left.add_child(_preview)
+	left.add_child(_card)
+	_card.visible = false
 	left.add_child(_title)
 	left.add_child(_spec)
 	left.add_child(_kit)
@@ -36,6 +41,8 @@ func _build() -> void:
 	var listen := UI.row(10)
 	listen.add_child(UI.expand(UI.button("Rev engine", _engine, "Quiet", 51)))
 	listen.add_child(UI.expand(UI.button("Try horn", _horn, "Quiet", 51)))
+	_view = UI.button("License", _toggle_view, "Quiet", 51)
+	listen.add_child(UI.expand(_view))
 	left.add_child(listen)
 	_scroll.follow_focus = true
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -117,6 +124,11 @@ func _select(id: int) -> void:
 	var model: Dictionary = Data.cars[owner.car]
 	var style := int(owner.get("style", 0))
 	_owner.text = owner.name
+	_view.visible = owner.has("card")
+	if _view.visible:
+		_card.display(owner.name, owner.card)
+	elif _card.visible:
+		_toggle_view()
 	var appearance := [owner.car, owner.paint, style]
 	if _shown == appearance:
 		return
@@ -136,6 +148,12 @@ func _select(id: int) -> void:
 	if number > 0:
 		details.append("#%02d" % number)
 	_kit.text = "Factory look" if details.is_empty() else "  ·  ".join(details)
+
+
+func _toggle_view() -> void:
+	_card.visible = not _card.visible
+	_preview.visible = not _card.visible
+	_view.text = "Car" if _card.visible else "License"
 
 
 func _engine() -> void:

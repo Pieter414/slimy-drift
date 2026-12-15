@@ -79,7 +79,8 @@ func TestGodotParity(t *testing.T) {
 		want := []float64{b.pos.x, b.pos.z, b.vel.x, b.vel.z, b.yaw, b.yawRate, b.steer, b.drifting, braking,
 			float64(b.hits), b.spin, b.stun, b.crash, b.protect,
 			b.y, b.vy, b.air, b.fall, b.pitch, grass,
-			float64(b.contacts), float64(b.victims), float64(b.victimTicks) * dt}
+			float64(b.contacts), float64(b.victims), float64(b.victimTicks) * dt,
+			float64(b.dirt), float64(b.draft)}
 		if len(samples[id]) <= i || len(samples[id][i]) != len(want) {
 			t.Fatalf("missing %s sample %d", id, i)
 		}
@@ -217,6 +218,71 @@ func TestGodotParity(t *testing.T) {
 		collide(&a, &b)
 		check("bumpers", 2*i, a)
 		check("bumpers", 2*i+1, b)
+	}
+	// Replay each modifier on both engines, including an asymmetric
+	// collision, camera-independent wake, rope, shockwave and moving gaps.
+	for i, tick := range []int{0, 616, 617, 796, 797, 1200, 2450, 3940} {
+		car := body{vel: vec{2, -16}, mods: noBrakes | randomSteering | missingWheel | unstableWeather,
+			dirt: 87, draft: 74, elapsed: tick}
+		for j := range 20 {
+			car.drive(cars["grt"], controls{steer: .45, throttle: 1, handbrake: true})
+			if j == 7 {
+				car.drive(cars["grt"], controls{steer: .35, throttle: -1})
+			}
+			car.elapsed++
+		}
+		check("controls", i, car)
+	}
+	a = body{mass: 1.3, hits: 4, forklift: true, pos: vec{0, 4.85}, vel: vec{0, -22}, mods: growingCars}
+	b = body{mass: .84, vel: vec{0, -12}, mods: growingCars}
+	collide(&a, &b)
+	check("forks", 0, a)
+	check("forks", 1, b)
+	for i, mode := range []int{0, tinyTrouble, growingCars, tinyTrouble | growingCars} {
+		small, large := body{mods: mode, hits: 5}, body{mods: mode}
+		small.drive(cars["chair"], controls{})
+		large.drive(cars["bus"], controls{})
+		small.pos, small.vel = vec{0, 3.85}, vec{0, -16}
+		collide(&small, &large)
+		check("capsules", i*2, small)
+		check("capsules", i*2+1, large)
+	}
+	r, tail, lead, extra := chaosTraffic(t, sharedFate|explosiveHorn)
+	tail.pos, lead.pos, extra.pos = vec{-.5, 12}, vec{}, vec{8, -9}
+	tail.vel, lead.vel, extra.vel = vec{0, -15}, vec{0, -18}, vec{16, 0}
+	for range 18 {
+		r.interactions()
+	}
+	for i, car := range r.order {
+		check("rope", i, car.body)
+	}
+	r.blast(lead)
+	for i, car := range r.order {
+		check("pulse", i, car.body)
+	}
+	testRoad := *tracks[defaultTrack]
+	for i, vertical := range []float64{-3, -7, -13} {
+		car := approach(testRoad.segments[6], 20)
+		car.mods, car.air, car.vy = noBrakes, .9, vertical
+		car.drive(cars["grt"], controls{})
+		car.surface(&testRoad, testRoad.nearest(car.pos))
+		check("coast", i, car)
+	}
+	for _, kind := range []string{"rock", "train", "traffic", "rotor", "bridge", "crumble"} {
+		testRoad.Hazards = []hazard{{Kind: kind, Index: 6, Phase: 300, Period: 600}}
+		if kind == "rotor" {
+			testRoad.Hazards[0].Phase = 150
+		}
+		car := approach(testRoad.segments[6], 18)
+		car.hazards = true
+		for tick := range 65 {
+			car.elapsed = tick
+			car.drive(cars["grt"], controls{})
+			car.surface(&testRoad, testRoad.nearest(car.pos))
+			if tick%16 == 0 {
+				check("hazard_"+kind, tick/16, car)
+			}
+		}
 	}
 	t.Logf("compared %d samples, largest absolute difference %.9f", checked, maxError)
 }

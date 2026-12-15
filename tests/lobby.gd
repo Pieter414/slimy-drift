@@ -163,6 +163,16 @@ func _crew_setup(ready: Button) -> bool:
 	var ping: Label = _lobby.get_node("%Ping")
 	if not await _until("room ping", func(): return _local.ping_ms >= 0 and ping.text.ends_with(" ms")):
 		return false
+	if not await _until("both players' ping", func():
+		return _local.connections.size() == 2 and _guest.connections.size() == 2
+	):
+		return false
+	for member in [_local, _guest]:
+		var signal_bar: Label = _lobby._rows[member.player_id].get_node("%Link")
+		var latency: int = _local.connections[member.player_id]
+		if signal_bar.text != ("<1 ms" if latency == 0 else "%d ms" % latency) or signal_bar._bars == 0:
+			_fail("connection status for each driver")
+			return false
 	if _local.mode != "classic" or not _local.adaptive or _lobby._crews.visible:
 		_fail("new rooms default to classic with adaptive racing")
 		return false

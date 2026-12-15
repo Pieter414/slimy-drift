@@ -301,6 +301,89 @@ func _crown(model: String) -> void:
 				var p := Vector3(.046, .735 - .018 * i, .122 - .112 * i)
 				oval(p, Vector3(.052, .186, .074), CYAN if i % 2 == 0 else NAVY,
 					6, 4, Basis(Vector3.RIGHT, -.5))
+		"rsr":
+			# Racing goggles worn above the eyes.
+			oval(Vector3(.016, .603, 0), Vector3(.336, .057, .298), ORANGE, 12, 5)
+			for s: float in [-1., 1.]:
+				var p := Vector3(.021 + s * .132, .622, .259)
+				var axis := Basis(Vector3.UP, s * .29)
+				oval(p, Vector3(.145, .099, .056), NAVY, 10, 5, axis)
+				oval(p + axis.z * .031, Vector3(.108, .069, .045), CYAN, 9, 4, axis)
+				box(p + axis * Vector3(-.031, 0., .077), Vector3(.024, .088, .018),
+					IVORY, axis * Basis(Vector3.BACK, -.55))
+		"bull":
+			for s: float in [-1., 1.]:
+				var base := Vector3(s * .215, .566, 0.)
+				var tip := Vector3(s * .352, .862, -.031)
+				var elbow := Vector3(s * .395, .688, 0.)
+				oval((base + elbow) * .5, Vector3(.093, .208, .096), GOLD,
+					8, 4, Basis(Vector3.BACK, -.873 * s))
+				for i in 8:
+					var a := Vector3(cos(i * TAU / 8.), 0, sin(i * TAU / 8.)) * .079
+					var b := Vector3(cos((i+1) * TAU / 8.), 0, sin((i+1) * TAU / 8.)) * .079
+					face([elbow + a, elbow + b, tip], a + b, IVORY)
+		"soup":
+			var p := Vector3(.036, .729, 0.)
+			oval(p, Vector3(.237, .13, .196), ROSE, 12, 6)
+			oval(p + Vector3.UP * .065, Vector3(.26, .058, .232), IVORY, 12, 4)
+			oval(p + Vector3.UP * .103, Vector3(.196, .049, .194), GOLD, 10, 4)
+			oval(p + Vector3(-.094, .158, .077), Vector3(.087, .064, .039), IVORY,
+				9, 4, Basis(Vector3.BACK, -.344))
+			oval(p + Vector3(-.095, .157, .108), Vector3.ONE * .041, ORANGE, 7, 4)
+			for s: float in [-1., 1.]:
+				beam(p + Vector3(.09, .125, -.036),
+					p + Vector3(.235 + s * .044, .329, -.039), .017, .015, NAVY)
+		"brick":
+			oval(Vector3(.036, .624, 0.), Vector3(.296, .229, .267), NAVY, 11, 5)
+			oval(Vector3(.036, .674, 0.), Vector3(.309, .069, .294), CYAN, 11, 4)
+			oval(Vector3(.036, .883, 0.), Vector3.ONE * .087, IVORY, 8, 5)
+		"peel":
+			oval(Vector3(.036, .62, 0.), Vector3(.291, .184, .264), CYAN, 9, 5)
+			beam(Vector3(.036, .779, 0.), Vector3(.036, .893, 0.), .025, .023, NAVY)
+			for s: float in [-1., 1.]:
+				oval(Vector3(.036 + s * .14, .901, 0.), Vector3(.145, .041, .069),
+					ROSE, 8, 4, Basis(Vector3.BACK, .138))
+			oval(Vector3(.036, .902, 0.), Vector3.ONE * .049, IVORY, 8, 4)
+		"cart":
+			# A crown of strawberry leaves.
+			var green := Color(.24, .85, .25, 9.)
+			for i in 6:
+				var rot := Basis(Vector3.UP, i * TAU / 6.)
+				var pos := Vector3(.034, .679, 0) + rot.z * .117
+				oval(pos, Vector3(.079, .041, .173), green, 8, 4, rot * Basis(Vector3.RIGHT, .375))
+			beam(Vector3(.034, .645, 0), Vector3(.124, .868, 0.), .047, .042, NAVY)
+		"bus":
+			# Graduation cap and tassel.
+			oval(Vector3(.034, .654, 0), Vector3(.239, .141, .209), NAVY, 10, 5)
+			box(Vector3(.034, .761, 0), Vector3(.539, .043, .53), NAVY, Basis(Vector3.UP, .667))
+			beam(Vector3(.034, .796, 0.), Vector3(-.32, .791, .08), .024, .018, GOLD)
+			beam(Vector3(-.32, .796, .08), Vector3(-.36, .617, .08), .021, .027, GOLD)
+			oval(Vector3(-.36, .617, .08), Vector3(.048, .073, .041), GOLD, 7, 4)
+		"fork":
+			box(Vector3(.037, .704, 0.), Vector3(.322, .039, .318), ORANGE)
+			for i in 4:
+				var size := .159 - .035 * i
+				oval(Vector3(.037, .751 + .071 * i, 0.),
+					Vector3(size, .091, size), IVORY if i == 1 else ORANGE, 8, 4)
+		"sundae":
+			for i in 6:
+				var rot := Basis(Vector3.UP, i * TAU / 6.)
+				var p := Vector3(.039, .697, 0.) + rot.z * .144
+				oval(p, Vector3(.108, .089, .086), IVORY, 8, 4, rot)
+				box(p + rot.z * .091, Vector3(.072, .023, .029), ROSE if i % 2 else CYAN, rot)
+			oval(Vector3(.037, .779, 0.), Vector3(.169, .117, .154), IVORY, 9, 4)
+			oval(Vector3(.037, .902, 0.), Vector3.ONE * .102, ROSE, 10, 4)
+			beam(Vector3(.037, .962, 0.), Vector3(.128, 1.063, .032), .019, .018, NAVY)
+		"chair":
+			# A folded paper boat made from office stationery.
+			var p := Vector3(.038, .708, 0.)
+			for s: float in [-1., 1.]:
+				box(p + Vector3(0, 0, s * .153), Vector3(.57, .12, .047), IVORY,
+					Basis(Vector3.RIGHT, .375 * s))
+				var start := p + Vector3(-.22, .038, s * .129)
+				var end := p + Vector3(.22, .038, s * .129)
+				face([start, end, p + Vector3.UP * .282], Vector3.BACK * s, IVORY)
+				box(p + Vector3(0, -.014, s * .18), Vector3(.521, .019, .021), CYAN)
 		_:
 			oval(
 				Vector3(0.177, 0.797, -0.04),

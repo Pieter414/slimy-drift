@@ -1,19 +1,51 @@
 # Circuit guide
 
+[Six new circuits](#six-new-circuits) · [Compare all 18](#compare-the-routes) · [Build a track](#track-workshop) · [Soundtrack](#music-and-scenery)
+
 [![The drone approaches the starting grid on Midnight Bayshore](media/bayshore.png)](#watch-the-circuit-tour)
+
+**First time on ice?** Learn to catch a slide on the wide turns of
+Tidepool Bay. For a bumper fight, try Bali Breakers and its 17 turns
+sharper than a right angle. For a game of chicken with a train, bring
+a friend to Swiss Cheese.
+
+## Six new circuits
+
+Each has five permanent jumps, two shortcuts and moving hazards in
+both directions. Learn the racing line in a solo time trial first.
+Put a second car on the grid, even a bot, to wake up the hazards.
+
+| Swiss Cheese | Rush Hour |
+| :---: | :---: |
+| [![Alpine road surrounded by snow peaks and green pastures](../client/world/previews/swiss.png)](../client/world/previews/swiss.png) | [![Jakarta at sunset](../client/world/previews/jakarta.png)](../client/world/previews/jakarta.png) |
+| Dodge rolling snowballs between alpine farms. Wait for the third red carriage before crossing the tracks. | Race under Jakarta’s elevated railway. Three taxi crossings and a commuter train can interrupt a perfect lap. |
+| **Dragon's Spine** | **Kitchen Disaster** |
+| [![Lanterns and steep peaks above the mountain road](../client/world/previews/dragon.png)](../client/world/previews/dragon.png) | [![Racetrack across a giant breakfast spread](../client/world/previews/kitchen.png)](../client/world/previews/kitchen.png) |
+| Watch for boulders in the peaks. When the timber bridge drops away, use the raised lip to jump the gorge. | Race past a tower of pancakes. Wait for the whisks to swing clear, then dodge the rolling egg. |
+| **Port Panic** | **Spaghetti Junction** |
+| [![Orange cranes overlooking a container terminal](../client/world/previews/port.png)](../client/world/previews/port.png) | [![Neon flyovers inside a giant pinball machine](../client/world/previews/junction.png)](../client/world/previews/junction.png) |
+| Cranes swing containers over the road. Save enough speed to clear the drawbridge when it opens. | Follow the neon flyovers past swinging mallets and traffic. At the central X, rivals can hit you from the side. |
+
+**Shortcuts** have mint edges and white arrows. Each one cuts straight
+across a bend and rejoins before the next ring. Line up early. The deck
+is just 3.6 m wide and has no grass shoulder. If two drivers arrive
+together the long way around might be faster.
+
+**Red lights** warn that a bridge is about to open or drop. If you're
+already lined up at speed, keep the gas down and jump from the yellow
+arrows. If you're creeping uphill, stop short and wait for the lights
+to go out. At red and white X signs, look both ways for moving obstacles.
 
 ## Watch the circuit tour
 
-https://github.com/user-attachments/assets/f504748b-eb9c-4618-87f8-3fdf17f4fab8
+The full v0.6 tour pairs all 18 circuits with their songs. Jump to
+**1:14** to start at Swiss Cheese.
 
-[Download the full circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Circuit-Tour-v0.5.0.mp4) ·
-[Download the twelve-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Soundtrack-v0.5.0.m4a)
+https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
+
+[Download the full circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Circuit-Tour-v0.6.0.mp4) ·
+[Download the 18-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Soundtrack-v0.6.0.m4a)
 · [Player guide](play.md)
-
-**First time on ice?** Start with Tidepool Bay. For a group that likes
-bumper fights, try Bali Breakers. It has 17 turns sharper than a right
-angle. For the toughest jumps, go straight to the last two circuits in
-the tour.
 
 | **1:02 · Aurora Fjord** | **1:08 · Caldera Run** |
 | :---: | :---: |
@@ -22,14 +54,14 @@ the tour.
 - **Aurora Fjord** climbs 238 m over the lap. There are five gaps in
   2.69 km. Line up early on the cliff road so the downhill turn after
   the first landing stays in reach.
-- **Caldera Run** packs five jumps into 2.59 km. It has the narrowest
-  pavement and biggest elevation range. An 8.2 m stretch can feel
+- **Caldera Run** packs five jumps into 2.59 km with 117 m between
+  its highest and lowest points. An 8.2 m stretch can feel
   surprisingly small with a tow truck alongside you.
 
 ## Compare the routes
 
 Open **Race rules → Reverse Circuit** for a second version of each
-circuit. All 12 have ramps facing the new direction of travel, landing
+circuit. All 18 have ramps facing the new direction of travel, landing
 zones and checkpoints in the new order. A jump warning shows the speed
 needed for your current car. Brake before the bend and start building
 speed again before the climb.
@@ -52,18 +84,64 @@ speed again before the climb.
 | [Amalfi Dive](../client/world/previews/amalfi.png) | 8.3 m | 4 | 95 m | 212 m | 30 | 14 |
 | [Aurora Fjord](../client/world/previews/aurora.png) | 8.5 m | 5 | 101 m | 238 m | 33 | 14 |
 | [Caldera Run](../client/world/previews/caldera.png) | 8.2 m | 5 | 117 m | 225 m | 33 | 17 |
+| [Swiss Cheese](../client/world/previews/swiss.png) | 8.5 m | 5 | 118 m | 191 m | 34 | 17 |
+| [Rush Hour](../client/world/previews/jakarta.png) | 8.3 m | 5 | 121 m | 188 m | 35 | 18 |
+| [Dragon's Spine](../client/world/previews/dragon.png) | 8.2 m | 5 | 117 m | 173 m | 34 | 17 |
+| [Kitchen Disaster](../client/world/previews/kitchen.png) | 8.5 m | 5 | 105 m | 177 m | 35 | 19 |
+| [Port Panic](../client/world/previews/port.png) | 8.2 m | 5 | 119 m | 162 m | 35 | 18 |
+| [Spaghetti Junction](../client/world/previews/junction.png) | 8.6 m | 5 | 90 m | 167 m | 34 | 19 |
 
 The [track generator](../tools/generate_tracks.py) compares each of the
-nine later circuits against all three originals. It measures paved width
+15 later circuits against all three originals. It measures paved width
 without the shoulders, elevation without ramp lips and individual corner
 arcs before smoothing. It also checks the approach, landing, distance from
 checkpoints and clearance between neighboring stretches of road. These
 numbers describe the route. Your lap time will depend on the car, how
 early you brake and who shoves you off the road.
 
+## Track workshop
+
+Build a loop in the **Track workshop** on the home screen. Your draft
+stays on this device when you leave the workshop.
+
+[![The Track workshop with a custom route, numbered handles and checkpoints](media/workshop-v06.jpg)](media/workshop-v06.jpg)
+
+1. **Road** lets you drag 4–18 numbered handles or use arrows to move
+   them. The checkered starting straight stays fixed. Change **Height**
+   to build a hill, then set **Next span** to **Road**, **Jump** or
+   **Long gap**. Leave a straight approach and space to land.
+2. Under **Course**, pick **Harbor**, **Pines** or **Canyon**, set the
+   width, then move a checkpoint up to 8 m along the road with **Ring
+   offset**. The map marks rings in mint and jumps in orange. Keep the
+   route between 350 m and 2.1 km. If **Test lap** is dimmed, follow
+   the message below the map or use **Undo**.
+3. Drive a **Test lap** through every ring to the finish. Open **Share**
+   and choose **Save to my circuits** or **Copy track code**. Editing
+   the route requires a fresh test lap before sharing it again.
+4. To race a friend’s creation, paste the entire `SD6` code into **Share**
+   and select **Import circuit**. The library holds 12 tracks. Use
+   **Load** to edit one or **Remove** to free a slot.
+
+Saved tracks follow the built-in circuits in solo, local play and the
+[room host’s](play.md#host-a-room) track picker. The room shares the
+selected layout automatically. Only the host needs a saved copy. Votes,
+random draws and planned Grand Prix rounds use the built-in tracks.
+
+### Drive the trailer circuit
+
+Open **Track workshop → Share**, paste this code and choose **Import
+circuit**. It's the 830 m canyon loop with three jumps shown in the
+[No Insurance trailer](trailer.md#no-insurance).
+
+```text
+SD6050604040404040447220e5a13126e30586e581458620f455a0c2a
+```
+
+![The tested canyon loop and its track sharing controls](media/share-v06.jpg)
+
 ## Music and scenery
 
-Each circuit has its own original stereo loop. The flyover shows the
+Each built-in circuit has its own original stereo loop. The flyover shows the
 song title when music is enabled. Listen to the full tracks below or use
 the [composer](../tools/compose.py) to regenerate them.
 
@@ -81,6 +159,12 @@ the [composer](../tools/compose.py) to regenerate them.
 | Amalfi Dive | [Limone](../client/audio/amalfi.ogg) | A mandolin playing repeated notes |
 | Aurora Fjord | [Northern Lights](../client/audio/aurora.ogg) | A high fiddle melody over a low two-note drone |
 | Caldera Run | [Lava Rush](../client/audio/caldera.ogg) | Fuzz guitar and a fast, syncopated riff |
+| Swiss Cheese | [Fondue Rally](../client/audio/swiss.ogg) | Alpine horn calls over offbeat reeds and bells |
+| Rush Hour | [Lampu Hijau](../client/audio/jakarta.ogg) | A bamboo melody answered by hand drums and bronze notes |
+| Dragon's Spine | [Cloud Pavilion](../client/audio/dragon.ogg) | A bowed lead and rippling plucked strings |
+| Kitchen Disaster | [Whisk Taker](../client/audio/kitchen.ogg) | Bouncing mallets and clattering percussion |
+| Port Panic | [Heavy Freight](../client/audio/port.ogg) | Low ship horns and metallic beats over a distorted bass |
+| Spaghetti Junction | [Unlimited Loops](../client/audio/junction.ogg) | Racing arcade arpeggios and little laser fills |
 
 ### Visual references
 

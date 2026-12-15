@@ -1,0 +1,163 @@
+extends RefCounted
+## Decorative damage only. UV.y tags from Coachwork.Joint let two swinging
+## doors and two loose pieces stay in the original single-surface mesh.
+## Debris flies independently in world space, even while the car spins or grows.
+
+const Spec := preload("res://client/vehicles/car_spec.gd")
+const FLIGHT_RADIUS := 28.
+
+
+class Piece:
+	enum State { INTACT, FLYING, LOST }
+	var state := State.INTACT
+	var center: Vector3
+	var pivot: Vector3
+	var basis: Basis
+	var velocity: Vector3
+	var spin: Vector3
+	var ground: Plane
+	var can_bounce: bool
+	var time: float
+
+
+	func launch(
+		chassis: Transform3D, origin: Vector3, road: Plane, grounded: bool,
+		linear: Vector3, angular: Vector3
+	) -> void:
+		if state != State.INTACT:
+			return
+		state = State.FLYING
+		time = 0.
+		pivot = origin
+		center = chassis * pivot
+		basis = chassis.basis
+		velocity = linear
+		spin = angular
+		ground = road
+		can_bounce = grounded
+
+
+	func advance(dt: float, chassis: Transform3D) -> Transform3D:
+		time += dt
+		velocity.y -= 17.8 * dt
+		center += velocity * dt
+		# The only contact is a single bounce off the launch slope.
+		# No collision queries or bodies belong in the race simulation.
+		if can_bounce and not ground.is_point_over(center) and velocity.dot(ground.normal) < 0.:
+			center = ground.project(center)
+			velocity = velocity.bounce(ground.normal) * .45
+			can_bounce = false
+		if time >= 1.65 or center.distance_squared_to(chassis.origin) > FLIGHT_RADIUS * FLIGHT_RADIUS:
+			state = State.LOST
+			return Transform3D.IDENTITY
+		basis = Basis(spin.normalized(), spin.length() * dt) * basis
+		var fade := 1. - smoothstep(1.32, 1.65, time)
+		var turn := basis.scaled(Vector3.ONE * fade)
+		return chassis.affine_inverse() * Transform3D(turn, center - turn * pivot)
+
+
+var hood := Piece.new()
+var bumper := Piece.new()
+var angles := Vector2.ZERO
+var density := 2:
+	set(value):
+		density = value
+		if value == 0 and bumper.state == Piece.State.FLYING:
+			bumper.state = Piece.State.LOST
+		if value < 2 and hood.state == Piece.State.FLYING:
+			hood.state = Piece.State.LOST
+var _loose := Vector2.ZERO
+var _swing := Vector2.ZERO
+var _fork_time := 0.
+var _spec: Spec
+var _body: MeshInstance3D
+var _paint: ShaderMaterial
+
+
+func _init(spec: Spec, body: MeshInstance3D, paint: ShaderMaterial) -> void:
+	_spec = spec
+	_body = body
+	_paint = paint
+	_paint.set_shader_parameter("hinge", spec.hinge)
+
+
+func reset() -> void:
+	hood.state = Piece.State.INTACT
+	bumper.state = Piece.State.INTACT
+	angles = Vector2.ZERO
+	_loose = Vector2.ZERO
+	_swing = Vector2.ZERO
+	_fork_time = 0.
+	_body.extra_cull_margin = 0.
+	_paint.set_shader_parameter("panel_state", Vector4.ZERO)
+	_paint.set_shader_parameter("fork_lift", 0.)
+
+
+func hit(
+	strength: float, impulse: Vector3, pose: Transform3D, velocity: Vector3, grounded: bool
+) -> void:
+	if _spec.id == "fork" and impulse.z > .6:
+		_fork_time = .58
+	if strength < .35:
+		return
+	var side := -1. if impulse.x >= 0. else 1.
+	var door := int(side > 0.)
+	_loose[door] = 1.
+	_swing[door] = 11. * strength
+	if strength >= .78:
+		_loose[1 - door] = 1.
+		_swing[1 - door] = 6. * strength
+	var facing := pose.basis.orthonormalized()
+	var road := Plane(facing.y, pose.origin + facing.y * .11)
+	var chassis := pose * _body.transform
+	# Panels inherit the car's motion *before* the impact. The struck
+	# side peels away first and the two pieces tumble in opposite directions.
+	var carry := velocity - facing * impulse * (strength * 2.8)
+	if strength >= .53:
+		if density > 0:
+			bumper.launch(
+				chassis, _spec.bumper_center, road, grounded,
+				carry + facing * Vector3(-side * 4.3, 5.3, 5.8),
+				facing * Vector3(2.2, side * 8.2, -5.9)
+			)
+		else:
+			bumper.state = Piece.State.LOST
+	if strength >= .72:
+		if density >= 2:
+			hood.launch(
+				chassis, _spec.hood_center, road, grounded,
+				carry + facing * Vector3(side * 2.8, 8.6, 1.5),
+				facing * Vector3(-9.6, -side * 3.1, 4.4)
+			)
+		else:
+			hood.state = Piece.State.LOST
+
+
+func animate(delta: float, pose: Transform3D, lateral: float, speed: float) -> void:
+	if _fork_time > 0.:
+		_fork_time = maxf(0., _fork_time - delta)
+		var lift := smoothstep(0., .39, _fork_time) * smoothstep(0., .1, .58 - _fork_time)
+		_paint.set_shader_parameter("fork_lift", .825 * lift)
+	if _loose == Vector2.ZERO:
+		return
+	var target := Vector2.ONE * (.31 + .21 * speed) + Vector2(1, -1) * (.67 * lateral)
+	var steps := maxi(1, ceili(delta * 120.))
+	var dt := delta / steps
+	for step in steps:
+		_swing += ((_loose * target - angles) * 30. - _swing * 3.2) * dt
+		angles += _swing * dt
+		for i in 2:
+			if angles[i] < 0. or angles[i] > 1.46:
+				angles[i] = clampf(angles[i], 0., 1.46)
+				_swing[i] *= -.42
+	if hood.state == Piece.State.FLYING or bumper.state == Piece.State.FLYING:
+		var chassis := pose * _body.transform
+		if hood.state == Piece.State.FLYING:
+			_paint.set_shader_parameter("hood_pose", Projection(hood.advance(delta, chassis)))
+		if bumper.state == Piece.State.FLYING:
+			_paint.set_shader_parameter("bumper_pose", Projection(bumper.advance(delta, chassis)))
+	var flying := hood.state == Piece.State.FLYING or bumper.state == Piece.State.FLYING
+	var margin := FLIGHT_RADIUS + 2. if flying else 1.8
+	if _body.extra_cull_margin != margin:
+		_body.extra_cull_margin = margin
+	_paint.set_shader_parameter("panel_state", Vector4(angles.x, angles.y, hood.state, bumper.state))

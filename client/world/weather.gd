@@ -5,8 +5,7 @@ extends Control
 const DriveModel := preload("res://client/driving/drive_model.gd")
 const STORM := preload("res://client/world/storm.gdshader")
 const VEIL := preload("res://client/world/cloud_cover.gdshader")
-const COUNTS := [900, 1650, 2400]
-const FADE_TICKS := 72
+const COUNTS := [0, 900, 1650, 2400]
 enum { CLEAR, RAIN, SNOW, FOG, WIND }
 
 # Fog depth in metres, coverage of open sky and fractional key light.
@@ -23,6 +22,9 @@ var _sun: DirectionalLight3D
 var _clouds: MeshInstance3D
 var _cover: ShaderMaterial
 var _original_cover: Material
+var _surface: MeshInstance3D
+var _original_road: Material
+var _road: ShaderMaterial
 var _original: Environment
 var _air: Environment
 var _sun_color: Color
@@ -30,7 +32,6 @@ var _sun_energy: float
 var _states: Array[Dictionary] = []
 var _drops: MultiMeshInstance3D
 var _storm: ShaderMaterial
-var _gust := Vector2.ZERO
 var _last := -1
 var _mix := -1.
 
@@ -41,6 +42,11 @@ func setup(circuit: Node3D) -> void:
 	_sky = circuit.get_node_or_null("Scenery/Sky")
 	_sun = circuit.get_node_or_null("Scenery/KeyLight")
 	_clouds = circuit.get_node_or_null("Scenery/Clouds/Skyline")
+	_surface = circuit.get_node_or_null("Scenery/Surface")
+	if _surface and _surface.get_active_material(0) is ShaderMaterial:
+		_original_road = _surface.material_override
+		_road = _surface.get_active_material(0).duplicate()
+		_surface.material_override = _road
 	if _sky and _sun and _sky.environment:
 		_original = _sky.environment
 		_sun_color = _sun.light_color
@@ -101,38 +107,43 @@ func _build_storm(circuit: Node3D) -> void:
 	circuit.add_child(_drops)
 
 
-func tick(race_tick: int, dt: float) -> void:
+func tick(race_tick: int, _dt: float) -> void:
 	if not is_instance_valid(_drops):
 		return
-	# The drone shot starts clear. Fade into rain during the countdown.
-	# Derive both sides of a transition from the race clock so spectators,
-	# replay seeks and a late join don't have to have seen the previous state.
+	# Match the grip curve exactly, including a cold start or replay seek.
 	var phase := DriveModel.weather(race_tick)
-	var before := DriveModel.weather(race_tick - FADE_TICKS)
-	var age := race_tick % DriveModel.WEATHER_TICKS
-	if race_tick < FADE_TICKS:
-		before = CLEAR
-		age = race_tick + 150
-	var blend := smoothstep(0., FADE_TICKS, age)
+	var before := posmod(phase - 1, CLIMATE.size())
+	var blend := DriveModel.weather_blend(race_tick)
 	if phase != _last or not is_equal_approx(blend, _mix):
 		_last = phase
 		_mix = blend
 		_update_air(before, phase, blend)
+		if _road:
+			var wet := lerpf(float(before == RAIN), float(phase == RAIN), blend)
+			var snow := lerpf(float(before == SNOW), float(phase == SNOW), blend)
+			_road.set_shader_parameter("precipitation", Vector2(wet, snow))
 		_storm.set_shader_parameter("previous", before)
 		_storm.set_shader_parameter("phase", phase)
 		_storm.set_shader_parameter("transition", blend)
-		_drops.visible = (blend > 0. and phase != CLEAR and phase != FOG) or (
-			blend < 1. and before != CLEAR and before != FOG)
-	if not _drops.visible:
-		return
-	var amount: int = COUNTS[Profile.quality]
+	# Only the cosmetic emitters respond to the settings. Visibility and
+	# grip still change with rain and fog for every driver in the room.
+	var amount: int = COUNTS[Profile.particle_level()]
+	_drops.visible = amount > 0 and (
+		(blend > 0. and phase != CLEAR and phase != FOG)
+		or (blend < 1. and before != CLEAR and before != FOG)
+	)
 	if _drops.multimesh.visible_instance_count != amount:
 		_drops.multimesh.visible_instance_count = amount
+	if not _drops.visible:
+		return
 	_storm.set_shader_parameter("seconds", race_tick / 60.)
 	if phase == WIND or (before == WIND and blend < 1.):
 		var wind := DriveModel.wind(race_tick)
-		_gust += wind * clampf(dt, 0., .1) * 8.
-		_storm.set_shader_parameter("gust", Vector4(_gust.x, _gust.y, wind.x, wind.y))
+		# Integrate DriveModel.wind analytically. Skipping to a replay frame
+		# must not depend on how many render frames we have seen.
+		var time := race_tick / 60.
+		var shift := Vector2(-1.14 / 1.25 * cos(1.25 * time), .84 / .9 * sin(.9 * time)) * 8.
+		_storm.set_shader_parameter("gust", Vector4(shift.x, shift.y, wind.x, wind.y))
 
 
 func _update_air(before: int, phase: int, blend: float) -> void:
@@ -166,10 +177,13 @@ func _restore() -> void:
 		_drops.queue_free()
 	if is_instance_valid(_clouds) and _cover and _clouds.material_override == _cover:
 		_clouds.material_override = _original_cover
+	if is_instance_valid(_surface) and _road and _surface.material_override == _road:
+		_surface.material_override = _original_road
+	_road = null
+	_original_road = null
 	_states.clear()
 	_cover = null
 	_original_cover = null
 	_air = null
 	_original = null
 	_last = -1
-	_gust = Vector2.ZERO

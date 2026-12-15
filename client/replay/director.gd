@@ -1,6 +1,7 @@
 extends "res://client/ui/replay_controls.gd"
 ## Reuse the loaded circuit and car meshes. Playback never runs a second
 ## physics simulation, sends input, awards progress or changes a finish.
+const Reel := preload("res://client/replay/reel.gd")
 const LENSES := ["Chase", "Orbit", "Drone"]
 const SPEEDS := [1., 2., 4., 0.25, 0.5]
 const STEP := 1. / 60.
@@ -21,6 +22,10 @@ var _shot := -1
 var _heading := 0.
 var _last_car := 0
 var _cut := true
+var _shots: Array[Dictionary] = []
+var _scene := -1
+var _cue := 0
+var _photo := false
 
 
 func start(
@@ -36,9 +41,8 @@ func start(
 	_start = tape.start_ms
 	_end = tape.end_ms
 	if highlight:
-		focus_id = tape.highlight_id
-		_start = maxf(_start, tape.highlight_ms - 1500.)
-		_end = minf(_end, tape.highlight_ms + 2000.)
+		_shots = Reel.select(tape)
+		highlight = not _shots.is_empty()
 	for i in tape.players.size():
 		var driver: Dictionary = tape.players[i]
 		_roster[driver.id] = driver.merged({"online": true}, true)
@@ -54,7 +58,25 @@ func start(
 	camera_requested.connect(_cycle_lens)
 	speed_requested.connect(_cycle_speed)
 	Sound.pause_mix(false)
+	if not _next_shot():
+		seek(_start)
+
+
+func _next_shot() -> bool:
+	if _scene + 1 >= _shots.size():
+		return false
+	_scene += 1
+	var shot := _shots[_scene]
+	_cue = shot.ms
+	_photo = shot.has("gap")
+	_index = _tape.players.find_custom(func(person): return person.id == shot.id)
+	_start = maxf(_tape.start_ms, _cue - (1160 if _photo else 1450))
+	_end = minf(_tape.end_ms, _cue + (250 if _photo else 1640))
+	_badge.text = "%d/%d   %s" % [_scene + 1, _shots.size(), shot.title]
+	if _photo:
+		_badge.text += "   ·   " + ("%d ms" % shot.gap if shot.gap > 0 else "<1 ms")
 	seek(_start)
+	return true
 
 
 func focus_id() -> int:
@@ -112,11 +134,11 @@ func tick(dt: float) -> void:
 	if _highlight:
 		# Spend most of the time on contact. Run the approach and escape
 		# closer to real speed so the entire highlight stays short.
-		var dist := absf(time_ms - _tape.highlight_ms)
-		rate = lerpf(0.28, 0.95, smoothstep(210., 790., dist))
+		var dist := absf(time_ms - _cue)
+		rate = lerpf(0.20 if _photo else 0.36, 1., smoothstep(150., 680., dist))
 	time_ms = minf(_end, time_ms + dt * 1000. * rate)
 	_render(dt * rate, previous)
-	if time_ms >= _end:
+	if time_ms >= _end and not _next_shot():
 		toggle()
 
 
@@ -127,10 +149,13 @@ func _render(dt: float, previous: float) -> void:
 		_last_car = target.id
 		Sound.follow_car(_roster[target.id].car)
 		_caption()
+	_circuit.tick(maxi(0, int(frame.tick) - 540), frame.cars.size() > 1)
+	_fleet.prepare_frame(frame, _roster, target.id)
 	if _weather:
 		_weather.tick(int(frame.tick) - 540, dt)
 	for car in frame.cars:
 		_fleet.move_car(car, dt, car.id == target.id)
+	_fleet.draw_links(frame)
 	_circuit.props.step(dt)
 	var lead: Node3D = _fleet.vehicles[target.id]
 	var aim := lead.global_position
@@ -157,9 +182,20 @@ func _render(dt: float, previous: float) -> void:
 
 
 func _camera_pose(cars: Array, s: Dictionary, aim: Vector3, road: Dictionary, dt: float) -> void:
+	if _photo:
+		var finish := Vector3(0., _tape.track.heights[0] + 0.85, 0.)
+		var side := -1. if _tape.track.reverse else 1.
+		# Frame the line from inside the gantry. A trackside camera can
+		# hide the crossing behind the near post on narrow circuits.
+		var width := float(_tape.track.half_width)
+		_lens.global_position = finish + Vector3(side * width, 7.65, 0.)
+		_lens.fov = 69.
+		var approach := clampf((_cue - time_ms) * .011, 0., 11.) * side
+		_lens.look_at(finish + Vector3(side * width * .28, 0., approach))
+		return
 	var next := _angle
 	if _highlight:
-		var since: float = time_ms - _tape.highlight_ms
+		var since: float = time_ms - _cue
 		next = 0 if since < -440. else (1 if since < 470. else 2)
 	if _shot != next:
 		_shot = next
@@ -175,7 +211,7 @@ func _camera_pose(cars: Array, s: Dictionary, aim: Vector3, road: Dictionary, dt
 		return
 	# Orbit towards the side of impact, then pull up above the drop.
 	var offset: Vector3
-	var offset_ms: float = time_ms - _tape.highlight_ms
+	var offset_ms: float = time_ms - _cue
 	if _shot == 1:
 		var arc := 1.14 + offset_ms * 0.00077 if _highlight else time_ms * 0.00035
 		offset = Vector3(0, 3.35, 6.2).rotated(Vector3.UP, _heading + arc)

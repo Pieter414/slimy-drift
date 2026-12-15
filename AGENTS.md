@@ -11,7 +11,8 @@ floppy slime co-drivers original. There are no guardrails.
   Keep GL Compatibility and single-thread Web support.
 - `client/main.gd` owns transitions between menus, loading, driving and results.
   Keep the loader visible before doing expensive work. Warm the track and car
-  meshes before sending Ready. Test cancel, host changes, rematch and reconnect.
+  meshes before sending Ready. Test practice, cancel, host changes, rematch
+  and reconnect. Practice has separate cars and never awards results.
 - `client/ui/` owns presentation. Keep the game landscape-only, including
   mobile Web in a portrait browser. Check phone cutouts, wide windows,
   keyboard, gamepad and multiple fingers. The HUD and five control layouts
@@ -20,7 +21,8 @@ floppy slime co-drivers original. There are no guardrails.
   orientations with the touch fallback. Keep the minimap route, dial faces
   and touch artwork cached. Move markers and knobs by transform and check
   frame times during continuous steering. Never store network credentials
-  or tokens in the profile.
+  or tokens in the profile. Keep backups in `client/game/archive.gd`
+  private and bounded. Test import, preview and undo.
 - Project driver tags from the rendered camera and interpolated car pose.
   Keep the minimap free of names. Use the standings for driver order and
   keep the spectator target separate from the local seat and its results.
@@ -36,7 +38,10 @@ floppy slime co-drivers original. There are no guardrails.
   play usable and only open official release pages on user request.
 - `client/network/` owns the GameSession autoload, endpoint selection, reconnection
   and validation. Update both endpoints, tests and [the protocol](docs/protocol.md)
-  together. Preserve compatibility or bump the protocol version.
+  together. Preserve compatibility or bump the protocol version. Keep
+  ping samples per seat, expire them on disconnect and update lobby rows
+  in place. Voice starts off. Use generated audio for relay tests, keep
+  speech out of recordings and drop late packets before delaying controls.
 - `server/` owns membership, identity, readiness, the 60 Hz simulation and race
   results. Keep Classic and solo at 10 cars and shared rooms at 20 seats.
   First to cross wins. Recoveries count without adding time. Accept input
@@ -45,7 +50,7 @@ floppy slime co-drivers original. There are no guardrails.
 - A seat owns input. Its captain's ID identifies the car. Keep the six actions,
   splits and disconnect rules in `server/crew.go` and `client/game/crew.gd`
   synchronized. Match `server/balance.go` and `client/driving/balance.gd`
-  and keep adaptive races separate from fixed time-trial records.
+  and keep time trials, fixed rivals and adaptive race records separate.
 - Match physics in `server/drive.go` and `client/driving/drive_model.gd`.
   The parity test covers climbs and descents on every circuit. Use the shared
   ramp start and landing indices to separate road gravity from jump physics.
@@ -59,7 +64,9 @@ floppy slime co-drivers original. There are no guardrails.
   and run it to rebuild the track JSON. Rendering lives in `client/world/`.
   Track previews, three flyover shots, and a distinct original song keyed
   by track ID accompany every route. Re-bake after changing scenery.
-  Keep procedural fallback working.
+  Keep procedural fallback working. Match Workshop validation, geometry
+  and rounding in `server/blueprint.go` and `client/game/blueprint.gd`.
+  Test custom tracks and moving hazards forward and in reverse.
 - `client/vehicles/` builds meshes. `tools/compose.py` renders the audio library.
   Preserve licenses for fonts and third-party code. Treat `addons/godot_ai/`
   and `.agents/skills/` as pinned upstream files.
@@ -87,6 +94,8 @@ actual rendered build. For proxy changes test the containers locally.
 Release packages and tag checks are documented in [the build guide](docs/builds.md#github-releases).
 Register new Godot tests in `tools/project.py` so local verification and
 the Actions matrix stay aligned. Use `check --group NAME` for one job.
+Use `python tools/project.py matrix` to list the CI groups and
+`check --group paddock` to isolate practice and proximity chat.
 Keep race detection separate from the coverage and bot-matrix pass.
 
 ## Repository boundaries

@@ -10,7 +10,22 @@ const MAX_DURATION_MS := 1800000
 const GREEN_TICK := 540
 const SAMPLE_TICKS := 6
 const MAGIC := 0x31524453 # SDR1 in little-endian order.
-const HEADER := 20
+const MAGIC_6 := 0x32524453 # SDR2 extends the modifier field by one byte.
+const LEGACY_LAYOUTS := {
+	"tide": ["tide_ice5_054c0e78", "tide_ice5_63228308"],
+	"mesa": ["mesa_ice5_5ff48ff3", "mesa_ice5_d4da55d0"],
+	"grove": ["grove_ice5_a3793001", "grove_ice5_53d6de92"],
+	"neon": ["neon_ice5_ff533e09", "neon_ice5_4372afec"],
+	"sakura": ["sakura_ice5_be51eaad", "sakura_ice5_f31f1cb2"],
+	"paris": ["paris_ice5_8d7f3963", "paris_ice5_b384798f"],
+	"fuji": ["fuji_ice5_6a045b75", "fuji_ice5_829a6e91"],
+	"bali": ["bali_ice5_68da8e83", "bali_ice5_2cde6630"],
+	"monaco": ["monaco_ice5_15a34dcb", "monaco_ice5_56b39f59"],
+	"amalfi": ["amalfi_ice5_8dd9a41e", "amalfi_ice5_87b3f646"],
+	"aurora": ["aurora_ice5_6353cf24", "aurora_ice5_a96bb2f4"],
+	"caldera": ["caldera_ice5_1a99eb46", "caldera_ice5_cb1466af"],
+}
+const HEADER := 21
 const DIGEST := 32
 const ROW := 6
 const CAR := 44
@@ -66,7 +81,7 @@ func begin(route: Dictionary, count: int, modifiers: int, roster: Array) -> void
 	_slot.clear()
 	players = []
 	_stride = ROW + CAR * roster.size()
-	if roster.is_empty() or roster.size() > 10 or count < 1 or count > 5 or mods < 0 or mods > 255:
+	if roster.is_empty() or roster.size() > 10 or count < 1 or count > 5 or mods < 0 or mods > 65535:
 		return
 	for p in roster:
 		var entry := {
@@ -142,7 +157,7 @@ func capture(frame: Dictionary) -> void:
 	_raw.encode_u16(offset + 4, _horns)
 	_horns = 0
 	for s in frame.cars:
-		_write_car(offset + ROW + int(_slot[s.id]) * CAR, s)
+		_write_car(offset + ROW + int(_slot[s.id]) * CAR, s, tick)
 	if not replace:
 		frames += 1
 	end_ms = ms
@@ -188,7 +203,7 @@ func _find_hit(cars: Array, ms: int, last: int) -> void:
 			highlight_id = car.id
 
 
-func _write_car(p: int, s: Dictionary) -> void:
+func _write_car(p: int, s: Dictionary, tick: int) -> void:
 	_raw.encode_s16(p, roundi(s.x * 50.0))
 	_raw.encode_s16(p + 2, roundi(s.y * 50.0))
 	_raw.encode_s16(p + 4, roundi(s.z * 50.0))
@@ -203,6 +218,9 @@ func _write_car(p: int, s: Dictionary) -> void:
 	_raw.encode_s8(p + 21, roundi(s.steer * 127.0))
 	_raw[p + 22] = roundi(s.drifting * 255.0)
 	_raw[p + 23] = int(s.braking) | (int(s.offroad) << 1) | (int(s.get("handbrake", false)) << 2)
+	var age := tick - int(s.get("blast_tick", 0))
+	if mods & Rules.EXPLOSIVE_HORN and age >= 0 and age < 30:
+		_raw[p + 23] |= (age + 1) << 3
 	_raw[p + 24] = int(s.lap)
 	_raw[p + 25] = int(s.gate)
 	_raw[p + 26] = int(s.checkpoint)
@@ -226,7 +244,7 @@ func _read_car(p: int, id: int) -> Dictionary:
 		"crash": _raw[p + 20] / 255.0, "steer": _raw.decode_s8(p + 21) / 127.0,
 		"drifting": _raw[p + 22] / 255.0, "braking": bool(_raw[p + 23] & 1),
 		"offroad": bool(_raw[p + 23] & 2), "handbrake": bool(_raw[p + 23] & 4),
-		"lap": _raw[p + 24], "gate": _raw[p + 25], "checkpoint": _raw[p + 26],
+		"blast_age": (_raw[p + 23] >> 3) - 1, "lap": _raw[p + 24], "gate": _raw[p + 25], "checkpoint": _raw[p + 26],
 		"place": _raw[p + 27], "recoveries": _raw.decode_u16(p + 28),
 		"finish_ms": _raw.decode_s32(p + 30), "hits": _raw.decode_u16(p + 34),
 		"drift": _raw.decode_u32(p + 36), "progress": _raw.decode_u16(p + 40) / 10000.0,
@@ -296,12 +314,13 @@ func encode() -> PackedByteArray:
 		return PackedByteArray()
 	var bytes := PackedByteArray()
 	bytes.resize(HEADER)
-	bytes.encode_u32(0, MAGIC)
+	bytes.encode_u32(0, MAGIC_6)
 	bytes.encode_u32(4, _stamp)
 	bytes.encode_u16(8, frames)
 	bytes[10] = track.id.length()
 	bytes[11] = track.record_id.length()
-	bytes[12] = mods
+	bytes[12] = mods & 255
+	bytes[20] = mods >> 8
 	bytes[13] = laps
 	bytes[14] = players.size()
 	bytes[15] = highlight_id
@@ -330,11 +349,13 @@ func decode(bytes: PackedByteArray) -> bool:
 	if bytes.size() < HEADER + DIGEST or bytes.size() > MAX_BYTES:
 		return false
 	var limit := bytes.size() - DIGEST
-	if bytes.decode_u32(0) != MAGIC or _checksum(bytes.slice(0, limit)) != bytes.slice(limit):
+	var magic := bytes.decode_u32(0)
+	if magic not in [MAGIC, MAGIC_6] or _checksum(bytes.slice(0, limit)) != bytes.slice(limit):
 		return false
 	var stamp := bytes.decode_u32(4)
 	var rows := bytes.decode_u16(8)
-	var flags := bytes[12]
+	var header := 20 if magic == MAGIC else HEADER
+	var flags := bytes[12] if magic == MAGIC else bytes[12] | (bytes[20] << 8)
 	var count := bytes[13]
 	var size := bytes[14]
 	var focus := bytes[15]
@@ -343,14 +364,19 @@ func decode(bytes: PackedByteArray) -> bool:
 		return false
 	var stride := ROW + CAR * size
 	var payload := limit - stride * rows
-	var offset := HEADER + bytes[10] + bytes[11]
+	var offset := header + bytes[10] + bytes[11]
 	if offset > payload:
 		return false
-	var key := bytes.slice(HEADER, HEADER + bytes[10]).get_string_from_ascii()
-	if key not in Data.tracks or key.length() != bytes[10]:
+	var key := bytes.slice(header, header + bytes[10]).get_string_from_ascii()
+	if key.length() != bytes[10] or not Data.valid_route(key):
 		return false
 	var route := Data.route(key, bool(flags & Rules.REVERSE))
-	if bytes.slice(HEADER + bytes[10], offset) != route.record_id.to_ascii_buffer():
+	var layout: String = route.record_id
+	if magic == MAGIC:
+		if key not in LEGACY_LAYOUTS:
+			return false
+		layout = LEGACY_LAYOUTS[key][int(route.reverse)]
+	if bytes.slice(header + bytes[10], offset) != layout.to_ascii_buffer():
 		return false
 	var roster: Array[Dictionary] = []
 	var seen := {}
@@ -379,7 +405,7 @@ func decode(bytes: PackedByteArray) -> bool:
 	if payload != offset or (focus == 0) != (marker == -1) or (focus != 0 and focus not in seen):
 		return false
 	_build_corridor(route)
-	if not _valid_rows(bytes, payload, rows, stride, size, count, marker):
+	if not _valid_rows(bytes, payload, rows, stride, size, count, marker, flags):
 		return false
 	# Commit only after the complete payload has passed validation.
 	begin(route, count, flags, roster)
@@ -404,24 +430,35 @@ static func _build_corridor(route: Dictionary) -> void:
 	_corridor.resize(SIDE * SIDE)
 	_corridor.fill(0)
 	_flight_bounds = Rect2(route.path[0], Vector2.ZERO)
-	for point: Vector2 in route.path:
+	# A grounded car on a narrow bypass can be far from the main loop.
+	# Trust only lanes defined by the catalog, sampled every three metres.
+	var centerline: PackedVector2Array = route.path.duplicate()
+	for cut in route.get("shortcuts", []):
+		var a: Vector2 = route.path[int(cut.from)]
+		var b: Vector2 = route.path[int(cut.to)]
+		var count := ceili(a.distance_to(b) / 3.0)
+		for k in range(1, count):
+			centerline.append(a.lerp(b, float(k) / count))
+	# A 12.8 m Workshop road has a 9 m driveable half-width including
+	# grass. Allow for the nearest path sample, a 4 m cell's half-diagonal
+	# and 2 cm quantization. Preserve the original bound on narrower roads.
+	var radius := 615 if route.half_width > 5.5 else 575
+	for point: Vector2 in centerline:
 		_flight_bounds = _flight_bounds.expand(point)
 		var center := point * 50.0 + Vector2(32768, 32768)
 		var x := int(center.x) / CELL
 		var z := int(center.y) / CELL
 		for j in range(maxi(z - 3, 0), mini(z + 4, SIDE)):
 			for i in range(maxi(x - 3, 0), mini(x + 4, SIDE)):
-				# The widest road, shoulder and half-cell diagonal fit in
-				# 11.5 m along with the spacing between centerline samples.
 				var cell := Vector2(i + 0.5, j + 0.5) * CELL
-				if cell.distance_squared_to(center) <= 575 * 575:
+				if cell.distance_squared_to(center) <= radius * radius:
 					_corridor[j * SIDE + i] = 1
 	# Allow a high-speed low-gravity launch followed by the full fall timer.
 	_flight_bounds = _flight_bounds.grow(230.0)
 
 
 static func _valid_rows(
-	bytes: PackedByteArray, start: int, rows: int, stride: int, size: int, count: int, marker: int
+	bytes: PackedByteArray, start: int, rows: int, stride: int, size: int, count: int, marker: int, flags: int
 ) -> bool:
 	var previous := -1
 	var found := marker == -1
@@ -455,7 +492,7 @@ static func _valid_rows(
 			var cell := ((z + 32768) / CELL) * SIDE + (x + 32768) / CELL
 			if (
 				place < 1 or place > size or places & (1 << place)
-				or bytes[p + 21] == 128 or bytes[p + 42] == 128 or bytes[p + 23] > 7
+				or bytes[p + 21] == 128 or bytes[p + 42] == 128 or bytes[p + 23] > (247 if flags & Rules.EXPLOSIVE_HORN else 7)
 				or bytes[p + 43] > 125 or absi(y) > 10000
 				or vx * vx + vz * vz > 25600 * 25600
 				or absi(bytes.decode_s16(p + 12)) > 31416 or absi(bytes.decode_s16(p + 14)) > 31416

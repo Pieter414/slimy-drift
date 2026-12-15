@@ -60,7 +60,8 @@ func build(scene: Scenery, land: Terrain) -> void:
 			scene.place(&"Sailboat", p, rng.randf_range(.86, 1.45), rng.randf_range(-1, 1))
 	_outcrops(scene, earth)
 	earth.attach(scene.root, "Islands", false)
-	_festival(scene)
+	if not scene.path.custom:
+		_festival(scene)
 	scene.thin_on_low([&"Palms", &"ShoreRocks"])
 
 

@@ -18,6 +18,11 @@ var tail: float
 var jelly: Color
 var jelly_base: Color
 var pivot := Vector2.ZERO # Optional cable or propeller pivot in the XY plane.
+var wheel_count := 4
+var hinge: Vector2 # Right door hinge in XZ. Left mirrors it.
+var door_end: float
+var hood_center: Vector3
+var bumper_center: Vector3
 
 
 func _init(model_id: String) -> void:
@@ -304,6 +309,150 @@ func _init(model_id: String) -> void:
 			roof_width = 0.646
 			jelly = Color("#c196ff")
 			jelly_base = Color("#5a32de")
+		"rsr":
+			# Long-travel rally coupe with the engine behind the rear axle.
+			sections = [
+				Vector3(-2.08, .66, .711), Vector3(-1.95, .82, .786),
+				Vector3(-1.56, .92, .84), Vector3(-1.18, .962, .91),
+				Vector3(-.72, .871, .958), Vector3(.45, .866, .97),
+				Vector3(1.24, 1.008, 1.016), Vector3(1.68, .958, .915),
+				Vector3(2.038, .792, .851),
+			]
+			wheel_z = Vector2(-1.25, 1.2)
+			radius = .368
+			track = .869
+			floor_y = .237
+			fender = .14
+			cabin = Vector4(-.942, -.36, .525, 1.63)
+			roof_y = 1.49
+			roof_width = .609
+			jelly = Color("#54fcd1")
+			jelly_base = Color("#00bcba")
+		"bull":
+			# Pointed, low wedge with a forward glass canopy.
+			sections = [
+				Vector3(-2.258, .647, .454), Vector3(-2.06, .869, .511),
+				Vector3(-1.706, .947, .62), Vector3(-1.323, .972, .746),
+				Vector3(-.938, .915, .794), Vector3(.178, .89, .854),
+				Vector3(.886, 1.006, .948), Vector3(1.302, 1.039, .997),
+				Vector3(2.032, .972, .933), Vector3(2.189, .881, .916),
+			]
+			wheel_z = Vector2(-1.31, 1.323)
+			radius = .35
+			track = .9
+			floor_y = .142
+			fender = .125
+			cabin = Vector4(-1.251, -.418, .436, 1.247)
+			roof_y = 1.211
+			roof_width = .548
+			jelly = Color("#bf91ff")
+			jelly_base = Color("#7437ed")
+		"soup":
+			sections = [
+				Vector3(-2.233, .686, .654), Vector3(-2.094, .823, .741),
+				Vector3(-1.764, .892, .797), Vector3(-1.296, .949, .853),
+				Vector3(-.694, .881, .903), Vector3(.61, .896, .937),
+				Vector3(1.285, .987, .974), Vector3(1.91, .939, .962),
+				Vector3(2.198, .784, .913),
+			]
+			wheel_z = Vector2(-1.287, 1.284)
+			radius = .343
+			track = .857
+			fender = .042
+			cabin = Vector4(-.861, -.169, .615, 1.819)
+			roof_y = 1.375
+			roof_width = .596
+			jelly = Color("#87ebff")
+			jelly_base = Color("#0076ec")
+		"brick":
+			sections = [
+				Vector3(-2.252, .812, .867), Vector3(-2.088, .905, .96),
+				Vector3(-1.363, .922, .987), Vector3(-.87, .915, 1.003),
+				Vector3(.569, .916, 1.036), Vector3(1.376, .935, 1.06),
+				Vector3(2.209, .902, 1.059), Vector3(2.305, .876, 1.005),
+			]
+			wheel_z = Vector2(-1.367, 1.326)
+			radius = .339
+			track = .815
+			cabin = Vector4(-.814, -.429, 1.891, 2.247)
+			roof_y = 1.624
+			roof_width = .706
+			jelly = Color("#ffbb4c")
+			jelly_base = Color("#ee5223")
+		"bus":
+			sections = [
+				Vector3(-2.464, .779, 1.018), Vector3(-2.287, .944, 1.109),
+				Vector3(-1.63, .968, 1.141), Vector3(-1.409, .989, 1.193),
+				Vector3(2.335, .989, 1.193), Vector3(2.48, .912, 1.114),
+			]
+			wheel_z = Vector2(-1.744, 1.605)
+			radius = .398
+			track = .889
+			floor_y = .224
+			cabin = Vector4(-1.427, -1.26, 2.357, 2.452)
+			roof_y = 2.08
+			roof_width = .91
+			jelly = Color("#b299ff")
+			jelly_base = Color("#6542e8")
+		"sundae":
+			sections = [
+				Vector3(-2.081, .739, .905), Vector3(-1.921, .923, 1.002),
+				Vector3(-1.398, .94, 1.08), Vector3(-.971, .911, 1.124),
+				Vector3(-.169, .918, 1.131), Vector3(.139, .963, 1.112),
+				Vector3(2.01, .963, 1.112), Vector3(2.142, .904, 1.025),
+			]
+			wheel_z = Vector2(-1.391, 1.394)
+			radius = .349
+			track = .862
+			floor_y = .192
+			cabin = Vector4(-1.622, -1.23, -.149, -.047)
+			roof_y = 1.848
+			roof_width = .732
+			jelly = Color("#47fbd4")
+			jelly_base = Color("#149bb6")
+		"peel":
+			sections = [Vector3(-1.241, .572, .839), Vector3(1.196, .525, .846)]
+			wheel_z = Vector2(-.739, .804)
+			radius = .257
+			track = .655
+			wheel_count = 3
+			cabin = Vector4(-.886, -.422, .635, .966)
+			roof_y = 1.443
+			roof_width = .463
+			jelly = Color("#ffe354")
+			jelly_base = Color("#ff9625")
+		"cart":
+			sections = [Vector3(-1.439, .632, 1.258), Vector3(1.426, .824, 1.511)]
+			wheel_z = Vector2(-1.062, 1.034)
+			radius = .202
+			track = .665
+			cabin = Vector4(-1.021, -.18, .734, 1.129)
+			roof_y = 1.242
+			roof_width = .584
+			jelly = Color("#fc7aab")
+			jelly_base = Color("#db2068")
+		"fork":
+			sections = [Vector3(-2.11, .745, .238), Vector3(-.923, .754, 1.026),
+				Vector3(1.437, .856, 1.112), Vector3(1.672, .717, 1.042)]
+			wheel_z = Vector2(-.643, 1.059)
+			radius = .355
+			track = .766
+			cabin = Vector4(-.577, -.399, .742, .878)
+			roof_y = 1.905
+			roof_width = .618
+			jelly = Color("#a1ff61")
+			jelly_base = Color("#28b658")
+		"chair":
+			sections = [Vector3(-1.008, .629, .972), Vector3(1.018, .641, .956)]
+			wheel_z = Vector2(-.853, .756)
+			radius = .164
+			track = .67
+			wheel_count = 5
+			cabin = Vector4(-.598, -.283, .537, .607)
+			roof_y = 1.013
+			roof_width = .572
+			jelly = Color("#ffca56")
+			jelly_base = Color("#fa722c")
 		_:
 			id = "grt"
 			sections = [
@@ -327,10 +476,40 @@ func _init(model_id: String) -> void:
 	nose = sections[0].x
 	tail = sections[-1].x
 	mount = Vector3(0.0, roof_y + 0.015, (cabin.y + cabin.z) * 0.5)
-	if id == "comet":
-		mount = Vector3(0.0, 0.991, 0.329)
-	elif id == "skiff":
-		mount = Vector3(0.0, 1.003, 0.181)
+	door_end = minf(.55, wheel_z.y - radius - .104)
+	var leading := wheel_z.x + radius + .107
+	hinge = Vector2(at(leading).y, leading)
+	hood_center = Vector3(0., at(nose).z, (nose + cabin.x) * .5)
+	bumper_center = Vector3(0., floor_y + .11, tail)
+	match id:
+		"comet":
+			mount = Vector3(0.0, 0.991, 0.329)
+		"skiff":
+			mount = Vector3(0.0, 1.003, 0.181)
+			bumper_center = Vector3(0., .71, tail + .11)
+		"brick":
+			mount.z = -.042
+		"bus":
+			mount.z = .094
+			door_end = -.431
+		"sundae":
+			mount.z = -.711
+			door_end = -.044
+		"peel":
+			hinge = Vector2(.575, -.39)
+		"cart":
+			mount.y = 1.382
+			hinge = Vector2(.67, -1.24)
+			bumper_center = Vector3(0., .426, 1.19)
+			hood_center = Vector3(.24, 1.29, -.841)
+		"fork":
+			hinge = Vector2(.673, -.231)
+			hood_center = Vector3(0., 1.251, 1.252)
+		"chair":
+			mount.y = 1.172
+			hinge = Vector2(.631, -.369)
+			bumper_center = Vector3(0., .876, .58)
+			hood_center = Vector3(-.185, 1.29, -.615)
 
 
 func at(z: float) -> Vector3:
@@ -343,6 +522,12 @@ func at(z: float) -> Vector3:
 
 
 func wheel(index: int) -> Vector3:
+	if id == "peel" and index >= 2:
+		return Vector3(0., radius, wheel_z.y)
+	if id == "chair":
+		# The front caster and two pairs of outriggers form a star.
+		var angle: float = [-1., 1., -2., 0., 2.][index] * TAU / 5.
+		return Vector3(sin(angle) * .88, radius, -cos(angle) * .88)
 	var side := -1.0 if index % 2 == 0 else 1.0
 	var z := wheel_z.x if index < 2 else wheel_z.y
 	return Vector3(side * track, radius, z)

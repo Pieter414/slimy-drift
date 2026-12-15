@@ -20,6 +20,12 @@ const TONES := {
 	"amalfi": ["1389db", "ffe4b3", "ffe28e", "fff6d8", "fff5d2", "f6d4bf", "fee1ca", "ffede6", "ffeca2"],
 	"aurora": ["110e41", "817edb", "4181d4", "e8ffff", "685dbe", "3a468f", "617ac7", "bbd7ff", "c4f1ff"],
 	"caldera": ["482781", "ff8863", "ff421f", "fff59a", "e87a76", "a4426d", "ee726d", "ffe2eb", "ffbd87"],
+	"swiss": ["3270e2", "baf8ff", "d6faff", "fffced", "ffffff", "c8ebff", "afd9ec", "e2f2ff", "fff4d5"],
+	"jakarta": ["4537a1", "ff9656", "ff862c", "fffba4", "ffda94", "ec7583", "fa9788", "ffebfb", "ffdab7"],
+	"dragon": ["817dc7", "ffd6ac", "ffb249", "fff7b7", "ffe7c2", "eeaeac", "ebc6c3", "ffeef2", "ffdc9f"],
+	"kitchen": ["4cced4", "ffeed2", "fff0ca", "fffcc9", "fff5d9", "ffe6bc", "ffefc6", "fffaf7", "ffe0b4"],
+	"port": ["126ec6", "9fd4ff", "ffe599", "fff4ed", "fff8e7", "becbee", "a9c9e8", "f4f1ff", "fff0ca"],
+	"junction": ["160e3c", "b145bc", "f72980", "ffe441", "6d4399", "352057", "a34bbb", "bfcfff", "ffd8f6"],
 }
 
 const WATER := {
@@ -30,6 +36,8 @@ const WATER := {
 	"amalfi": ["2adacf", "0069b5", "fff6dc"],
 	"aurora": ["117da4", "242968", "86ffdf"],
 	"caldera": ["ff9421", "cf2c3a", "fff893"],
+	"dragon": ["ffb873", "77334f", "fffab6"],
+	"port": ["1fc5c7", "0953ad", "fffdd0"],
 }
 
 var light := DirectionalLight3D.new()
@@ -45,7 +53,7 @@ func build(scene: Scenery) -> void:
 	sky_material.set_shader_parameter("horizon", Color(tones[1]))
 	sky_material.set_shader_parameter("glow", Color(tones[2]))
 	sky_material.set_shader_parameter("disc", Color(tones[3]))
-	sky_material.set_shader_parameter("night", id in ["grove", "neon", "aurora"])
+	sky_material.set_shader_parameter("night", id in ["grove", "neon", "aurora", "junction"])
 	sky_material.set_shader_parameter("aurora", id == "aurora")
 	var direction := Vector3(-1., 0.235, -1.0)
 	if id == "mesa":
@@ -62,6 +70,8 @@ func build(scene: Scenery) -> void:
 		direction = Vector3(.37, .28, -1.)
 	if id == "caldera":
 		direction = Vector3(-.34, .38, -1.)
+	if id in ["jakarta", "dragon", "junction"]:
+		direction = Vector3(-.27, .28, -1.)
 	sky_material.set_shader_parameter("direction", direction.normalized())
 
 	var environment := Environment.new()
@@ -77,6 +87,8 @@ func build(scene: Scenery) -> void:
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
 	environment.fog_depth_begin = 15
 	environment.fog_depth_end = 500 if id in ["mesa", "grove"] else 750
+	if id in ["dragon", "jakarta"]:
+		environment.fog_depth_end = 490
 	environment.fog_depth_curve = 1.18
 	environment.fog_sky_affect = 0
 	environment.fog_light_color = Color(tones[1] if id == "tide" else tones[6])
@@ -87,7 +99,7 @@ func build(scene: Scenery) -> void:
 
 	light.name = "KeyLight"
 	light.light_color = Color(tones[8])
-	light.light_energy = 0.60 if id in ["grove", "neon", "aurora"] else 0.72
+	light.light_energy = 0.60 if id in ["grove", "neon", "aurora", "junction"] else 0.72
 	if id == "fuji":
 		light.light_energy = .55
 		environment.ambient_light_energy = .47

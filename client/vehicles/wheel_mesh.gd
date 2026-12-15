@@ -1,5 +1,5 @@
 extends "res://client/vehicles/mesh_builder.gd"
-## Wheel axis +X, outboard face on the right. Build once, instance four times.
+## Wheel axis +X, outboard face on the right. One mesh serves all axles.
 
 const Spec := preload("res://client/vehicles/car_spec.gd")
 const ALLOY := Color(0.81, 0.89, 0.94, 6.0)
@@ -13,11 +13,11 @@ const PAINT := Color(1, 1, 1, 2)
 
 func make(d: Spec) -> ArrayMesh:
 	var r := d.radius
-	var truck := d.id in ["bison", "winch"]
+	var truck := d.id in ["bison", "winch", "bus", "rsr", "fork"]
 	var rim := 0.54 if truck else 0.673
-	if d.id in ["papaya", "zed", "sting"]:
+	if d.id in ["papaya", "zed", "sting", "bull", "soup"]:
 		rim = .727
-	elif d.id in ["pip", "skiff", "derby"]:
+	elif d.id in ["pip", "skiff", "derby", "peel", "cart", "sundae", "chair"]:
 		rim = .59
 	var segments := 18
 	var profile := [
@@ -54,34 +54,34 @@ func make(d: Spec) -> ArrayMesh:
 			)
 	var edge := Vector3.RIGHT * r * 0.362
 	var rr := r * rim
-	var rim_color := BRONZE if d.id in ["tofu", "zed"] else ALLOY
+	var rim_color := BRONZE if d.id in ["tofu", "zed", "rsr"] else ALLOY
 	ring(-edge, Vector3.UP * r, Vector3.FORWARD * r, 0, INK, segments)
 	ring(edge, Vector3.UP * rr, Vector3.BACK * rr, 0, INK, segments)
-	if d.id in ["pip", "skiff"]:
+	if d.id in ["pip", "skiff", "sundae", "peel"]:
 		ring(edge * 1.05, Vector3.UP * r * .844, Vector3.BACK * r * .844, .77, ENAMEL, segments)
-	if d.id in ["derby", "sting", "papaya"]:
+	if d.id in ["derby", "sting", "papaya", "bull", "chair"]:
 		rim_color = PAINT if d.id != "derby" else Color("#40ffcf")
 		ring(edge * 1.04, Vector3.UP * r * .843, Vector3.BACK * r * .843, .953, rim_color, segments)
 		rim_color = GUNMETAL
 	ring(edge * 1.018, Vector3.UP * rr, Vector3.BACK * rr, 0.871, rim_color, segments)
 	ring(edge * 1.021, Vector3.UP * rr, Vector3.BACK * rr, 0.969, GUNMETAL, segments)
-	if d.id in ["pip", "derby", "winch"]:
+	if d.id in ["pip", "derby", "winch", "peel", "brick", "fork", "bus", "sundae", "cart"]:
 		_steel(d.id, edge, rr)
 		return build()
 	var spokes := 5
-	if d.id in ["bison", "sprint"]:
+	if d.id in ["bison", "sprint", "soup"]:
 		spokes = 6
-	if d.id in ["tofu", "papaya"]:
+	if d.id in ["tofu", "papaya", "rsr"]:
 		spokes = 8
 	if d.id == "zed":
 		spokes = 7
-	if d.id == "sting":
+	if d.id in ["sting", "bull"]:
 		spokes = 10
-	if d.id == "skiff":
+	if d.id in ["skiff", "chair"]:
 		spokes = 3
 	for i in spokes:
 		var phi := TAU * i / spokes
-		var twist := 0.28 if d.id in ["rocket", "sprint", "papaya", "skiff"] else 0.0
+		var twist := 0.28 if d.id in ["rocket", "sprint", "papaya", "skiff", "bull", "chair"] else 0.0
 		var start := Vector3(0, cos(phi), sin(phi)) * rr
 		var end := Vector3(0, cos(phi + twist), sin(phi + twist)) * rr
 		var w := Vector3.RIGHT.cross(start)
@@ -110,7 +110,7 @@ func make(d: Spec) -> ArrayMesh:
 
 
 func _steel(id: String, edge: Vector3, rr: float) -> void:
-	var color := GUNMETAL if id == "derby" else ALLOY
+	var color := GUNMETAL if id in ["derby", "bus", "fork"] else ALLOY
 	var count := 6 if id == "winch" else 8
 	ring(edge * 1.04, Vector3.UP * rr * .91, Vector3.BACK * rr * .91, 0, color, 16)
 	for i in count:
@@ -118,9 +118,9 @@ func _steel(id: String, edge: Vector3, rr: float) -> void:
 		var r := Vector3(0, cos(angle), sin(angle)) * rr
 		var hole := edge * 1.057 + r * .706
 		ring(hole, Vector3.UP * rr * .158, Vector3.BACK * rr * .158, 0, INK, 8)
-	if id == "pip":
+	if id in ["pip", "sundae", "peel"]:
 		oval(edge * 1.082, Vector3(rr * .217, rr * .544, rr * .544), ALLOY, 10, 5)
 	else:
-		var center := Color("#ff9837") if id == "winch" else Color("#40ffcf")
+		var center := Color("#ff9837") if id in ["winch", "bus", "fork"] else Color("#40ffcf")
 		ring(edge * 1.089, Vector3.UP * rr * .359, Vector3.BACK * rr * .359, 0, INK)
 		ring(edge * 1.11, Vector3.UP * rr * .244, Vector3.BACK * rr * .244, 0, center, 8)

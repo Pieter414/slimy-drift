@@ -1,11 +1,11 @@
 extends RefCounted
-## A car's loadout is a single 29-bit integer in saves, replays and protocol v5.
+## A car's loadout is a single 30-bit integer in saves, replays and protocol v6.
 ## Keep the bit offsets and horn IDs stable even when the catalog is reordered.
-const MAX_STYLE := 0x1fffffff
+const MAX_STYLE := 0x3fffffff
 const FIELDS := {
 	"hat": [0, 7], "face": [3, 3], "glasses": [5, 3],
 	"livery": [7, 7], "decal": [10, 3], "number": [12, 127],
-	"smoke": [19, 7], "skid": [22, 7], "horn": [25, 15],
+	"smoke": [19, 7], "skid": [22, 7], "horn": [25, 31],
 }
 const CAPTIONS := {
 	"hat": "Hat", "face": "Face", "glasses": "Glasses",
@@ -20,6 +20,7 @@ const COLORS := ["Stock", "Mint", "Lagoon", "Cherry", "Electric", "Ube", "Mango"
 const HORNS := [
 	"", "grt", "sprint", "tofu", "comet", "bison", "rocket", "papaya", "zed",
 	"pony", "derby", "winch", "pip", "skiff", "sting",
+	"rsr", "bull", "soup", "brick", "peel", "cart", "bus", "fork", "sundae", "chair",
 ]
 const CHOICES := {
 	"hat": ["Original", "Pit cap", "Sailor", "Cowboy", "Hard hat", "Chef", "Orbit", "Crown"],

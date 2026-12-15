@@ -13,12 +13,18 @@ const BLACK := Color("#10172b")
 const TRIM := Color("#222d42")
 const EDGE := Color("#455470")
 const PALE := Color("#f0fcfb")
+enum Joint { FIXED, LEFT, RIGHT, HOOD, BUMPER, FORKS }
 
 var d: Spec
 
 
+func door_joint(s: float) -> int:
+	return Joint.LEFT if s < 0. else Joint.RIGHT
+
+
 func shell() -> void:
-	var stations := PackedFloat32Array()
+	# Cut the outer skin at the exact bonnet edge and the two door pillars.
+	var stations := PackedFloat32Array([d.cabin.x, d.hinge.y, d.door_end])
 	for point in d.sections:
 		stations.append(point.x)
 	for axle: float in [d.wheel_z.x, d.wheel_z.y]:
@@ -39,7 +45,7 @@ func shell() -> void:
 		_end_cap(d.tail, s, Vector3.BACK)
 		_arch(d.wheel_z.x, s)
 		_arch(d.wheel_z.y, s)
-		if d.id not in ["skiff", "derby", "winch"]:
+		if d.id not in ["skiff", "derby", "winch", "bus", "sundae"]:
 			_door(s)
 		if d.id != "skiff":
 			_side_details(s)
@@ -103,7 +109,26 @@ func _join(a: PackedVector3Array, b: PackedVector3Array, s: float) -> void:
 			normal = side
 		elif i == 4:
 			color = PAINT.darkened(0.062)
-		quad(a[i], a[i + 1], b[i + 1], b[i], normal, color)
+		var z := (a[i].z + b[i].z) * .5
+		if i == 0 and z < d.cabin.x:
+			_panel(a[i], a[i + 1], b[i + 1], b[i], normal, color, Joint.HOOD)
+		elif i == 4 and z > d.hinge.y and z < d.door_end:
+			_panel(a[i], a[i + 1], b[i + 1], b[i], normal, color, door_joint(s))
+		else:
+			quad(a[i], a[i + 1], b[i + 1], b[i], normal, color)
+
+
+func _panel(
+	a: Vector3, b: Vector3, c: Vector3, e: Vector3, normal: Vector3, color: Color, id: int
+) -> void:
+	# The recessed inner shell stays in place. The darker backside of
+	# the outer sheet becomes visible when a panel spins or swings out.
+	var gap := normal * .044
+	quad(a - gap, b - gap, c - gap, e - gap, normal, TRIM)
+	joint = id
+	quad(a, b, c, e, normal, color)
+	quad(a, b, c, e, -normal, color.darkened(.35))
+	joint = Joint.FIXED
 
 
 func _end_cap(z: float, s: float, normal: Vector3) -> void:
@@ -121,7 +146,7 @@ func _arch(axle: float, s: float) -> void:
 	var a: Vector3
 	var b: Vector3
 	var c: Vector3
-	var wide := d.id in ["sprint", "bison", "tofu", "pip", "winch"]
+	var wide := d.id in ["sprint", "bison", "tofu", "pip", "winch", "rsr", "bus"]
 	for i in 11:
 		var radial := Vector3(0, sin(PI * i / 10.0), -cos(PI * i / 10.0))
 		var start := Vector3(0, d.radius, axle) + radial * (d.radius + 0.04)
@@ -148,7 +173,9 @@ func _door(s: float) -> void:
 	box(Vector3(s * (w - 0.011), y + 0.048, 0), Vector3(0.137, 0.123, rear - front), rail)
 	box(Vector3(s * (w + 0.011), y, 0), Vector3(0.108, 0.035, rear - front + 0.06), BLACK)
 	var handle_z := 0.205 if d.id == "sprint" else 0.382
+	joint = door_joint(s)
 	_handle(s, handle_z, height)
+	joint = Joint.FIXED
 	if d.id == "sprint":
 		_handle(s, 0.825, height + 0.024)
 	var seam_z := handle_z + 0.151
@@ -302,9 +329,9 @@ func cabin() -> void:
 
 
 func _roof_color() -> Color:
-	if d.id in ["sprint", "papaya", "sting"]:
+	if d.id in ["sprint", "papaya", "sting", "bull"]:
 		return TRIM
-	if d.id == "pip":
+	if d.id in ["pip", "sundae"]:
 		return Color("#fff3cf")
 	return PAINT
 

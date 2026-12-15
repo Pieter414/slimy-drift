@@ -33,6 +33,8 @@ func make(spec: Spec) -> ArrayMesh:
 
 
 func _bumper(width: float, z: float, direction: float) -> void:
+	if direction > 0:
+		joint = Joint.BUMPER
 	var y := d.floor_y
 	var depth := 0.179 * direction
 	var color := TRIM if d.id in ["tofu", "bison"] else PAINT
@@ -52,6 +54,7 @@ func _bumper(width: float, z: float, direction: float) -> void:
 		box(Vector3(0, y + 0.009, z), Vector3(1.052, 0.095, 0.218), METAL)
 		for s: int in [-1, 1]:
 			box(Vector3(s * 0.64, y + 0.133, z), Vector3(0.176, 0.353, 0.271), TRIM)
+	joint = Joint.FIXED
 
 
 func _front() -> void:
@@ -221,8 +224,10 @@ func _rear() -> void:
 			var pipe := Vector3(s * w * 0.644, y + 0.072, z + 0.105)
 			_exhaust(pipe)
 		if d.id == "grt":
+			joint = Joint.BUMPER
 			for x: float in [0.091, 0.229, 0.358]:
 				box(Vector3(s * x, y + 0.017, z + 0.069), Vector3(0.044, 0.149, 0.197), TRIM)
+			joint = Joint.FIXED
 
 
 func _plate(plate: Vector3) -> void:
@@ -296,6 +301,7 @@ func _truck_bed() -> void:
 
 
 func _bonnet() -> void:
+	joint = Joint.HOOD
 	var z := d.nose + 0.438
 	prism(
 		PackedVector2Array(
@@ -311,6 +317,7 @@ func _bonnet() -> void:
 		PAINT
 	)
 	box(Vector3(0, 1.189, z), Vector3(0.541, 0.057, 0.018), BLACK)
+	joint = Joint.FIXED
 
 
 func _deck_stripe(x: float, width: float, color: Color) -> void:
@@ -326,7 +333,9 @@ func _deck_stripe(x: float, width: float, color: Color) -> void:
 			continue
 		var start := Vector3(x, a.z + 0.004, a.x)
 		var end := Vector3(x, b.z + 0.004, b.x)
+		joint = Joint.HOOD if a.x < d.cabin.x else Joint.FIXED
 		quad(start - across, start + across, end + across, end - across, Vector3.UP, color)
+		joint = Joint.FIXED
 	if d.id == "rocket":
 		var start := Vector3(x, d.roof_y + 0.049, d.cabin.y)
 		var end := Vector3(x, d.roof_y + 0.049, d.cabin.z)
@@ -340,9 +349,11 @@ func _ducktail() -> void:
 
 
 func _hood_vents() -> void:
+	joint = Joint.HOOD
 	for s: float in [-1.0, 1.0]:
 		for i in 3:
 			var z := d.nose + 0.579 + i * 0.086
 			var width := 0.223 - i * 0.024
 			var pos := Vector3(s * 0.35, d.at(z).z + 0.013, z)
 			box(pos, Vector3(width, 0.022, 0.058), TRIM, Basis(Vector3.UP, s * 0.176))
+	joint = Joint.FIXED

@@ -2,6 +2,36 @@ extends RefCounted
 ## Three two-second camera moves per circuit, framed at 65 degrees vertical.
 ## Each row is [camera from, camera to, target from, target to].
 const FLIGHTS := {
+	"swiss": [
+		[Vector3(-247, 257, -224), Vector3(-181, 213, -171), Vector3(65, 36, 13), Vector3(85, 46, -12)],
+		[Vector3(-7, 49, 53), Vector3(-4, 20, 7), Vector3(24, 19, -92), Vector3(14, 13, -92)],
+		[Vector3(4, 32, 62), Vector3(0, 10, 35), Vector3(0, 8, -17), Vector3(0, 3, -9)],
+	],
+	"jakarta": [
+		[Vector3(-291, 260, 177), Vector3(-218, 201, 109), Vector3(-38, 51, -66), Vector3(-56, 71, -30)],
+		[Vector3(-9, 48, 53), Vector3(-6, 28, 20), Vector3(18, 26, -92), Vector3(20, 23, -67)],
+		[Vector3(2, 25, 43), Vector3(0, 11, 33), Vector3(2, 8, -30), Vector3(0, 3, -9)],
+	],
+	"dragon": [
+		[Vector3(267, 238, 248), Vector3(213, 193, 171), Vector3(31, 59, 16), Vector3(28, 73, 55)],
+		[Vector3(7, 45, 29), Vector3(1, 18, -6), Vector3(-16, 24, -105), Vector3(-8, 14, -77)],
+		[Vector3(-6, 26, 47), Vector3(0, 11, 34), Vector3(-5, 9, -29), Vector3(0, 3, -10)],
+	],
+	"kitchen": [
+		[Vector3(276, 216, 199), Vector3(195, 184, 187), Vector3(4, 34, 7), Vector3(-16, 46, 16)],
+		[Vector3(-5, 48, 53), Vector3(-11, 24, 9), Vector3(19, 16, -69), Vector3(21, 15, -97)],
+		[Vector3(6, 29, 57), Vector3(0, 11, 34), Vector3(4, 10, -19), Vector3(0, 3, -9)],
+	],
+	"port": [
+		[Vector3(-267, 239, 221), Vector3(-206, 210, 141), Vector3(34, 40, -31), Vector3(15, 49, -42)],
+		[Vector3(8, 38, 42), Vector3(5, 13, -8), Vector3(-27, 17, -108), Vector3(-7, 9, -105)],
+		[Vector3(-4, 25, 42), Vector3(0, 11, 34), Vector3(-3, 7, -18), Vector3(0, 3, -9)],
+	],
+	"junction": [
+		[Vector3(313, 233, 242), Vector3(269, 192, 201), Vector3(132, 43, 5), Vector3(128, 60, -41)],
+		[Vector3(104, 124, -74), Vector3(117, 90, -29), Vector3(152, 66, 15), Vector3(134, 65, 13)],
+		[Vector3(0, 38, 48), Vector3(0, 11, 31), Vector3(-2, 11, -26), Vector3(0, 3, -9)],
+	],
 	"aurora": [
 		[Vector3(-221, 218, 236), Vector3(-144, 183, 207), Vector3(14, 21, -18), Vector3(18, 26, -66)],
 		[Vector3(-72, 36, -180), Vector3(-21, 14, -200), Vector3(6, 8, -260), Vector3(23, 7, -253)],
@@ -65,10 +95,31 @@ const FLIGHTS := {
 }
 
 
-static func shots(id: String, reverse := false) -> Array:
+static func shots(id: String, reverse := false, track := {}) -> Array:
+	if not FLIGHTS.has(id) and track.has("points"):
+		return _custom_flight(track.points)
 	var route: Array = FLIGHTS.get(id, FLIGHTS.tide)
 	if not reverse:
 		return route
 	return [route[0], route[1], [
 		Vector3(0, 29, -45), Vector3(0, 11, -34), Vector3(0, 6, 19), Vector3(0, 3, 9),
 	]]
+
+
+## Editor routes can be drawn anywhere. Orbit their actual bounds, then
+## approach the start along the last few samples in the chosen direction.
+static func _custom_flight(points: Array) -> Array:
+	var bounds := AABB()
+	for pt: Variant in points:
+		bounds = bounds.expand(Vector3(pt[0], pt[1], pt[2]))
+	var mid := bounds.get_center()
+	var span := maxf(80., bounds.get_longest_axis_size())
+	var aim := mid - Vector3.UP * .05 * span
+	var behind := Vector3(points[-8][0], points[-8][1], points[-8][2])
+	var start := Vector3(points[0][0], points[0][1], points[0][2])
+	var ahead := Vector3(points[4][0], points[4][1], points[4][2])
+	return [
+		[mid + Vector3(-.5, .76, .52) * span, mid + Vector3(-.27, .59, .54) * span, aim, mid],
+		[mid + Vector3(.61, .52, -.24) * span, mid + Vector3(.43, .4, -.4) * span, aim, mid],
+		[behind + Vector3.UP * 25, behind + Vector3.UP * 8, start, ahead + Vector3.UP * 2.5],
+	]

@@ -6,9 +6,17 @@ const Local := preload("res://client/driving/local_race.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Rules := preload("res://client/game/rules.gd")
 const DELAY := [3, 2, 5, 1, 3, 5, 4, 2, 4, 3, 6, 2, 3, 7, 1, 3]
 const BURSTS := [3, 2, 5, 1, 3, 5, 4, 2, 4, 3, 6, 2, 3, 14, 1, 3]
 var _errors: Array[String] = []
+
+
+class TimedRace extends "res://client/driving/online_race.gd":
+	var now_ms := 0
+
+	func _clock_us() -> int:
+		return now_ms * 1000
 
 
 class Link extends "res://client/network/game_session.gd":
@@ -48,9 +56,14 @@ func _initialize() -> void:
 		_approaching_rival(latency)
 		_crossing_rival(latency, false)
 		_crossing_rival(latency, true)
+		_impact_reversal(latency, Rules.GROWING)
+		_impact_reversal(latency, Rules.GROWING | Rules.TINY | Rules.BUMPER)
+	_bridge_recovery()
+	_crew_order()
 	_countdown()
 	_rotation()
 	_recovery()
+	_diagnostics()
 	Data.tracks.erase("straight")
 	for error in _errors:
 		push_error(error)
@@ -60,6 +73,37 @@ func _initialize() -> void:
 func _check(ok: bool, message: String) -> void:
 	if not ok and message not in _errors:
 		_errors.append(message)
+
+
+func _diagnostics() -> void:
+	var link := Link.new()
+	var local := _car(3)
+	var remote := _car(6)
+	link.snapshot = _packet(0, local, remote)
+	var race := TimedRace.new(link)
+	var net: Dictionary = race.frame.net
+	_check(net.age_ms == 0 and net.jitter_ms == -1 and not net.stalled, "Initial delivery metrics")
+	race.now_ms = 100
+	link.deliver(_packet(6, local, remote))
+	_check(net.jitter_ms == 0, "Coalesced snapshots handled as jitter")
+	race.now_ms = 170
+	local.x += 1.0
+	link.deliver(_packet(9, local, remote))
+	_check(net.jitter_ms == 3 and is_equal_approx(net.correction_m, 1.0), "Delivery jitter and correction")
+	race.now_ms = 420
+	link.deliver(_packet(9, local, remote))
+	link.deliver(_packet(8, local, remote))
+	race.step(Vector2.ZERO, false)
+	_check(net.age_ms == 250 and net.pending == 1 and net.stalled, "Stale or duplicate snapshot hid stall")
+	_check(net.correction_m < 1.0 and not link.snapshot.has("net"), "Metrics contaminated authority")
+	race.now_ms = 440
+	local.seq = link.sequence
+	link.deliver(_packet(12, local, remote))
+	_check(not net.stalled and net.age_ms == 0 and net.pending == 0, "Stall did not recover on acknowledgement")
+	link.state = "reconnecting"
+	link.state_changed.emit()
+	_check(net.age_ms == -1 and net.jitter_ms == -1 and net.correction_m == 0, "Stale reconnect metrics")
+	link.free()
 
 
 func _car(id: int) -> Dictionary:
@@ -248,6 +292,123 @@ func _countdown() -> void:
 	late.phase = "countdown"
 	link.deliver(late)
 	_check(race.frame.time_ms >= before and link.sequence == 0, "Repeated a countdown beat")
+	link.free()
+
+
+func _impact_reversal(latency: int, flags: int) -> void:
+	# The server applies a real collision to a large bus and a light chair.
+	# Its outgoing velocities can reverse direction between two snapshots.
+	var link := Link.new([latency])
+	link.options = Rules.DEFAULT.duplicate()
+	link.options.mods = flags
+	link.players[0].car = "chair"
+	link.players[1].car = "bus"
+	var local := _car(3)
+	var other := _car(6)
+	local.z = -120
+	other.x = local.x
+	other.z = -215
+	other.yaw = PI
+	local.vz = -24.0
+	other.vz = 24.0
+	local.hits = 2
+	other.hits = 5
+	link.snapshot = _packet(0, local, other)
+	var race := Race.new(link)
+	var queued := {}
+	var contact := 0
+	var minimum := INF
+	var peak_adjustment := 0.0
+	var previous := Vector2(local.x, local.z)
+	for tick in range(1, 235):
+		link.now = tick
+		while not link.sent.is_empty() and link.sent.front().tick <= tick:
+			local.seq = link.sent.pop_front().seq
+		Drive.step(local, Data.cars.chair, 0, 0, false, Race.STEP, flags, tick)
+		Drive.step(other, Data.cars.bus, 0, 0, false, Race.STEP, flags, tick)
+		if Drive.collide(local, other) > 0:
+			contact = tick
+		if tick % 3 == 0:
+			queued[tick + latency] = _packet(tick, local, other)
+		if queued.has(tick):
+			link.deliver(queued[tick])
+		race.step(Vector2.ZERO, false)
+		var me: Dictionary = race.frame.cars[0]
+		var them: Dictionary = race.frame.cars[1]
+		var position := Vector2(me.x, me.z)
+		var delta := Vector2(them.x, them.z) - position
+		var adjustment := (position - previous - Vector2(me.vx, me.vz) * Race.STEP).length()
+		peak_adjustment = maxf(peak_adjustment, adjustment)
+		previous = position
+		minimum = minf(minimum, delta.length())
+	var scale := Drive.TINY_SCALE if flags & Rules.TINY else 1.0
+	print("Post-hit reversal at %d ticks, mask %d: contact %d, gap %.2fm, adjustment %.2fm, residual %.2fm" % [
+		latency, flags, contact, minimum, peak_adjustment, race._position_error.length()])
+	_check(contact > 0 and minimum > 3.0 * scale, "Rebound drove the bus through the chair")
+	_check(peak_adjustment <= .55 and race._position_error.length() < 0.2, "Post-impact correction failed to settle")
+	link.free()
+
+
+func _crew_order() -> void:
+	var link := Link.new()
+	link.options = Rules.DEFAULT.duplicate()
+	link.options.mods = Rules.SHARED_FATE | Rules.MUSICAL_CARS
+	link.players[1].car = "bus"
+	var me := _car(3)
+	var rival := _car(6)
+	me.lap = 2
+	me.vz = 0.0
+	rival.x = me.x + 14.0
+	rival.vz = 0.0
+	link.snapshot = _packet(120, me, rival)
+	link.snapshot.cars.reverse()
+	var race := Race.new(link)
+	race.step(Vector2.ZERO, false)
+	_check(race._predicted.mass == Data.cars.bus.mass and race._predicted.vx > 0,
+		"Reordered sparse IDs changed the rope or lap model")
+	link.players[1].online = false
+	link.state_changed.emit()
+	link.deliver(_packet(123, me, rival))
+	race.step(Vector2.ZERO, false)
+	_check(race._predicted.vx == 0, "Disconnected car still pulled the predicted driver")
+	link.free()
+
+
+func _bridge_recovery() -> void:
+	var link := Link.new()
+	link.track_id = "port"
+	var track: Dictionary = Data.tracks.port
+	var h: Dictionary = track.hazards.filter(func(item): return item.kind == "bridge")[0]
+	var elapsed := int(h.period * 1.5 - h.phase)
+	var local := _car(3)
+	var rival := _car(6)
+	var index := int(h.index) + 1
+	local.x = track.path[index].x
+	local.z = track.path[index].y
+	local.y = track.heights[index]
+	local.vz = 0.0
+	local._gates = 2
+	local.gate = 2
+	rival.vz = 0.0
+	link.snapshot = _packet(elapsed, local, rival)
+	var race := Race.new(link)
+	for tick in range(1, 103):
+		Drive.step(local, Data.cars.grt, 0, 0, false, Race.STEP, 0, elapsed + tick)
+		var road := Drive.road_project(local, track)
+		Drive.surface(local, track, road, Race.STEP, true)
+		if local.fall >= Drive.FALL_TIME:
+			Drive.reset_car(local, track, true)
+		if tick % 3 == 0:
+			local.seq = link.sequence
+			link.deliver(_packet(elapsed + tick, local, rival))
+		race.step(Vector2.ZERO, false)
+		if tick == 1:
+			_check(race.frame.cars[0].fall > 0, "Predicted driver floated above an open bridge")
+		_check(race.frame.render_tick == race._prediction_tick, "Hazard clock diverged from the predicted driver")
+	var shown: Dictionary = race.frame.cars[0]
+	_check(shown.recoveries == 1 and shown.fall == 0 and shown.protect > 0, "Bridge recovery not synchronized")
+	_check(Vector2(shown.x, shown.z).distance_to(Vector2(local.x, local.z)) < .05 and absf(shown.y - local.y) < .05,
+		"Prediction visually eased across a checkpoint reset")
 	link.free()
 
 

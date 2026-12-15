@@ -15,13 +15,26 @@ const DESCRIPTIONS := [
 	"Every 30s the last car is out.",
 	"Drive backward on a rebuilt course.",
 	"Rain, snow, fog and gusts of wind.",
+	"Coast to slow down. No handbrake.",
+	"Elastic ropes link cars in pairs.",
+	"Grow 10% with each hit, up to 50%.",
+	"Steering flips after a countdown.",
+	"Push cars away once every 5s.",
+	"Online crews guide a blind steerer.",
+	"Take the next car every lap.",
+	"Lose a back wheel and pull right.",
 ]
 const LEVELS := ["Chill", "Quick", "Wild"]
+const PAGES := ["Classic", "No Insurance"]
+const PER_PAGE := 8
 
 var editable := true
 var _draft := {}
 var _initial_rounds := 1
 var _online := false
+var _crew_online := false
+var _page := 0
+var _tabs: Array[Button] = []
 var _rules: GridContainer
 var _counts: HBoxContainer
 var _mode: HBoxContainer
@@ -45,6 +58,12 @@ func _ready() -> void:
 	panel.add_child(content)
 	var header := UI.row()
 	header.add_child(UI.expand(UI.label("Race rules", 34, true)))
+	for i in PAGES.size():
+		var tab := UI.button(PAGES[i], _show_page.bind(i), "Quiet", 48)
+		tab.name = "Page%d" % i
+		tab.add_theme_font_size_override("font_size", 19)
+		header.add_child(tab)
+		_tabs.append(tab)
 	_swap = UI.button("", _toggle_swap, "Quiet", 48)
 	_swap.name = "HotSwap"
 	_swap.tooltip_text = "Rotate teammates’ controls three seconds after each lap."
@@ -118,8 +137,10 @@ func _add_card(index: int) -> void:
 
 func open(options: Dictionary, shared: bool, can_edit := true, online := false) -> void:
 	_online = online
+	_crew_online = online and shared
 	editable = can_edit
 	_draft = Rules.DEFAULT.merged(options, true)
+	_page = 1 if _draft.mods > 255 and (_draft.mods & 255) == 0 else 0
 	_initial_rounds = _draft.rounds
 	if online and not _draft.has("level"):
 		_draft.level = 1
@@ -137,6 +158,12 @@ func open(options: Dictionary, shared: bool, can_edit := true, online := false) 
 
 
 func _refresh() -> void:
+	for index in _tabs.size():
+		var tab := _tabs[index]
+		var selected := Rules.names(_draft.mods & (255 << (PER_PAGE * index))).size()
+		tab.text = "%s  ·  %d" % [PAGES[index], selected]
+		tab.theme_type_variation = &"Primary" if index == _page else &"Quiet"
+		tab.accessibility_name = "%s modifiers, %d enabled" % [PAGES[index], selected]
 	_mode.get_node("Value").text = "Single race" if _draft.rounds == 1 else "GP · %d races" % _draft.rounds
 	_counts.get_node("Value").text = str(_draft.bots) if _draft.bots else "Off"
 	_level.get_node("Value").text = LEVELS[_draft.get("level", 1)]
@@ -155,6 +182,8 @@ func _refresh() -> void:
 		notes.append("Bots fill open grid spots.")
 	if _swap.visible:
 		notes.append("Hot Swap rotates controls every lap.")
+	if _page == 1 and not _crew_online:
+		notes = PackedStringArray(["Blind Driver needs an online crew. Musical Cars changes models on lap 2."])
 	if notes.is_empty():
 		notes.append("Mix any modifiers. Each race keeps the same rules until the finish.")
 	_hint.text = "  ".join(notes)
@@ -162,14 +191,23 @@ func _refresh() -> void:
 	for i in _cards.size():
 		var button := _cards[i]
 		var active := bool(_draft.mods & (1 << i))
-		button.disabled = not editable
+		var locked := (1 << i) == Rules.BLIND_DRIVER and not _crew_online
+		button.visible = i / PER_PAGE == _page
+		button.disabled = not editable or (locked and not active)
 		button.theme_type_variation = &"Primary" if active else &"Quiet"
 		button.add_theme_stylebox_override("disabled", UI.shape(UI.HONEY if active else UI.SOFT, 16))
 		var status: Label = button.get_node("Caption/Status")
 		status.text = "ON" if active else "OFF"
+		if locked:
+			status.text = "CREW" if not active else "IDLE"
 		status.add_theme_color_override("font_color", Color.WHITE if active else UI.SUBTLE)
 		status.add_theme_stylebox_override("normal", UI.shape(UI.INK if active else UI.PAPER, 12))
 		button.accessibility_name = "%s %s. %s" % [Rules.TITLES[i], status.text, DESCRIPTIONS[i]]
+
+
+func _show_page(index: int) -> void:
+	_page = index
+	_refresh()
 
 
 func _rounds(direction: int) -> void:
@@ -206,6 +244,8 @@ func _clear_mods() -> void:
 func _shuffle() -> void:
 	# Show the draw to the host before sending it. The same draft works offline.
 	var indexes := range(Rules.TITLES.size())
+	if not _crew_online:
+		indexes.erase(Rules.TITLES.find("Blind Driver"))
 	var previous: int = _draft.mods
 	while _draft.mods == previous:
 		indexes.shuffle()
@@ -227,10 +267,19 @@ func back() -> void:
 
 
 func gamepad_default() -> Control:
-	return _cards[0] if editable else _cancel
+	return _cards[_page * PER_PAGE] if editable else _tabs[_page]
 
 
 func gamepad_cycle(direction: int) -> void:
 	if editable:
 		var selected := _cards.find(get_viewport().gui_get_focus_owner())
-		_cards[posmod(selected + direction, _cards.size())].grab_focus()
+		if selected == -1:
+			selected = _page * PER_PAGE - direction
+		var next := posmod(selected + direction, _cards.size())
+		if _cards[next].disabled:
+			next = posmod(next + direction, _cards.size())
+		_show_page(next / PER_PAGE)
+		_cards[next].grab_focus()
+	else:
+		_show_page(posmod(_page + direction, _tabs.size()))
+		_tabs[_page].grab_focus()

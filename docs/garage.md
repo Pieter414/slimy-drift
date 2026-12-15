@@ -1,9 +1,16 @@
 # In the garage
 
-[Game overview](../README.md) · [All 14 cars](#all-fourteen-cars) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
+[Game overview](../README.md) · [All 24 cars](#all-24-cars) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
 
-Give the tiny Mino a tow truck’s horn. Put your slime in shades. Leave a
-trail of pink smoke so your friends know exactly who nudged them off the road.
+Put a school bus horn on a three-wheeler. Give your slime a crown.
+Leave a trail of pink smoke so your friends know exactly who nudged
+them off the road.
+
+[![The ten new rides in v0.6, from a three-wheel Peel to the Chairman GT office chair](media/cars-v06.jpg)](media/cars-v06.jpg)
+
+Ten new rides join the original fourteen. Race a rally special, station
+wagon or supercar. Or bring a forklift, ice cream van or shopping cart
+to the starting grid. Each has its own engine and horn.
 
 ## Customize your ride
 
@@ -41,15 +48,33 @@ In **Garage → Career**, check **Unlocks** for each goal. **Stats** tracks
 your wins, longest slide, airtime and even how often you honk. **History**
 keeps your last 40 results on this device.
 
+## Show your racing license
+
+In **Garage → License**, pick one of five colors and eight titles, from
+**Rookie** to **Here for the horn**. The card shows your races, wins
+and rams. **Show in rooms** starts off. Switch it on to let everyone
+in the room see your card under **Live garage → License**. The totals
+come from your local career and have no effect on race standings.
+
+| **Garage** | **Racing license** |
+| :---: | :---: |
+| [![A car on the showroom turntable with its base stats](media/garage-v06.jpg)](media/garage-v06.jpg) | [![The driver card with title, career totals and sharing control](media/license-v06.jpg)](media/license-v06.jpg) |
+
+Moving devices? [Back up your profile](play.md#move-your-save) before
+removing a previous installation.
+
 ## Picking your first car
 
 - **Nassin GRT** is a good starting point for learning how early to brake.
 - **Henda Sprint** has the most grip. **Toyoda 86B** has the least.
-- **Matsa Comet** and **Mino 1001** accelerate quickly and turn sharply.
-- **Frod Bison** weighs 1,400 kg. Try it in a crowded room.
-- **Porsh 119** has the highest top speed. Find a long run-up first.
+- **Peel P05** has three wheels, the quickest steering and plenty of grip.
+  Its 560 kg frame makes it easy to shove off a shortcut.
+- **Skool Bas** packs 1,600 kg into a crowded grid. Give it a long run-up.
+  At 520 kg, the **Chairman GT** weighs less than a third as much.
+- **Lamborkini Huracan't** has the highest top speed and acceleration.
+  Brake early to give its wide turns room.
 
-## All fourteen cars
+## All 24 cars
 
 These are the base [garage settings](../server/data/cars.json). Top speeds are
 in km/h, acceleration is in m/s² and mass is in kg. Steering and grip are
@@ -72,14 +97,31 @@ Engines change pitch and volume as you drive.
 | Mino 1001 | Lime | 94 | 5.58 | 2.24 | 1.52 | 760 | [Engine](../client/audio/vehicles/pip_engine.wav) · [Horn](../client/audio/vehicles/pip_horn.wav) |
 | Bikano Skiff | Milk | 96 | 4.54 | 1.86 | 1.34 | 870 | [Engine](../client/audio/vehicles/skiff_engine.wav) · [Horn](../client/audio/vehicles/skiff_horn.wav) |
 | Chevvy Caramo | Lemon | 105 | 4.77 | 1.88 | 1.62 | 1,070 | [Engine](../client/audio/vehicles/sting_engine.wav) · [Horn](../client/audio/vehicles/sting_horn.wav) |
-| **Average** | | **100** | **5.00** | **2.00** | **1.50** | **1,000** | |
+| Porshe 119 RS | Milk | 111 | 5.36 | 2.02 | 1.49 | 1,040 | [Engine](../client/audio/vehicles/rsr_engine.wav) · [Horn](../client/audio/vehicles/rsr_horn.wav) |
+| Lamborkini Huracan't | Lime | 117 | 5.76 | 1.87 | 1.42 | 910 | [Engine](../client/audio/vehicles/bull_engine.wav) · [Horn](../client/audio/vehicles/bull_horn.wav) |
+| Toyoda Soupra | Mango | 109 | 5.29 | 2.14 | 1.29 | 1,050 | [Engine](../client/audio/vehicles/soup_engine.wav) · [Horn](../client/audio/vehicles/soup_horn.wav) |
+| Volvov 420 | Ube | 97 | 4.62 | 1.83 | 1.64 | 1,310 | [Engine](../client/audio/vehicles/brick_engine.wav) · [Horn](../client/audio/vehicles/brick_horn.wav) |
+| Peel P05 | Lagoon | 92 | 5.62 | 2.29 | 1.67 | 560 | [Engine](../client/audio/vehicles/peel_engine.wav) · [Horn](../client/audio/vehicles/peel_horn.wav) |
+| Carty McCart | Cherry | 95 | 5.20 | 2.26 | 1.27 | 610 | [Engine](../client/audio/vehicles/cart_engine.wav) · [Horn](../client/audio/vehicles/cart_horn.wav) |
+| Skool Bas | Lemon | 92 | 4.04 | 1.72 | 1.53 | 1,600 | [Engine](../client/audio/vehicles/bus_engine.wav) · [Horn](../client/audio/vehicles/bus_horn.wav) |
+| Forky Lift | Mango | 91 | 4.39 | 1.86 | 1.68 | 1,470 | [Engine](../client/audio/vehicles/fork_engine.wav) · [Horn](../client/audio/vehicles/fork_horn.wav) |
+| Sundae Driver | Guava | 94 | 4.48 | 1.79 | 1.60 | 1,230 | [Engine](../client/audio/vehicles/sundae_engine.wav) · [Horn](../client/audio/vehicles/sundae_horn.wav) |
+| Chairman GT | Mint | 102 | 5.24 | 2.22 | 1.41 | 520 | [Engine](../client/audio/vehicles/chair_engine.wav) · [Horn](../client/audio/vehicles/chair_horn.wav) |
+| **Average** | | **100** | **5.00** | **2.00** | **1.50** | **1,012.5** | |
 
 Speeds in the table are for level roads. Expect to lose speed uphill and
-gain it downhill. A long descent can take you past the listed speed.
+gain it downhill. A long descent or a rival's slipstream can take you
+past the listed speed. Cutting through grass leaves your tires slippery
+for another 2.5 seconds of driving on pavement.
 
 **Adaptive racing** can adjust speed, grip and steering during a race.
-Solo rivals match your base acceleration and top speed. In online rooms
-each car starts with its own settings. Time trials keep the base tuning.
+Solo rivals match your base acceleration and top speed except in Musical
+Cars. In online rooms each car starts with its own settings. Time trials
+keep the base tuning.
+
+For a change, try [Musical Cars](play.md#set-up-the-grid) with two or
+more cars and several laps. Each lap you inherit the next model on the
+starting grid and keep your paint, style and crew.
 
 ## The class of v0.4.0
 
@@ -93,5 +135,5 @@ Put on headphones and turn on the sound to follow each car as it passes.
 
 https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
 
-[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Stereo-v0.5.0.mp4) ·
+[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Stereo-v0.6.0.mp4) ·
 [Race rules](play.md#race-rules) · [Watch the trailer](../README.md#watch-the-trailer)

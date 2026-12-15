@@ -75,14 +75,18 @@ func _rescue() -> void:
 	box(Vector3(0, .723, front - .046), Vector3(1.683, .334, .135), BLACK)
 	for i in 3:
 		box(Vector3(0, .632 + .087 * i, front - .111), Vector3(.862, .025, .039), EDGE)
+	joint = Joint.HOOD
 	box(Vector3(0, 1.011, front - .027), Vector3(.856, .118, .091), PAINT)
 	box(Vector3(0, 1.011, front - .072), Vector3(.43, .04, .019), METAL)
+	joint = Joint.FIXED
 	box(Vector3(0, 1.896, -1.711), Vector3(1.635, .071, .236), TRIM)
 	box(Vector3(0, 1.018, 1.051), Vector3(1.687, .086, 2.241), TRIM)
 	for i in 7:
 		box(Vector3((i - 3) * .225, 1.061, 1.116), Vector3(.076, .035, 2.039), EDGE)
+	joint = Joint.BUMPER
 	box(Vector3(0, .531, rear + .043), Vector3(1.835, .451, .123), TRIM)
 	_plate(Vector3(0, .524, rear + .111))
+	joint = Joint.FIXED
 	for s: float in [-1., 1.]:
 		var p := Vector3(s * .637, .749, front - .117)
 		box(p, Vector3(.302, .146, .072), LAMP)
@@ -98,9 +102,11 @@ func _rescue() -> void:
 		for i in 7:
 			var point := Vector3(s * .985, 1.004, .09 + .322 * i)
 			beam(point, point + Vector3(0, .131, .164), .017, .117, HAZARD)
+		joint = Joint.BUMPER
 		box(Vector3(s * .583, .6, rear + .114), Vector3(.411, .15, .047), BLACK)
 		for i in 3:
 			_disc(Vector3(s * (.439 + .145 * i), .601, rear + .147), .066, 1., AMBER if i == 2 else TAIL)
+		joint = Joint.FIXED
 		var stop := Vector3(s * .846, 1.322, .011)
 		beam(stop, Vector3(s * .84, 1.037, .291), .094, .074, TRIM)
 		box(stop, Vector3(.101, .698, .119), EDGE)
@@ -138,6 +144,7 @@ func _hook(pivot: Vector3) -> void:
 
 func _runabout() -> void:
 	# Teak foredeck, cleats and navigation lights.
+	joint = Joint.HOOD
 	for i in range(-3, 4):
 		var x := i * .124
 		var z := -2.216 + absf(x) * .66
@@ -147,12 +154,15 @@ func _runabout() -> void:
 			z = end
 	box(Vector3(0, 1.061, -2.019), Vector3(.352, .059, .081), METAL)
 	box(Vector3(0, 1.011, -2.019), Vector3(.113, .111, .074), TRIM)
+	joint = Joint.FIXED
 	box(Vector3(0, .832, .169), Vector3(1.511, .081, 2.081), NAVY)
 	box(Vector3(0, .949, .186), Vector3(1.186, .123, .898), SEA)
 	box(Vector3(0, 1.018, .719), Vector3(1.332, .277, .176), NAVY, Basis(Vector3.RIGHT, .19))
 	box(Vector3(0, 1.096, .674), Vector3(1.247, .105, .212), PALE)
+	joint = Joint.BUMPER
 	box(Vector3(0, .845, 1.981), Vector3(1.737, .087, .069), NAVY)
 	box(Vector3(0, .769, 1.981), Vector3(1.682, .064, .052), SEA)
+	joint = Joint.FIXED
 	box(Vector3(0, .981, -2.344), Vector3(.169, .114, .057), NAVY)
 	_glass_end(d.cabin.x, d.cabin.y, .81, .811, Vector3.FORWARD)
 	for s: float in [-1., 1.]:

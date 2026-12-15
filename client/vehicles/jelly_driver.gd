@@ -67,6 +67,23 @@ func setup(spec: Spec, preview: bool, style := 0) -> void:
 	transform = Transform3D(Basis(Vector3.UP, _yaw), _mount)
 
 
+func reset_motion() -> void:
+	_offset = Vector3.ZERO
+	_velocity = Vector3.ZERO
+	_spin = Vector3.ZERO
+	_tumble = Quaternion.IDENTITY
+	_flying = false
+	_flight_time = 0.
+	_head = Vector3.ZERO
+	_head_v = Vector3.ZERO
+	_tip = Vector3.ZERO
+	_tip_v = Vector3.ZERO
+	_arms = Vector2.ZERO
+	_arms_v = Vector2.ZERO
+	_surprise = 0.
+	transform = Transform3D(Basis(Vector3.UP, _yaw), _mount)
+
+
 func crash(strength: float, impulse: Vector3) -> void:
 	_head_v = (_head_v - impulse * strength * 5.6).limit_length(9.0)
 	_arms_v = (_arms_v + Vector2(4.6, 3.9) * strength).limit_length(8.0)
@@ -81,7 +98,8 @@ func crash(strength: float, impulse: Vector3) -> void:
 		return
 	_flying = true
 	_flight_time = 0.0
-	_velocity = -impulse * (0.86 + strength * 2.65)
+	# Full impacts throw the slime visibly beyond the door before recoil.
+	_velocity = -impulse * (0.86 + strength * 2.65 + 3.6 * smoothstep(.59, .97, strength))
 	_velocity.y = 3.73 + strength * 5.07
 	_spin = axis * (7.6 + 3.5 * strength + _phase)
 	_head_v.y += 3.4 * strength
@@ -169,5 +187,7 @@ func _step_flight(dt: float, float_position: Vector3) -> void:
 	if _offset.y < 0.0 and _velocity.y < 0.0:
 		_offset.y = 0.0
 		_head_v.y += _velocity.y * 0.89
-		_velocity.y *= -0.36
+		# Violent ejections get one pronounced bounce. Subsequent contact
+		# bleeds off energy quickly so the slime settles back onto its perch.
+		_velocity.y *= -.36 - .26 * smoothstep(5.5, 8.3, -_velocity.y)
 		_flying = false

@@ -4,6 +4,7 @@ const Data := preload("res://client/game/catalog.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Race := preload("res://client/driving/local_race.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Reel := preload("res://client/replay/reel.gd")
 const Tape := preload("res://client/replay/tape.gd")
 
 var _errors := 0
@@ -18,6 +19,9 @@ func _run() -> void:
 	var bytes := _round_trip()
 	_validate(bytes)
 	_local()
+	_shortcuts()
+	_wide_shoulder()
+	_finish_photo()
 	_late_join()
 	# The largest allowed race fits without relying on compression.
 	var metadata := Tape.HEADER + Tape.DIGEST + 510 + 10 * (8 + 64 * 4 + 255)
@@ -33,6 +37,63 @@ func _check(ok: bool, what: String) -> void:
 		_errors += 1
 
 
+func _wide_shoulder() -> void:
+	var plan := preload("res://client/game/blueprint.gd").new()
+	plan.width = 2
+	var track := Data.route(plan.code())
+	var state := Drive.spawn(Vector2(12.22948, -119.4435), 0.0)
+	state.id = 1
+	var near := Drive.nearest(state, track.path)
+	state.y = Drive._elevation(track, near)
+	Drive.surface(state, track, near, 1.0 / 60.0)
+	_check(absf(near.offset) > 8.9 and state.air == 0.0, "Wide Workshop grass is still drivable")
+	var tape := Tape.new()
+	tape.begin(track, 1, 0, [{"id": 1, "name": "Kit", "car": "grt", "paint": 0}])
+	for i in 3:
+		tape.capture({"tick": 540 + i * 6, "time_ms": i * 100, "cars": [state]})
+	_check(Tape.new().decode(tape.encode()), "Grounded near edge of Wide Workshop road")
+
+
+func _shortcuts() -> void:
+	for track in Data.tracks.values() + Data.reversed.values():
+		for lane in track.get("shortcuts", []):
+			var tape := Tape.new()
+			tape.begin(track, 1, Rules.REVERSE if track.reverse else 0, [
+				{"id": 1, "car": "chair", "name": "Pip", "paint": 0},
+			])
+			var state := Drive.grid(track.path, 1, track)
+			var a: Vector2 = track.path[int(lane.from)]
+			var b: Vector2 = track.path[int(lane.to)]
+			var count := ceili(a.distance_to(b) / 1.8)
+			for i in count + 1:
+				var point := a.lerp(b, float(i) / count)
+				state.x = point.x
+				state.y = track.heights[int(lane.from)]
+				state.z = point.y
+				tape.capture({"time_ms": i * 100, "tick": 540 + i * 6, "cars": [state]})
+			_check(Tape.new().decode(tape.encode()), "shortcut playback on " + track.id)
+
+
+func _finish_photo() -> void:
+	var track: Dictionary = Data.tracks.tide
+	var tape := Tape.new()
+	tape.begin(track, 1, 0, [
+		{"id": 1, "car": "peel", "name": "Pip", "paint": 0},
+		{"id": 2, "car": "rsr", "name": "Dew", "paint": 3},
+	])
+	var cars := [Drive.grid(track.path, 1, track), Drive.grid(track.path, 2, track)]
+	for i in 12:
+		for j in 2:
+			cars[j].z = maxf(0.0, 7.0 + j - i)
+			if i >= 7 + j:
+				cars[j].finish_ms = 700 + j * 100
+		tape.capture({"time_ms": i * 100, "tick": 540 + 6 * i, "cars": cars})
+	var shots := Reel.select(tape)
+	_check(shots.size() == 1 and shots[0].get("gap") == 100 and shots[0].id == 1, "photo finish")
+	tape.mods = Rules.DEATH
+	_check(Reel.select(tape).is_empty(), "no false elimination photo")
+
+
 func _round_trip() -> PackedByteArray:
 	var tape := Tape.new()
 	var roster := [
@@ -41,7 +102,7 @@ func _round_trip() -> PackedByteArray:
 		{"id": 24, "car": "skiff", "name": "Fizz", "paint": 8},
 	]
 	var course := Data.route("caldera", true)
-	tape.begin(course, 3, Rules.REVERSE | Rules.TINY, roster)
+	tape.begin(course, 3, Rules.REVERSE | Rules.TINY | 0x8100, roster)
 	roster[0].name = "mutated"
 	_check(tape.players[0].size() == 5 and tape.players[0].name == "芽 + Léo", "roster whitelist")
 	var a := Drive.grid(course.path, 1, course)

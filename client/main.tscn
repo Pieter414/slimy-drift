@@ -4,6 +4,8 @@
 [ext_resource type="PackedScene" path="res://client/ui/menu.tscn" id="2"]
 [ext_resource type="Script" path="res://client/ui/loading.gd" id="3"]
 
+[ext_resource type="Script" path="res://client/ui/color_assist.gd" id="4"]
+
 [node name="SlimmyDrift" type="Node"]
 script = ExtResource("1")
 
@@ -30,3 +32,14 @@ mouse_filter = 2
 theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="Assist" type="CanvasLayer" parent="."]
+layer = 110
+
+[node name="Colors" type="ColorRect" parent="Assist"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("4")

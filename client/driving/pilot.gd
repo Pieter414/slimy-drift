@@ -101,6 +101,16 @@ func input_for(
 	if mods & (Rules.ICE | Rules.WEATHER):
 		margin = maxf(margin, 0.05)
 	target_speed *= 1.0 - margin * clampf((18.0 - target_speed) / 6.0, 0.0, 1.0)
+	if mods & Rules.NO_BRAKES:
+		# Lift up to 70 m early. Keep the full run-up for each jump.
+		var coast := target_speed * target_speed
+		for distance in range(1, 26):
+			var limit := _limits[(k + distance) % size]
+			coast = minf(coast, limit * limit + distance * 2.0 * 1.12 * _spacing)
+		target_speed = sqrt(coast)
+		for lip in _track.ramps:
+			if k >= lip - 18 and k <= lip:
+				target_speed = maxf(target_speed, 22.0)
 	if mods & Rules.GRAVITY:
 		# In low gravity a fast launch can overshoot the next turn.
 		for lip in _track.ramps:
@@ -117,6 +127,8 @@ func input_for(
 		target_speed = minf(target_speed, _choose_line(s, traffic, speed, bend, dt))
 	# Avoid repeating the same fall from a standing start after a reset.
 	var line := _lane
+	if mods & Rules.NO_BRAKES and line == _home_lane:
+		line = 0.0
 	if _retry_gate == s._gates:
 		line = RETRY_LINES[_retries % RETRY_LINES.size()]
 	target += Vector2(-dir.y, dir.x) * line * (1.0 - 2.0 * margin)
@@ -141,7 +153,13 @@ func input_for(
 	# the slide when braking so the tires can slow the car down.
 	var push := maxf(0.0, lateral * sin(slide) * 0.87)
 	push -= moving.dot(near.tangent) * grade
-	var throttle := clampf((target_speed - speed) * 0.2 + minf(push / car.accel, 0.95), -1.0, 1.0)
+	var response := 0.2
+	if mods & Rules.NO_BRAKES and _retries % 2 == 1 and _retry_gate == s._gates and target_speed < 14.0:
+		# Try a sharper lift on alternate attempts through a hairpin.
+		response = 0.4
+	var throttle := clampf((target_speed - speed) * response + minf(push / car.accel, 0.95), -1.0, 1.0)
+	if mods & Rules.NO_BRAKES:
+		throttle = maxf(0.0, throttle)
 	desired *= 1.0 + 1.33 * minf(0.0, throttle)
 	var steer := clampf((desired - slide) * 4.4 + rate * 2.0 - s.steer * 0.16, -1.0, 1.0)
 	if speed < 4.0:

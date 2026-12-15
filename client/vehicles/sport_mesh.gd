@@ -26,12 +26,14 @@ func make(spec: Spec) -> ArrayMesh:
 
 
 func _diffuser(width: float, count: int) -> void:
+	joint = Joint.BUMPER
 	var z := d.tail + .079
 	box(Vector3(0, d.floor_y + .06, z), Vector3(width, .175, .145), BLACK)
 	for i in count:
 		var x := width * ((i + .5) / count - .5)
 		box(Vector3(x, d.floor_y + .015, z + .072), Vector3(.028, .152, .201), EDGE,
 			Basis(Vector3.RIGHT, -.25))
+	joint = Joint.FIXED
 
 
 func _intake(bottom: float, width: float, height: float, top: float, slats: int) -> void:
@@ -165,12 +167,16 @@ func _pony() -> void:
 	_intake(.488, .604, .278, .681, 2)
 	# Four sealed beams, bright bumpers and an exposed intake.
 	box(Vector3(0, .403, front - .071), Vector3(1.764, .092, .106), METAL)
+	joint = Joint.BUMPER
 	box(Vector3(0, .419, rear + .067), Vector3(1.79, .125, .099), METAL)
+	joint = Joint.FIXED
 	box(Vector3(0, .739, rear + .023), Vector3(1.759, .365, .064), BLACK)
 	_plate(Vector3(0, .624, rear + .088))
+	joint = Joint.HOOD
 	prism([Vector2(-.305, .936), Vector2(-.229, 1.082), Vector2(.229, 1.082), Vector2(.305, .936)],
 		-1.669, .581, TRIM)
 	box(Vector3(0, 1.018, -1.684), Vector3(.428, .065, .035), BLACK)
+	joint = Joint.FIXED
 	for s: float in [-1., 1.]:
 		_deck_stripe(s * .174, .236, PALE)
 		box(Vector3(s * .174, d.roof_y + .046, .154), Vector3(.236, .013, .791), PALE)
@@ -225,6 +231,7 @@ func _stock() -> void:
 
 
 func _number_panel(s: float) -> void:
+	joint = door_joint(s)
 	var p := Vector3(s * .971, .555, -.066)
 	var right := Vector3.FORWARD * s
 	var up := Vector3.UP + right * .18
@@ -249,6 +256,7 @@ func _number_panel(s: float) -> void:
 	for i in 4:
 		var a := p + right * (.449 + .078 * i) + up * (.066 + .073 * (i % 2))
 		quad(a, a + right * .079, a + right * .079 + up * .076, a + up * .076, out, Color(PALE, 9))
+	joint = Joint.FIXED
 
 
 func _muscle() -> void:
@@ -279,7 +287,9 @@ func _muscle() -> void:
 			var point := Vector3(s * (.941 + i * .012), .397, .483 + i * .11)
 			beam(point, point + Vector3(0, .207, .087), .037, .052, TRIM)
 		box(Vector3(s * .954, .21, 0), Vector3(.095, .082, 1.681), TRIM)
+	joint = Joint.HOOD
 	for i in 4:
 		var z := -1.694 + .105 * i
 		box(Vector3(0, d.at(z).z + .033, z), Vector3(.511 - .051 * i, .043, .074), BLACK,
 			Basis(Vector3.RIGHT, .262))
+	joint = Joint.FIXED

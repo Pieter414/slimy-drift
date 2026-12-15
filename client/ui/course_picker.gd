@@ -34,20 +34,23 @@ func _ready() -> void:
 func display(id: String, laps: int, editable := true) -> void:
 	_track = id
 	_laps = laps
-	var route: Dictionary = Data.tracks[id]
+	var route: Dictionary = Data.route(id)
 	_count.text = str(laps)
 	_title.text = route.name
-	_caption.text = "%s  ·  %.2f km  ·  %d jumps" % [
-		Data.ROUTES[id], route.distance * 0.001, route.ramps.size(),
+	_caption.text = "%s  ·  %.2f km  ·  %s" % [
+		Data.ROUTES.get(id, "Workshop"), route.distance * 0.001, Data.jump_count(route),
 	]
-	_preview.texture = load("res://client/world/previews/%s.png" % id)
+	_preview.texture = Data.preview(id)
 	for line in [_track_row, _lap_row]:
 		line.get_node("Previous").disabled = not editable
 		line.get_node("Next").disabled = not editable
 
 
 func _cycle_track(direction: int) -> void:
-	selected.emit(Data.next_key(Data.tracks, _track, direction), _laps)
+	var ids := Data.tracks.keys() + Profile.circuits
+	if _track not in ids:
+		ids.append(_track)
+	selected.emit(ids[posmod(ids.find(_track) + direction, ids.size())], _laps)
 
 
 func _cycle_laps(direction: int) -> void:

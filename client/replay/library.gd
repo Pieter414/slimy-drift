@@ -52,7 +52,7 @@ func _directory(create := false) -> DirAccess:
 
 
 static func _parts(name: String) -> PackedStringArray:
-	if not name.ends_with(".sdr") or name.length() > 110:
+	if not name.ends_with(".sdr") or name.length() > 215:
 		return []
 	var parts := name.trim_suffix(".sdr").split("-")
 	if parts.size() != 3 or parts[0].length() != 13 or not parts[0].is_valid_int():
@@ -82,12 +82,12 @@ func list() -> Array[Dictionary]:
 	return entries
 
 
-static func read_file(path: String) -> PackedByteArray:
+static func read_file(path: String, limit := Tape.MAX_BYTES) -> PackedByteArray:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if not file:
 		return PackedByteArray()
 	var size := file.get_length()
-	if size <= 0 or size > Tape.MAX_BYTES:
+	if size <= 0 or size > mini(limit, Tape.MAX_BYTES):
 		return PackedByteArray()
 	var bytes := file.get_buffer(size)
 	return bytes if bytes.size() == size else PackedByteArray()

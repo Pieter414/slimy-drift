@@ -1,6 +1,7 @@
 """Build and test Slimmy Drift with the standard library, Godot and Go."""
 import argparse
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -20,17 +21,18 @@ PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
 # tests in one checkout and shares one temporary server across online groups.
 CLIENT = (
     "network", "net_motion", "crew", "balance", "vehicles", "audio", "garage",
-    "updates", "weather", "split_screen", "tape", "replay_library", "results",
-    "touch", "gamepad", "play", "presentation", "race_features", "festival",
+    "updates", "archive", "weather", "split_screen", "tape", "replay_library", "results",
+    "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
 )
-ROAD = ("road_surface", "road_clearance")
+ROAD = ("road_surface", "road_clearance", "road_features_view")
 ROOMS = {
     "lobby": ("multiplayer", "lobby", "room_play", "shared_race", "crew_play"),
     "party": ("party_online", "watch_party"),
+    "paddock": ("practice",),
     "race": ("online_race",),
     "spectating": ("spectate_online",),
 }
-SOLO_SHARDS = 3
+SOLO_SHARDS = 8
 SOLO = tuple(f"solo-{i + 1}" for i in range(SOLO_SHARDS))
 GROUPS = ("server", "client", "roads", *ROOMS, *SOLO)
 OFFLINE = (*CLIENT, *ROAD, "solo")
@@ -43,7 +45,7 @@ def matrix():
 
 
 def run(*args, timeout=180, capture=False):
-    print("+", *args, flush=True)
+    print("+ " + " ".join(map(str, args)), flush=True)
     return subprocess.run(args, cwd=ROOT, check=True, timeout=timeout,
                           capture_output=capture, encoding="utf-8", errors="replace")
 
@@ -122,6 +124,10 @@ def check_server(race):
     run("go", "-C", "server", "test", "-count=1", flag, "./...", timeout=540)
 
 
+def check_solo(shard):
+    godot("--script", "res://tests/solo.gd", "--", str(shard), str(SOLO_SHARDS), timeout=540)
+
+
 def check(race, group="all"):
     if group in ("all", "server"):
         check_server(race)
@@ -132,9 +138,13 @@ def check(race, group="all"):
     if group in ("all", "roads"):
         for name in ROAD:
             godot("--script", f"res://tests/{name}.gd", timeout=300)
-    if group == "all" or group in SOLO:
-        shard = [] if group == "all" else ["--", str(SOLO.index(group)), str(SOLO_SHARDS)]
-        godot("--script", "res://tests/solo.gd", *shard, timeout=540)
+    if group == "all":
+        # The pure solo simulations share the prepared assets read-only.
+        workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(check_solo, range(SOLO_SHARDS)))
+    elif group in SOLO:
+        check_solo(SOLO.index(group))
     if group == "all" or group in ROOMS:
         with room_server():
             for name in (ONLINE if group == "all" else ROOMS[group]):

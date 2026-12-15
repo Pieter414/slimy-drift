@@ -32,6 +32,7 @@ var _road := Rect2()
 var _drift_points := {}
 var _mode := -1
 var _inset := 0
+var _edits_hash := 0
 var _analog := Vector2.ZERO
 var _thumb := NO_POINTER
 var _spoke := Vector2.ZERO
@@ -93,7 +94,7 @@ func _release() -> void:
 
 func _preferences() -> void:
 	if _touch != (preview or Profile.has_touch_controls()) or (
-		_mode != Profile.mobile_control or _inset != Profile.touch_inset
+		_mode != Profile.mobile_control or _inset != Profile.touch_inset or _edits_hash != Profile.touch_layouts.hash()
 	):
 		_layout()
 
@@ -102,10 +103,13 @@ func _layout() -> void:
 	_touch = preview or Profile.has_touch_controls()
 	_mode = Profile.mobile_control
 	_inset = Profile.touch_inset
-	var bounds := Layout.touch_bounds(size, Profile.safe_insets(self), _mode, _inset)
-	_areas = Layout.areas(bounds, _mode)
-	_display.layout(self, _areas, bounds[0].size.x / Layout.WIDTH if _touch else 0.0)
+	_edits_hash = Profile.touch_layouts.hash()
+	var safe := Profile.safe_insets(self)
+	var bounds := Layout.touch_bounds(size, safe, _mode, _inset)
+	_areas = Layout.customized(bounds, Layout.zones(size, safe, bounds), _mode, Profile.touch_layouts)
+	_display.layout(self, _areas, bounds[0].size.x / Layout.WIDTH if _touch else 0.0, Layout.areas(bounds, _mode))
 	# Keep the gesture away from the map, instruments, and top-row tools.
+	bounds = Layout.occupied(bounds, _areas)
 	var start := bounds[0].end.x + 10
 	var width := maxf(0, bounds[1].position.x - 10 - start)
 	var top := size.y * 0.32

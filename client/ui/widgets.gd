@@ -101,10 +101,11 @@ static func focus(button_node: Control) -> void:
 	button_node.set_meta("gamepad_default", true)
 	# Don't paint focus rings over touch interactions.
 	if Input.get_connected_joypads().size() > 0 or Input.is_action_pressed("ui_accept"):
-		_focus_visible.call_deferred(button_node)
+		_focus_visible.call_deferred(weakref(button_node))
 
 
-static func _focus_visible(button_node: Control) -> void:
+static func _focus_visible(target: WeakRef) -> void:
 	# A second controller event can replace the whole page before the next frame.
-	if is_instance_valid(button_node) and button_node.is_visible_in_tree():
+	var button_node: Control = target.get_ref()
+	if button_node and button_node.is_visible_in_tree():
 		button_node.grab_focus()

@@ -1,18 +1,27 @@
 # Race a friend’s ghost
 
-You can race a saved run even when your friend is offline. Both players
-should use the same version of Slimmy Drift.
+Race a friend even when they're offline. Save a run, send the replay and
+see who can beat the time. Use matching versions of Slimmy Drift for new
+recordings.
 
 ## Try the trailer lap
 
-[Download Nia’s Aurora Fjord ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Nia-Aurora-Fjord-v0.5.0.sdr).
-In v0.5.0, open **Replays → Import → Choose .sdr file** and select the
-download. Choose **Ghost race → Nia**, pick your car and press **Race
-ghost**. A card under the camera controls shows the target time throughout
-the lap. The recording is a complete run in the Nassin GRT with scripted
-inputs. There are five jumps, no modifiers and no recoveries.
+Can you outrun an office chair on an icy Alpine pass? Pick either
+**recorded autopilot run** below. Each driver completed one lap with
+five jumps, no modifiers and zero recoveries. Nia's file is the original
+v0.5.0 recording, included unchanged with v0.6.0.
 
-[![An orange coupe races Nia’s green ghost across the first gap. The target is 4:16.267.](media/nia-v05.jpg)](media/nia-v05.jpg)
+| **Bean on Swiss Cheese** | **Nia on Aurora Fjord** |
+| :---: | :---: |
+| [![Bean's ghost on the alpine route](media/bean-v06.jpg)](media/bean-v06.jpg) | [![Nia’s ghost crosses the first gap](media/nia-v05.jpg)](media/nia-v05.jpg) |
+| Chairman GT · **4:18.698** | Nassin GRT · **4:16.267** |
+| [Download Bean’s ghost (130 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Bean-Swiss-Cheese-v0.6.0.sdr) | [Download Nia’s ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Nia-Aurora-Fjord-v0.6.0.sdr) |
+
+In v0.6.0, open **Replays → Import → Choose .sdr file** and select the
+download. Choose **Ghost race**, select the driver, pick your car and
+press **Race ghost**. A card under the camera controls shows the target
+time throughout the lap. Try the two narrow shortcuts on Swiss Cheese.
+The ghost can't knock you off the bridge.
 
 ## Save and share a race
 
@@ -25,11 +34,12 @@ inputs. There are five jumps, no modifiers and no recoveries.
    the file. It appears in their own library. Importing the same recording
    twice selects the existing copy.
 
-**Check the names before sharing.** Recordings include drivers’ display
-names, cars, outfits, horn events, race action and recording time. The
-game keeps the library on your device and never posts replays to a room
-or a public feed. Room codes, messages and session credentials stay out
-of the recording.
+**Check the names before sharing.** Recordings include display names,
+cars, outfits, horn events, race action and recording time. On a custom
+circuit, the replay includes its [Workshop code](circuits.md#track-workshop).
+Your friend can play the recording without importing the track separately.
+The library stays on your device. Voice, crew calls, licenses, room codes
+and session credentials stay out of the recording.
 
 ## Watch or challenge
 
@@ -41,6 +51,8 @@ you off course. Starting uses the selected car in your garage too.
 Ghost races need a recording that starts within 0.2 seconds of the
 green light and includes a finisher. Late spectator recordings, races
 without finishers, **Sudden Death** and **Random Garage** are watch-only.
+Watch **Highlights** on the results screen for the biggest hit or jump,
+a tumble off the road or a photo finish. [See the replay controls](play.md#save-and-share-a-replay).
 
 ## Transfer options
 
@@ -69,6 +81,11 @@ button. Browser clipboard access may require HTTPS and permission.
 - A damaged file or a changed circuit or car catalog can make a replay
   unreadable. Check that both players use the same release and ask for
   a fresh export. Only import files from people you trust.
+- v0.6.0 can play v0.5.0 files from the original 12 circuits. New exports
+  use the updated format, even when you export a classic lap. Keep the
+  original file if you also play on an older version.
+- Profile backups and replays travel separately. To bring your garage,
+  times and settings to another device, [move your save](play.md#move-your-save).
 
 See [the replay format](replays.md) for details on validation and playback.
 [Godot’s file picker](https://docs.godotengine.org/en/stable/classes/class_filedialog.html)

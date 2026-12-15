@@ -17,28 +17,46 @@ const Monaco := preload("res://client/world/monaco.gd")
 const Amalfi := preload("res://client/world/amalfi.gd")
 const Aurora := preload("res://client/world/aurora.gd")
 const Caldera := preload("res://client/world/caldera.gd")
+const Swiss := preload("res://client/world/swiss.gd")
+const Jakarta := preload("res://client/world/jakarta.gd")
+const Dragon := preload("res://client/world/dragon.gd")
+const Kitchen := preload("res://client/world/kitchen.gd")
+const Port := preload("res://client/world/port.gd")
+const Junction := preload("res://client/world/junction.gd")
 const View := preload("res://client/world/track_view.gd")
 const CrashProps := preload("res://client/world/crash_props.gd")
+const Hazards := preload("res://client/world/hazards.gd")
 const BAKED_DIR := "res://client/world/baked"
-const BAKE_VERSION := 5  # Bump when changing meshes without changing the route.
+const BAKE_VERSION := 6  # Bump when changing meshes without changing the route.
 
 var props: CrashProps
 var _view: View
 var _ground: TriangleMesh
 var _has_water := false
+var _hazards: Hazards
 
 
 func build(track: Dictionary, quality: int) -> void:
 	if _view:
 		_view.free()
+	_hazards = null
 	_view = load_baked(track)
 	if not _view:
 		_view = generate(track)
 	_view.set_quality(quality)
 	add_child(_view)
+	if not track.get("hazards", []).is_empty():
+		_hazards = Hazards.new()
+		_hazards.build(track)
+		_view.add_child(_hazards)
 	_ground = _view.get_node("Terrain").mesh.generate_triangle_mesh()
-	_has_water = Terrain.has_water(track.id)
+	_has_water = Terrain.has_water(track.get("theme", track.id))
 	props = CrashProps.new(_view.sparse)
+
+
+func tick(elapsed: int, hazards_enabled: bool) -> void:
+	if _hazards:
+		_hazards.tick(elapsed, hazards_enabled)
 
 
 ## The valley is a visual landing surface after a missed corner. It has
@@ -50,9 +68,16 @@ func valley_surface(point: Vector3) -> Dictionary:
 	return hit
 
 
-func set_quality(quality: int) -> void:
+func set_quality(quality: int, shadows := -1, reflections := -1, particles := -1) -> void:
 	if _view:
-		_view.set_quality(quality)
+		_view.set_quality(quality, shadows, reflections, particles)
+	if props:
+		props.limit = [0, 5, 15, 32][quality + 1 if particles < 0 else particles]
+
+
+func apply_reflections(material: ShaderMaterial) -> void:
+	if _view:
+		_view.apply_reflections(material)
 
 
 func set_next_gate(index: int) -> void:
@@ -65,6 +90,8 @@ static func baked_path(id: String, reverse := false) -> String:
 
 
 static func load_baked(track: Dictionary) -> View:
+	if track.id != track.get("theme", track.id):
+		return null
 	var path := baked_path(track.id, track.get("reverse", false))
 	if not ResourceLoader.exists(path):
 		return null
@@ -82,7 +109,8 @@ static func load_baked(track: Dictionary) -> View:
 static func _layout_hash(track: Dictionary) -> int:
 	# Keep the graphics aligned with the simulation after editing tracks.json.
 	return hash([BAKE_VERSION, track.id, track.half_width, track.points,
-		track.ramp_starts, track.ramps, track.landings])
+		track.ramp_starts, track.ramps, track.landings,
+		track.get("shortcuts", []), track.get("hazards", []), track.get("crossings", [])])
 
 
 ## Always regenerate from source when baking, even if a prior export exists.
@@ -108,6 +136,12 @@ static func generate(track: Dictionary) -> View:
 		"amalfi": Amalfi.new().build(scene, terrain)
 		"aurora": Aurora.new().build(scene, terrain)
 		"caldera": Caldera.new().build(scene, terrain)
+		"swiss": Swiss.new().build(scene, terrain)
+		"jakarta": Jakarta.new().build(scene)
+		"dragon": Dragon.new().build(scene, terrain)
+		"kitchen": Kitchen.new().build(scene)
+		"port": Port.new().build(scene)
+		"junction": Junction.new().build(scene)
 	scene.finish()
 	view.light = atmosphere.light
 	view.clouds = atmosphere.clouds

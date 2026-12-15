@@ -107,7 +107,7 @@ func refresh() -> void:
 	# A host tally clears all votes on every screen, as does changing the
 	# course. Keep guests in the loop even when a tie picks the same circuit.
 	if _has_selection and total == 0:
-		detail.text = "Ballot cleared   ·   Selected course   " + Data.tracks[GameSession.track_id].name
+		detail.text = "Ballot cleared   ·   Selected course   " + Data.route(GameSession.track_id).name
 	_has_selection = total > 0
 
 
@@ -124,7 +124,7 @@ func _use_votes() -> void:
 func gamepad_default() -> Control:
 	if _your_vote == "random":
 		return _random
-	return _cards.get(_your_vote, _cards[GameSession.track_id])
+	return _cards.get(_your_vote, _cards.get(GameSession.track_id, _random))
 
 
 func gamepad_cycle(direction: int) -> void:

@@ -1,10 +1,17 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://client/world/sky_reflection.gdshaderinc"
 
 uniform vec4 paint : source_color = vec4(0.3, 0.6, 1.0, 1.0);
 uniform float braking : hint_range(0.0, 1.0) = 0.0;
 uniform vec2 pivot;
 uniform float attachment_angle = 0.0;
+uniform vec2 hinge;
+// Swing angles (left/right) followed by loose part states (hood/bumper).
+uniform vec4 panel_state = vec4(0.0);
+uniform mat4 hood_pose;
+uniform mat4 bumper_pose;
+uniform float fork_lift = 0.0;
 uniform int livery = 0;
 uniform int sticker = 0;
 uniform int number = 0;
@@ -13,19 +20,37 @@ varying vec2 glazing;
 varying vec4 panel;
 
 void vertex() {
-	if (UV.x > 8.5) {
-		if (number > 0 || sticker > 0) {
+	// Keep numbers and wraps anchored in the original sheet metal.
+	glazing = vec2(abs(NORMAL.x) > 0.5 ? VERTEX.z : VERTEX.x, VERTEX.y);
+	panel = vec4(VERTEX, abs(NORMAL.x) > 0.70 ? sign(NORMAL.x) : 0.0);
+	if (UV.x > 8.5 && (number > 0 || sticker > 0)) {
+		VERTEX = vec3(0.0);
+	} else if (UV.y > 4.5) {
+		VERTEX.y += fork_lift;
+	} else if (UV.y > 2.5) {
+		float state = UV.y < 3.5 ? panel_state.z : panel_state.w;
+		if (state > 1.5) {
 			VERTEX = vec3(0.0);
+		} else if (state > 0.5) {
+			mat4 pose = UV.y < 3.5 ? hood_pose : bumper_pose;
+			VERTEX = (pose * vec4(VERTEX, 1.0)).xyz;
+			NORMAL = normalize(mat3(pose) * NORMAL);
 		}
-	} else if (UV.x > 7.5) {
+	} else if (UV.y > 0.5) {
+		vec2 anchor = vec2(UV.y < 1.5 ? -hinge.x : hinge.x, hinge.y);
+		float angle = UV.y < 1.5 ? -panel_state.x : panel_state.y;
+		float c = cos(angle);
+		float s = sin(angle);
+		mat2 turn = mat2(vec2(c, -s), vec2(s, c));
+		VERTEX.xz = anchor + turn * (VERTEX.xz - anchor);
+		NORMAL.xz = turn * NORMAL.xz;
+	} else if (UV.x > 7.5 && UV.x < 8.5) {
 		float c = cos(attachment_angle);
 		float s = sin(attachment_angle);
 		mat2 rotation = mat2(vec2(c, s), vec2(-s, c));
 		VERTEX.xy = pivot + rotation * (VERTEX.xy - pivot);
 		NORMAL.xy = rotation * NORMAL.xy;
 	}
-	glazing = vec2(abs(NORMAL.x) > 0.5 ? VERTEX.z : VERTEX.x, VERTEX.y);
-	panel = vec4(VERTEX, abs(NORMAL.x) > 0.70 ? sign(NORMAL.x) : 0.0);
 }
 
 // Paint follows the existing shell in model space. Doors have opposite U
@@ -150,15 +175,16 @@ void fragment() {
 		EMISSION = base * 0.52;
 	} else if (UV.x > 2.5) {
 		// A sky reflection gives the windows depth without transparency sorting.
-		vec3 reflection = reflect(-VIEW, NORMAL);
-		float sky = smoothstep(-0.35, 0.9, (INV_VIEW_MATRIX * vec4(reflection, 0.0)).y);
-		float stripe = glazing.x - 0.55 * (glazing.y - 1.1) + 0.17 * reflection.x;
-		float broad = 1.0 - smoothstep(0.076, 0.087, abs(stripe + 0.25));
-		float fine = 1.0 - smoothstep(0.014, 0.021, abs(stripe + 0.118));
-		float tint = smoothstep(0.77, 1.68, glazing.y);
-		base *= 0.41 + 0.39 * sky + 0.316 * tint;
-		EMISSION = base * (0.244 + 0.249 * edge)
-			+ vec3(0.064, 0.082, 0.122) * (0.64 * broad + 0.48 * fine);
+		base *= .59 + .316 * smoothstep(.77, 1.68, glazing.y);
+		EMISSION = base * (.244 + .249 * edge);
+		if (reflection_quality > 0) {
+			vec3 reflected = reflect(-VIEW, NORMAL);
+			vec3 ray = mat3(INV_VIEW_MATRIX) * reflected;
+			float stripe = glazing.x - .55 * (glazing.y - 1.1) + .17 * reflected.x;
+			float broad = 1. - smoothstep(.076, .087, abs(stripe + .25));
+			float fine = 1. - smoothstep(.014, .021, abs(stripe + .118));
+			EMISSION += mirrored_sky(ray) * (.09 + .24 * edge + .057 * broad + .046 * fine);
+		}
 		ROUGHNESS = 0.24;
 		SPECULAR = 0.27;
 	} else if (UV.x > 1.5) {
@@ -167,11 +193,16 @@ void fragment() {
 			base = wrap_color(base, panel.xyz, abs(panel.w) > 0.5);
 		}
 		EMISSION = base * 0.09 + vec3(0.09, 0.14, 0.18) * edge;
+		if (reflection_quality > 0) {
+			vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+			float gloss = reflection_quality == 1 ? .037 : .068;
+			EMISSION += mirrored_sky(ray) * (gloss + .117 * edge);
+		}
 		ROUGHNESS = 0.38;
 		SPECULAR = 0.42;
 	}
 	// Project over the small trim and sponsor stripes as well as the paint.
-	if ((number > 0 || sticker > 0) && abs(panel.x) > 0.65) {
+	if ((number > 0 || sticker > 0) && abs(panel.x) > min(0.65, hinge.x - 0.095)) {
 		vec2 door = vec2((badge.x - panel.z) * sign(panel.x), panel.y - badge.y) / badge.z;
 		if (abs(door.x) < 1.23 && abs(door.y) < 0.55) {
 			base = door_art(base, door);

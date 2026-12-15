@@ -54,7 +54,12 @@ func _run() -> void:
 	var settings: Control = _game._options
 	for i in settings.TABS.size():
 		settings._select(i)
-		_check(settings.get_node("%Controls").get_child_count() >= 4, "settings tab")
+		var fields := settings.get_node("%Controls")
+		if settings.TABS[i] == "Saves":
+			_check(fields.get_child_count() == 1 and fields.get_child(0).get_script() == settings.SavePanel
+				and fields.get_child(0)._actions.get_child_count() > 0, "save transfer controls")
+		else:
+			_check(fields.get_child_count() >= 4, "settings tab " + settings.TABS[i])
 	settings._select(2)
 	settings._listen("gas")
 	var key := InputEventKey.new()
@@ -109,6 +114,11 @@ func _run() -> void:
 	race._driver.mass = Data.cars.bison.mass
 	hud.approach(approach, Vector2.UP * 12.0)
 	_check(hud._on_pace and hud._target_speed == 43, "heavy car has a lower target")
+	var built_in_target: float = hud._jumps[0].target
+	hud._jumps[0].target = 10.4
+	hud.approach(approach, Vector2.UP * 7.95)
+	_check(not hud._on_pace and hud._target_speed == 29, "heavy car still needs minimum takeoff speed")
+	hud._jumps[0].target = built_in_target
 	race._driver.mass = Data.cars.sprint.mass
 	_game._back()
 	race._physics_process(1.0 / 60)

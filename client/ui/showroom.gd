@@ -55,6 +55,8 @@ func _ready() -> void:
 	_disc(2.48, 0.03, 0.003, Color("827ed0"))
 	_pivot = Node3D.new()
 	_world.add_child(_pivot)
+	resized.connect(_frame_vehicle)
+	Profile.changed.connect(_reflections)
 	display()
 
 
@@ -84,17 +86,33 @@ func _light(angles: Vector3, tint: Color, power: float) -> void:
 
 func display(turn := false, car: Dictionary = {}) -> void:
 	_editing = -1
-	_plinth.scale = Vector3.ONE
-	_camera.fov = 37
-	_camera.position = EYE
-	_camera.look_at(Vector3(0, 0.54, 0))
 	_spinning = turn
 	_replace_car(car)
+	_frame_vehicle()
 	_car.scale = Vector3.ONE * 0.88
 	_pose_preview(0.)
 	_car.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(
 		_car, "scale", Vector3.ONE, 0.32
 	)
+
+
+## Frame the whole turntable, including roof props and custom hats. Use
+## the resting envelope so turning or rocking a car never pumps the zoom.
+func _frame_vehicle() -> void:
+	if not _car or _editing == 1:
+		return
+	var top := maxf(_car.tag_height(), _car._body.mesh.get_aabb().end.y + .1)
+	var rise := maxf(2.35, top) - 2.55
+	var compact := clampf(2. - maxf(-_car._spec.nose, _car._spec.tail), 0., .9)
+	if _editing == 2:
+		compact *= .5
+	_plinth.scale = Vector3.ONE * (1. - .395 * compact)
+	_camera.position = EYE
+	_camera.look_at(Vector3(0., .4 + .41 * rise + .49 * compact, 0.))
+	var fov := 38.5 + 6.6 * rise - 9.5 * compact
+	# Narrow live garages can have less width than the main menu.
+	var aspect := size.x / size.y if size.y > 0. and size.x > 0. else 1.5
+	_camera.fov = rad_to_deg(2. * atan(tan(deg_to_rad(.5 * fov)) * maxf(1., 1.22 / aspect)))
 
 
 func _replace_car(car: Dictionary) -> void:
@@ -108,6 +126,11 @@ func _replace_car(car: Dictionary) -> void:
 		_car.setup(Profile.model, Data.PAINTS[Profile.paint], true, Profile.style)
 	else:
 		_car.setup(car.car, Data.PAINTS[car.paint], true, car.get("style", 0))
+	_reflections()
+
+
+func _reflections() -> void:
+	_car._paint.set_shader_parameter("reflection_quality", Profile.render_level(Profile.reflections))
 
 
 ## Keep the same viewing angle while browsing options. A close-up reveals
@@ -119,13 +142,12 @@ func preview(style: int, tab: int) -> void:
 		_pivot.rotation.y = [.74, .13, 1.73][tab]
 	_editing = tab
 	_replace_car({"car": Profile.model, "paint": Profile.paint, "style": style})
-	_plinth.scale = Vector3.ONE * (.35 if tab == 1 else 1.)
-	_camera.fov = 41 if tab == 1 else 39
-	_camera.position = EYE
-	_camera.look_at(Vector3(0, .693, 0))
+	_frame_vehicle()
 	if tab == 1:
 		# Give the slime the turntable. Keep the car's suspension running
 		# under it but remove the cropped bodywork from this camera.
+		_plinth.scale = Vector3.ONE * .35
+		_camera.fov = 41
 		for part in _car.find_children("*", "VisualInstance3D", true, false):
 			if part != _car._jelly:
 				part.layers = 2
@@ -146,7 +168,7 @@ func _close_up() -> void:
 func _preview_tyres(style: int) -> void:
 	_burnout = Tyres.new()
 	_car.add_child(_burnout)
-	_burnout.setup(_car._spec, style)
+	_burnout.setup(_car._spec, style, Profile.particle_level())
 	var index := Style.read(style, "skid")
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -154,10 +176,11 @@ func _preview_tyres(style: int) -> void:
 	var strip := PlaneMesh.new()
 	strip.size = Vector2(.22, 1.12)
 	strip.material = material
-	for side in [-1., 1.]:
+	for i in (1 if _car._spec.wheel_count == 3 else 2):
 		var mark := MeshInstance3D.new()
 		mark.mesh = strip
-		mark.position = Vector3(side * _car._spec.track, .008, 1.66)
+		var wheel := _car._spec.wheel(2 if i == 0 else _car._spec.wheel_count - 1)
+		mark.position = Vector3(wheel.x, .008, wheel.z + .38)
 		_car.add_child(mark)
 
 

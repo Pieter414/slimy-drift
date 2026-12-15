@@ -166,7 +166,7 @@ func (s *service) upgrade(w http.ResponseWriter, r *http.Request) {
 		s.lobby.detach(p, time.Now())
 		p.disconnect(reason)
 	})
-	workers.Go(func() { heartbeat(conn, done) })
+	workers.Go(func() { s.heartbeat(conn, p, done) })
 	s.write(conn, p)
 	close(done)
 	conn.CloseNow()
@@ -176,6 +176,9 @@ func (s *service) upgrade(w http.ResponseWriter, r *http.Request) {
 func (s *service) read(conn *websocket.Conn, p *peer) string {
 	limit := rate.NewLimiter(8, 16)
 	driveLimit := rate.NewLimiter(35, 35)
+	// A brief stall can deliver a second of audio at once. Bound ingress
+	// here. The relay discards the excess instead of dropping a driver's seat.
+	voiceLimit := rate.NewLimiter(26, 32)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for {
@@ -184,6 +187,15 @@ func (s *service) read(conn *websocket.Conn, p *peer) string {
 			return ""
 		}
 		ctx = context.Background()
+		if kind == websocket.MessageBinary {
+			if !voiceLimit.Allow() {
+				return "rate_limited"
+			}
+			if reason := s.lobby.relay(p, data); reason != "" {
+				return reason
+			}
+			continue
+		}
 		if !driveLimit.Allow() {
 			return "rate_limited"
 		}
@@ -214,7 +226,19 @@ func writeText(conn *websocket.Conn, data []byte) error {
 
 func (s *service) write(conn *websocket.Conn, p *peer) {
 	for {
+		// Skip expendable audio while any gameplay data is waiting.
+		var speech <-chan []byte
+		if len(p.out) == 0 {
+			speech = p.voice.out
+		}
 		select {
+		case data := <-speech:
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			err := conn.Write(ctx, websocket.MessageBinary, data)
+			cancel()
+			if err != nil {
+				return
+			}
 		case <-s.stopping:
 			conn.Close(websocket.StatusServiceRestart, "server_restart")
 			return
@@ -243,14 +267,15 @@ func (s *service) write(conn *websocket.Conn, p *peer) {
 
 // Ping waits for a pong. Keep that round trip off the event writer so a
 // high-latency mobile connection can still receive updates immediately.
-func heartbeat(conn *websocket.Conn, done <-chan struct{}) {
-	ping := time.NewTicker(15 * time.Second)
+func (s *service) heartbeat(conn *websocket.Conn, p *peer, done <-chan struct{}) {
+	ping := time.NewTimer(200 * time.Millisecond)
 	defer ping.Stop()
 	for {
 		select {
 		case <-done:
 			return
 		case <-ping.C:
+			sent := time.Now()
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			err := conn.Ping(ctx)
 			cancel()
@@ -258,6 +283,12 @@ func heartbeat(conn *websocket.Conn, done <-chan struct{}) {
 				conn.CloseNow()
 				return
 			}
+			now := time.Now()
+			s.lobby.mu.Lock()
+			p.latencyMS = int(now.Sub(sent).Round(time.Millisecond).Milliseconds())
+			p.measured = now
+			s.lobby.mu.Unlock()
+			ping.Reset(2 * time.Second)
 		}
 	}
 }
