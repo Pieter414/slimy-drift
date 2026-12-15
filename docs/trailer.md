@@ -5,6 +5,10 @@ and continue here. Turn on the sound for individual engines, horns and
 original music. The complete edit runs **13m 18s**. All 144 chapters from
 the previous cut play before the 64 new chapters.
 
+[Download Wrong Way! (900p MP4, 239 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Wrong-Way-v0.7.0.mp4) ·
+[Download all 208 chapters (900p MP4, 942 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Trailer-v0.7.0.mp4) ·
+[Media checksums](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/MEDIA-SHA256SUMS.txt)
+
 [No Insurance](#no-insurance) ·
 [Friendship Destroyer](#friendship-destroyer) ·
 [Original trailer](#original-trailer) ·

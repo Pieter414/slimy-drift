@@ -80,13 +80,13 @@ to go out. At red and white X signs, look both ways for moving obstacles.
 
 [![The drone approaches the starting grid on Midnight Bayshore](media/bayshore.png)](media/bayshore.png)
 
-The full v0.6 tour pairs all 18 circuits with their songs. Jump to
+Watch the first 18 circuits with their songs below. Jump to
 **1:14** to start at Swiss Cheese.
 
 https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
-[Download the full circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Circuit-Tour-v0.6.0.mp4) ·
-[Download the 18-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Soundtrack-v0.6.0.m4a)
+[Download the full 28-circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Circuit-Tour-v0.7.0.mp4) ·
+[Download the 28-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Soundtrack-v0.7.0.m4a)
 · [Player guide](play.md)
 
 | **1:02 · Aurora Fjord** | **1:08 · Caldera Run** |

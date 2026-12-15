@@ -10,8 +10,8 @@
 
 <p align="center">
   <a href="#watch-the-trailer"><b>Watch Wrong Way!</b></a> ·
-  <a href="#start-playing">Play from source</a> ·
-  <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest">Latest download</a> ·
+  <a href="#start-playing">Get the game</a> ·
+  <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest">Latest release</a> ·
   <a href="docs/play.md#host-a-room">Host a room</a> ·
   <a href="#cross-play-and-controls">Platforms &amp; controls</a> ·
   <a href="#full-trailer">All trailers</a>
@@ -53,6 +53,9 @@ https://github.com/user-attachments/assets/19081f0d-d826-4767-9e39-80ffa55408bc
 
 </details>
 
+[Download Wrong Way! (900p MP4, 239 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Wrong-Way-v0.7.0.mp4) ·
+[Download the full 13m 18s trailer](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Trailer-v0.7.0.mp4)
+
 ### Try this with friends
 
 | **Blind driver** · All six controls | **Navigator** · All the directions |
@@ -73,28 +76,22 @@ https://github.com/user-attachments/assets/19081f0d-d826-4767-9e39-80ffa55408bc
 
 ## Start playing
 
-**This branch contains v0.7.0.** Open [project.godot](project.godot) in
-**Godot 4.7.2** and press **F5**. For an online race, use the [matching
-room server](#build-and-host) from this branch. Solo works offline.
-Split screen and shared keyboards need a desktop.
+**[Download Slimmy Drift v0.7.0 — Wrong Way!](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.7.0)**
 
-**Prefer a download?** Check the [latest published release](https://github.com/slimmy-drift/slimy-drift/releases/latest).
-The links below are for **v0.6.0**. Use a client and server from the
-same version. [Build for your platform](docs/builds.md#exports) to try the new features.
-
-<details>
-<summary><strong>Previous downloads · v0.6.0 No Insurance</strong></summary>
+Pick your platform below. Solo works offline. Split screen and shared
+keyboards need a desktop. For online races, everyone needs the same
+version as the [room server](#build-and-host).
 
 | Platform | Download | Getting started |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
-| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
-| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-macos.zip) | This build is unsigned. |
-| Android | [Test APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-android-debug.apk) | Each build uses a fresh test key. Read the upgrade note before uninstalling. |
-| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
+| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SlimmyDrift-v0.7.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
+| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SlimmyDrift-v0.7.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
+| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SlimmyDrift-v0.7.0-macos.zip) | This build is unsigned. |
+| Android | [Test APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SlimmyDrift-v0.7.0-android-debug.apk) | Each build uses a fresh test key. Read the upgrade note before uninstalling. |
+| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SlimmyDrift-v0.7.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
-</details>
+[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
 
 On Android, [back up your progress](docs/play.md#move-your-save) and
 [export your replays](docs/sharing.md) before uninstalling an older build.
@@ -230,7 +227,7 @@ https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
 [Explore all 56 routes](docs/circuits.md) ·
 [Listen to the full tracks](docs/circuits.md#music-and-scenery) ·
-[Download the v0.6.0 soundtrack sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Soundtrack-v0.6.0.m4a)
+[Download the 28-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Soundtrack-v0.7.0.m4a)
 
 ## Build a track or plan a championship
 
@@ -371,7 +368,7 @@ Native desktop builds can save a **silent AVI** in widescreen or vertical
 | **Bean · Chairman GT** | **Nia · Nassin GRT** |
 | :---: | :---: |
 | [![An office chair clears an Alpine gap in the Swiss Cheese replay](docs/media/bean-v06.jpg)](docs/sharing.md) | [![A green ghost and an orange MacLarin clear a gap by the fjord](docs/media/nia-v05.jpg)](docs/sharing.md) |
-| [Download Swiss Cheese · 4:18.698](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Bean-Swiss-Cheese-v0.6.0.sdr) | [Download Aurora Fjord · 4:16.267](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Nia-Aurora-Fjord-v0.6.0.sdr) |
+| [Download Swiss Cheese · 4:18.698](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Bean-Swiss-Cheese-v0.7.0.sdr) | [Download Aurora Fjord · 4:16.267](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Nia-Aurora-Fjord-v0.7.0.sdr) |
 
 Open **Replays → Import → Choose .sdr file**. Pick **Ghost race**, choose
 a car, then press **Race ghost**. Both laps were recorded with the game’s
@@ -420,7 +417,7 @@ https://github.com/user-attachments/assets/1325e232-c734-4ad5-ac5e-c92becb20707
 
 **Next up** · [Wrong Way!](docs/trailer.md#wrong-way) ·
 [Watch the earlier chapters in higher resolution](docs/trailer.md#no-insurance) ·
-[Download the v0.6.0 trailer (900p MP4, 703 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Trailer-v0.6.0.mp4) ·
+[Download all 208 chapters (900p MP4, 942 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Trailer-v0.7.0.mp4) ·
 [Watch the circuit tour](docs/circuits.md#watch-the-circuit-tour)
 
 <details>
@@ -443,6 +440,8 @@ go -C server run .
 
 Open two clients, choose **Play online**, enter `localhost` and share the
 room code. The v0.7.0 server speaks [protocol 7](docs/protocol.md).
+Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SlimmyDrift-v0.7.0-server-linux-x86_64.tar.gz)
+or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/SlimmyDrift-v0.7.0-server-linux-arm64.tar.gz).
 For remote play, follow the [hosting guide](docs/deployment.md) using a
 matching server and secure WebSocket address.
 
