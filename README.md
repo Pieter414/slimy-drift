@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest"><b>Download the game</b></a> ·
-  <a href="#watch-the-trailer">Watch the trailer (1m 32s)</a> ·
+  <a href="#watch-the-trailer">Watch the trailer (4m 50s)</a> ·
   <a href="#start-playing">Quick start</a> ·
   <a href="docs/play.md#host-a-room">Host a room</a> ·
   <a href="#cross-play-and-controls">Platforms &amp; controls</a>
@@ -22,11 +22,23 @@ and give your best friend just enough of a nudge to miss the next one.
 
 ## Watch the trailer
 
-https://github.com/user-attachments/assets/9419b64f-58e1-4568-a2de-e6f91ee94b02
+https://github.com/user-attachments/assets/fe143089-a5a9-46e9-8fa1-cdeabf3008a9
 
-**Turn on the sound.** At 0:02, Rusty sends Dash over the edge in Monaco.
-At 0:36, all ten cars are airborne in Bali. At 1:11, two friends get one
-steering wheel. All **10 circuits** and **14 cars** get a turn on screen.
+**Sound on for the horns.** The full original trailer opens the show.
+At **0:48** Rusty sends Dash over the edge in Monaco. At **1:54** all ten
+cars fly over the same gap in Bali.
+
+| In the player | What to look for |
+| --- | --- |
+| 0:51 | Invite friends, split a car and trade controls |
+| 1:23 | Meet the 14 cars and race across all 10 circuits |
+| 2:07 | Pick your paint, challenge rivals and chase a ghost |
+| 2:57 | Try a gamepad, keyboard, touch joystick or gyro |
+| 3:37 | Drift on ice, climb hills and miss a landing |
+| 4:30 | Spectate, compare results and run it back |
+
+[Watch individual chapters in higher resolution](docs/trailer.md) ·
+[See all 10 routes](docs/circuits.md)
 
 ## Start playing
 
@@ -68,7 +80,14 @@ Everyone needs the same version and a matching room server.
   Remap the keys in **Settings → Controls**.
 - **Phone or tablet** — Pick the **360° joystick**, buttons, steering wheel,
   slider or gyro in **Settings → Mobile**. Push the joystick up for gas or
-  down to brake. Adjust edge spacing to bring the controls closer.
+  down to brake. Increase edge spacing to move the controls inward.
+
+<details>
+<summary><strong>Watch the platforms and controls demo (40s)</strong></summary>
+
+https://github.com/user-attachments/assets/cfd877b3-9a11-4990-b6d5-edd8916a6e1e
+
+</details>
 
 ## Share a car
 
