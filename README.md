@@ -13,7 +13,7 @@
   <a href="#watch-the-trailer">Watch the trailer (1m 32s)</a> ·
   <a href="#start-playing">Quick start</a> ·
   <a href="docs/play.md#host-a-room">Host a room</a> ·
-  <a href="docs/play.md#controls">Controls</a>
+  <a href="#cross-play-and-controls">Platforms &amp; controls</a>
 </p>
 
 **Slimmy Drift** is a multiplayer drift racer with tiny cars, wobbly slime
@@ -52,6 +52,24 @@ get back to your last ring if the road disappears under you.
 | :---: | :---: |
 | [![A four-car scramble under the pine trees](docs/media/moonlight-pines.jpg)](docs/media/moonlight-pines.jpg) | [![The Toyoda 86B drifts round the harbor](docs/media/harbor.jpg)](docs/media/harbor.jpg) |
 
+## Cross-play and controls
+
+**One room, different devices.** Race together on Windows, macOS, Linux,
+Android and the web. A signed iOS build can join the same room too.
+Everyone needs the same version and a matching room server.
+
+| **Gamepad** · Steer with the left stick | **Mobile** · Steer and accelerate with one thumb |
+| :---: | :---: |
+| [![Gamepad controls with RT for gas, LT for brake and A for drift](docs/media/gamepad.jpg)](docs/play.md#controls) | [![The 360° touch joystick in a race on Sakura Ridge](docs/media/sakura-touch.jpg)](docs/play.md#controls) |
+
+- **Gamepad** — Use the analog stick or D-pad, squeeze **RT** for gas and
+  **LT** to brake. Press **A** to drift and **LB** to honk.
+- **Keyboard** — Use **WASD** or the arrow keys. Hold **Space** to drift.
+  Remap the keys in **Settings → Controls**.
+- **Phone or tablet** — Pick the **360° joystick**, buttons, steering wheel,
+  slider or gyro in **Settings → Mobile**. Push the joystick up for gas or
+  down to brake. Adjust edge spacing to bring the controls closer.
+
 ## Share a car
 
 In **Classic**, up to ten drivers get a car each. In **Pairs** or **Trios**,
@@ -67,9 +85,7 @@ gets **Left, Right and Recover**. A trio gets two actions each. Open
 **Edit crews** to swap seats and controls. If a friend drops out, the crew
 takes over their buttons until they reconnect.
 
-Plug in a gamepad, use the keyboard, or turn your phone sideways and pick
-buttons, joystick, wheel, slider or gyro. Wear headphones to hear a rival pull
-alongside you before they lean on the horn.
+Wear headphones to hear a rival pull alongside you before they lean on the horn.
 
 [Set up a room](docs/play.md#host-a-room) ·
 [Compare control layouts](docs/play.md#controls)
