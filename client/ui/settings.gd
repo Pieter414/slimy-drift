@@ -98,7 +98,7 @@ func _select(index: int) -> void:
 			_slider("Music", "music")
 			_slider("Engine", "engine")
 			_slider("Effects", "sfx")
-			_info("Original music   ·   Tidal Rush, Soda Overdrive and Violet Mile")
+			_info("Rival engines and horns follow their cars. Try headphones to hear a pass on either side.")
 
 
 func _gamepad_help() -> void:
@@ -151,7 +151,7 @@ func _mobile_help() -> void:
 			"unsupported": help = "No motion signal here. Steer with the slider or try Gyro on a phone with motion access."
 		if Profile.touch == 2:
 			help = "Turn on touch controls to use Gyro and the pedals during a race."
-	note.text = help + " Hold the open road to drift."
+	note.text = help + " Hold Drift or the open road to slide."
 
 
 func _apply(property: String, value: Variant) -> void:

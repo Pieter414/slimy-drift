@@ -10,7 +10,7 @@ var _failures := 0
 
 func _initialize() -> void:
 	# Abort cleanly if a script error interrupts the test routine.
-	create_timer(95.0).timeout.connect(func(): quit(1))
+	create_timer(440.0).timeout.connect(func(): quit(1))
 	_run.call_deferred()
 
 
@@ -26,14 +26,14 @@ func _run() -> void:
 			var solo := _race(track, model, 0, 1)
 			_drive_to_finish(solo)
 			var car: Dictionary = solo.cars[0]
-			_check(car.finish_ms > 0 and car.finish_ms < 180_000, "time trial %s/%s" % [track, model])
-			_check(car.penalty_ms == 0 and car.progress == 1, "clean lap %s/%s" % [track, model])
+			_check(car.finish_ms > 0 and car.finish_ms < (180_000 if track in ["tide", "mesa", "grove"] else 240_000), "time trial %s/%s" % [track, model])
+			_check(car.recoveries == 0 and car.progress == 1, "clean lap %s/%s" % [track, model])
 			combinations += 1
 	_grid("tide", 0)
 	_grid("mesa", 1)
 	_grid("grove", 2)
 	if _failures == 0:
-		print("Solo passed. %d car/track combinations and all three eight-driver grids." % combinations)
+		print("Solo passed. %d car/track combinations and all three ten-driver grids." % combinations)
 	quit(0 if _failures == 0 else 1)
 
 
@@ -79,25 +79,39 @@ func _rules() -> void:
 			_check(finished and s.progress == 2, "second lap")
 	var race := _race("tide", "grt", 1, 1)
 	race.reset_car()
-	for tick in 180:
+	for tick in Race.COUNTDOWN:
 		race.step(Vector2.DOWN, false)
-	_check(race.cars[0].z == 5 and race.cars[0].penalty_ms == 0, "countdown lock")
+	_check(race.cars[0].z == 5 and race.cars[0].recoveries == 0, "countdown lock")
 	race.reset_car()
 	race.reset_car()
-	_check(race.cars[0].x == 0 and race.cars[0].penalty_ms == 2000, "reset and cooldown")
+	_check(race.cars[0].x == 0 and race.cars[0].recoveries == 1, "reset and cooldown")
 	# Put both drivers just short of the final line with all seven other
-	# checkpoints cleared. A reset penalty must break the simultaneous finish.
+	# checkpoints cleared. A prior recovery must not cost the first car the win.
 	for car in race.cars:
 		car._gates = Drive.GATES
 		car._previous = 0.9999
 		car.x = -2.5 if car.id == 1 else 2.5
-		car.z = 0.05
+		car.z = 0.049 if car.id == 1 else 0.052
 		car.vz = -10
 		car.near = Drive.nearest(car, path)
 	race.step(Vector2.ZERO, false)
 	_check(race.frame.phase == "results", "simultaneous finish")
-	_check(race.cars[0].place == 2 and race.cars[1].place == 1, "adjusted placement")
-	_check(race.cars[0].finish_ms == race.cars[1].finish_ms + 2000, "penalty applied once")
+	_check(race.cars[0].place == 1 and race.cars[1].place == 2, "first across wins")
+	_check(race.cars[0].finish_ms == race.cars[1].finish_ms and race.cars[0].finish_ms == 5, "no added time")
+	# Reverse two finishes that round to the same displayed millisecond.
+	var photo := _race("tide", "grt", 1, 1)
+	photo.skip_intro()
+	for i in 180:
+		photo.step(Vector2.ZERO, false)
+	for car in photo.cars:
+		car._gates = Drive.GATES
+		car._previous = 0.9999
+		car.x = -2.5 if car.id == 1 else 2.5
+		car.z = 0.052 if car.id == 1 else 0.050
+		car.vz = -10
+		car.near = Drive.nearest(car, path)
+	photo.step(Vector2.ZERO, false)
+	_check(photo.cars[1].place == 1 and photo.cars[0].finish_ms == photo.cars[1].finish_ms, "photo finish")
 	var parked := _race("tide", "grt", 0, 0)
 	for tick in Race.COUNTDOWN + Race.LAP_SECONDS * 60:
 		parked.step(Vector2.ZERO, false)
@@ -146,7 +160,7 @@ func _ice_and_edges() -> void:
 	_check(s.fall > 0 and s.y < -2 and s.gate == 1, "unimpeded fall")
 	for tick in 50:
 		race.step(Vector2.ZERO, false)
-	_check(s.penalty_ms == 2000 and s.fall == 0 and s.gate == 1, "last valid ring")
+	_check(s.recoveries == 1 and s.fall == 0 and s.gate == 1, "last valid ring")
 	_check(Vector2(s.x, s.z).is_zero_approx() and s.protect > 0, "protected recovery")
 	# Approach outside the ring. No recovery until actually crossing its plane.
 	var missed := Drive.grid(race.track.path, 1, race.track)
@@ -156,7 +170,7 @@ func _ice_and_edges() -> void:
 		missed.z = z
 		var near := Drive.nearest(missed, race.track.path)
 		Drive.update_progress(missed, race.track, near, 1)
-		_check(missed.penalty_ms == (0 if z > 0 else 2000) and missed.gate == 0, "ring miss timing")
+		_check(missed.recoveries == (0 if z > 0 else 1) and missed.gate == 0, "ring miss timing")
 
 
 func _side(s: Dictionary) -> float:
@@ -168,11 +182,11 @@ func _rival_speed() -> void:
 	var catalog := Data.cars.duplicate(true)
 	for model in ["rocket", "bison"]:
 		for level in 3:
-			var race := _race("tide", model, 7, level)
+			var race := _race("tide", model, 9, level)
 			for tick in Race.COUNTDOWN + 1:
 				race.step(Vector2.DOWN, false)
 			if level != Pilot.WILD:
-				var straight := _race("tide", model, 7, level)
+				var straight := _race("tide", model, 9, level)
 				for tick in Race.COUNTDOWN + 120:
 					straight.step(Vector2.DOWN, false)
 				_check(straight.cars.all(func(s): return s.hits == 0), "matched grid holds its lanes")
@@ -203,15 +217,15 @@ func _contacts() -> void:
 		_check(impact == (level == 2), "opening shoulder check at level %d" % level)
 		_check(race.cars[1].hits <= 1, "repeated impact protection")
 	# A player who's slow off the line on Chill shouldn't be immediately stunned.
-	var delayed := _race("tide", "grt", 7, 0)
+	var delayed := _race("tide", "grt", 9, 0)
 	var peak := 0.0
-	for tick in 180 + 240:
+	for tick in Race.COUNTDOWN + 240:
 		delayed.step(Vector2.ZERO, false)
 		peak = maxf(peak, delayed.cars[0].crash)
 	_check(peak == 0.0, "Chill opening pileup")
 	# Give a Wild rival a clear closing run at the player's rear bumper.
 	var chase := _race("tide", "grt", 1, 2)
-	for tick in 180 + 10:
+	for tick in Race.COUNTDOWN + 10:
 		chase.step(Vector2.ZERO, false)
 	for car in chase.cars:
 		car.x = 1.0
@@ -251,7 +265,7 @@ func _drive_to_finish(race: Race) -> bool:
 
 
 func _grid(track: String, level: int) -> void:
-	var race := _race(track, "grt", 7, level)
+	var race := _race(track, "grt", 9, level)
 	var waited := _drive_to_finish(race)
 	var ordered := race.cars.duplicate()
 	ordered.sort_custom(func(a, b): return a.place < b.place)
@@ -262,7 +276,7 @@ func _grid(track: String, level: int) -> void:
 		_check(car.place == i + 1, "unique places on " + track)
 		_check(car.finish_ms > 0, "driver %d failed to finish %s" % [car.id, track])
 		if i > 0:
-			_check(car.finish_ms >= ordered[i - 1].finish_ms, "adjusted standings on " + track)
+			_check(car.finish_ms >= ordered[i - 1].finish_ms, "finish order on " + track)
 		times.append(car.finish_ms)
 		hits += int(car.hits)
 	if level == 0:

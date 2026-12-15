@@ -17,8 +17,9 @@ const EFFECTS := {
 	"finish": preload("res://client/audio/finish.wav"),
 }
 const REDLINES := [.28, .44, .59, .73, .87, 1.0]
-const ENGINE_RANGE := 46.0
-const HORN_RANGE := 76.0
+const RIVALS := 9 # Up to ten cars, including twenty seats in Pairs.
+const ENGINE_RANGE := 76.0
+const HORN_RANGE := 120.0
 const HORN_GAIN := .52
 const PREVIEW_SECONDS := 1.5
 
@@ -29,13 +30,16 @@ var _horn: AudioStreamPlayer
 var _engines: Dictionary[String, AudioStreamWAV] = {}
 var _horns: Dictionary[String, AudioStreamWAV] = {}
 var _traffic: Array[SpatialVoice] = []
-var _honks: Array[SpatialVoice] = []
+var _sources: Dictionary[int, SpatialVoice] = {}
+var _titles: Dictionary[String, String] = {}
+var _pack_gain := 1.0
 var _fx: Array[AudioStreamPlayer] = []
 var _levels := PackedFloat32Array()
 var _next := 0
 var _track := ""
 var _model := ""
 var _racing := false
+var _paused := false
 var _muted := false
 var _driving_gain := 1.0
 var _engine_gain := 0.0
@@ -53,11 +57,9 @@ func _ready() -> void:
 	for model: String in Catalog.cars:
 		_engines[model] = load("res://client/audio/vehicles/%s_engine.wav" % model)
 		_horns[model] = load("res://client/audio/vehicles/%s_horn.wav" % model)
-	for i in 2:
+	for i in RIVALS:
 		_traffic.append(SpatialVoice.new())
-		_honks.append(SpatialVoice.new())
 		add_child(_traffic[i])
-		add_child(_honks[i])
 	for i in 8:
 		_fx.append(_voice())
 		_levels.append(0)
@@ -83,9 +85,8 @@ func _volume() -> void:
 	if Profile.sfx * Profile.master == 0:
 		_rubber.volume_db = -80.0
 	for voice in _traffic:
-		voice.volume_db = _db(Profile.engine, voice.gain)
-	for voice in _honks:
-		voice.volume_db = _db(Profile.sfx, voice.gain)
+		voice.volume_db = _db(Profile.engine, voice.gain * _pack_gain)
+		voice.horn.volume_db = _db(Profile.sfx, voice.horn_gain)
 	for i in _fx.size():
 		_fx[i].volume_db = _db(Profile.sfx, _levels[i])
 
@@ -105,6 +106,17 @@ func play_music(song: String) -> void:
 	_loop(_music, load("res://client/audio/" + song + ".ogg"))
 
 
+func track_title(id: String) -> String:
+	if id not in Catalog.tracks:
+		return ""
+	if id not in _titles:
+		# ResourceLoader reuses the stream playing during the flyover. Cache
+		# just the title, so looking it up never retains a previous song.
+		var stream: AudioStreamOggVorbis = load("res://client/audio/%s.ogg" % id)
+		_titles[id] = stream.tags.get("title", "")
+	return _titles[id]
+
+
 func effect(sound: String, gain := 0.65, pitch := 1.0) -> void:
 	if _muted or Profile.sfx * Profile.master == 0:
 		return
@@ -122,13 +134,41 @@ func begin_race(song: String, model: String) -> void:
 		return
 	stop_preview()
 	_racing = true
-	_model = model
 	play_music(song)
+	follow_car(model)
+
+
+## Spectating changes both the centered engine and the origin of all rivals.
+func follow_car(model: String) -> void:
+	if not _racing:
+		return
+	_clear_traffic()
+	_horn.stop()
+	_model = model
+	_engine_gain = 0.0
 	_motor.pitch_scale = .48
 	_motor.volume_db = -80
-	_rubber.volume_db = -80
 	_loop(_motor, _engines[model])
-	_loop(_rubber, preload("res://client/audio/slide.wav"))
+	_rubber.volume_db = -80
+	if not _rubber.playing:
+		_loop(_rubber, preload("res://client/audio/slide.wav"))
+	# The server can finish a watched car while the menu is open.
+	if _paused:
+		_motor.stream_paused = true
+		_rubber.stream_paused = true
+
+
+## There may be no one to watch while the last driver reconnects.
+## Keep the circuit music and finish cues running during that interval.
+func silence_car() -> void:
+	if not _racing or _model.is_empty():
+		return
+	_clear_traffic()
+	_model = ""
+	_engine_gain = 0.
+	_motor.stop()
+	_rubber.stop()
+	_horn.stop()
 
 
 ## A shift drops the engine note without restarting the loop. Both the HUD
@@ -147,7 +187,7 @@ func _pitch(speed: float, model: String, gear: int, load_amount: float) -> float
 
 
 func driving(dt: float, speed: float, gas: float, slip: float, gear: int) -> void:
-	if not _racing or _motor.stream_paused:
+	if not _racing or _model.is_empty() or _paused:
 		return
 	var response := 1.0 - exp(-11.0 * dt)
 	var pitch := _pitch(speed, _model, gear, absf(gas))
@@ -159,101 +199,114 @@ func driving(dt: float, speed: float, gas: float, slip: float, gear: int) -> voi
 	_rubber.volume_db = lerpf(_rubber.volume_db, _db(Profile.sfx, 0.5 * slip), response)
 
 
-## Keep at most the two closest engines. Bias currently audible cars slightly
-## so a tightly packed group doesn't constantly swap samples between voices.
-func rivals(dt: float, listener: Dictionary, cars: Array, roster: Dictionary, right: Vector3) -> void:
-	if not _racing or _motor.stream_paused:
+func _source(id: int) -> SpatialVoice:
+	if id in _sources:
+		return _sources[id]
+	for voice in _traffic:
+		if voice.seat == 0:
+			voice.seat = id
+			_sources[id] = voice
+			return voice
+	return null
+
+
+## Follow every audible car by ID, including sparse captain IDs in shared
+## races. The local client already receives positions, velocities and horns.
+## No extra audio packets, camera data or player microphone are needed.
+func rivals(
+	dt: float, listener: Dictionary, cars: Array, roster: Dictionary,
+	right: Vector3, forward := Vector3.FORWARD
+) -> void:
+	if not _racing or _model.is_empty() or _paused:
 		return
-	var nearby := {}
 	var origin := Vector3(listener.x, listener.y, listener.z)
+	var velocity := Vector3(listener.vx, listener.get("vy", 0.), listener.vz)
+	var response := 1.0 - exp(-16.0 * dt)
+	var power := 0.0
+	for voice in _traffic:
+		voice.active = false
 	for car: Dictionary in cars:
-		if car.id == listener.id or car.finish_ms != 0 or not roster[car.id].online:
+		var id: int = car.id
+		if id == listener.id or car.finish_ms != 0 or not roster[id].online:
 			continue
 		var offset := Vector3(car.x, car.y, car.z) - origin
-		var score := offset.length_squared()
-		if score >= ENGINE_RANGE * ENGINE_RANGE:
+		var distance := offset.length()
+		var voice: SpatialVoice = _sources.get(id)
+		if distance >= ENGINE_RANGE and (not voice or not voice.horn.playing or distance >= HORN_RANGE):
 			continue
-		for voice in _traffic:
-			if voice.seat == car.id:
-				score *= .8
-		nearby[car.id] = {"car": car, "offset": offset, "score": score}
-		if nearby.size() > _traffic.size():
-			var farthest: int = car.id
-			for id: int in nearby:
-				if nearby[id].score > nearby[farthest].score:
-					farthest = id
-			nearby.erase(farthest)
-	# Preserve voice ownership when two drivers exchange places.
+		if not voice:
+			voice = _source(id)
+			if not voice:
+				continue
+		var closing := velocity - Vector3(car.vx, car.get("vy", 0.), car.vz)
+		voice.position_sound(offset, right, forward, closing, response if voice.playing else 1.)
+		voice.active = true
+		if voice.horn.playing:
+			voice.horn_gain = _horn_level(distance)
+			voice.horn.volume_db = _db(Profile.sfx, voice.horn_gain)
+		if distance < ENGINE_RANGE:
+			_mix_rival(voice, car, roster[id].car, distance, response)
+			power += voice.gain * voice.gain
+		else:
+			voice.gain = lerpf(voice.gain, 0., response)
+	# Keep a single passing engine loud enough to locate on headphones.
+	# Reduce the combined level on a crowded grid, preserving relative levels.
+	_pack_gain = lerpf(_pack_gain, .36 / maxf(.36, sqrt(power)), response)
 	for voice in _traffic:
-		if voice.seat in nearby:
-			_mix_rival(voice, nearby[voice.seat], roster[voice.seat].car, listener, right, dt)
-			nearby.erase(voice.seat)
-		elif voice.seat != 0:
-			voice.gain = move_toward(voice.gain, 0, dt * 1.6)
-			voice.volume_db = _db(Profile.engine, voice.gain)
+		if not voice.seat:
+			continue
+		if not voice.active:
+			voice.gain = move_toward(voice.gain, 0, dt * 2.6)
+			voice.horn.stop()
 			if voice.gain == 0:
+				_sources.erase(voice.seat)
 				voice.release()
-	for voice in _traffic:
-		if voice.seat == 0 and not nearby.is_empty():
-			var id: int = nearby.keys()[0]
-			_mix_rival(voice, nearby[id], roster[id].car, listener, right, dt)
-			nearby.erase(id)
+				continue
+		voice.volume_db = _db(Profile.engine, voice.gain * _pack_gain)
 
 
 func _mix_rival(
-	voice: SpatialVoice, source: Dictionary, model: String,
-	listener: Dictionary, right: Vector3, dt: float
+	voice: SpatialVoice, car: Dictionary, model: String, distance: float, response: float
 ) -> void:
-	var car: Dictionary = source.car
-	var offset: Vector3 = source.offset
 	var speed := Vector2(car.vx, car.vz).length()
-	var motion := Vector3(listener.vx - car.vx, 0, listener.vz - car.vz)
-	var doppler := clampf(1. + motion.dot(offset.normalized()) * .002, .89, 1.11)
-	var pitch := _pitch(speed, model, gear_for(speed, model), .6) * doppler
-	var response := 1.0 - exp(-13.0 * dt)
-	var distance := offset.length()
-	var level := (.09 + .07 * minf(speed / 28., 1.)) / (1. + distance / 14.)
-	level *= 1.0 - smoothstep(26., ENGINE_RANGE, distance)
-	if voice.seat == 0:
-		voice.seat = car.id
+	var pace := minf(speed / 28., 1.)
+	var pedal := absf(car.get("throttle", pace))
+	var pitch := _pitch(speed, model, gear_for(speed, model), pedal) * voice.doppler
+	var level := (.14 + .115 * pace + .065 * pedal) / sqrt(1. + distance * distance / 144.)
+	level *= 1.0 - smoothstep(36., ENGINE_RANGE, distance)
+	if not voice.playing:
 		voice.stream = _engines[model]
 		voice.volume_db = -80
 		voice.pitch_scale = pitch
-		voice.position_sound(offset, right)
 		# Desynchronize identical engines on the starting grid.
 		voice.play(fmod(.173 * car.id, voice.stream.get_length()))
 	voice.pitch_scale = lerpf(voice.pitch_scale, pitch, response)
-	voice.position_sound(offset, right, response)
 	voice.gain = lerpf(voice.gain, level, response)
-	voice.volume_db = _db(Profile.engine, voice.gain)
 
 
-func horn(model: String, offset := Vector3.ZERO, right := Vector3.RIGHT) -> void:
-	if _muted or Profile.sfx * Profile.master == 0 or _motor.stream_paused:
+func _horn_level(distance: float) -> float:
+	return .58 * (1. - smoothstep(62., HORN_RANGE, distance)) / sqrt(1. + distance * distance / 576.)
+
+
+func horn(model: String, offset := Vector3.ZERO, right := Vector3.RIGHT, id := 0) -> void:
+	if _muted or Profile.sfx * Profile.master == 0 or _paused or (_racing and _model.is_empty()):
 		return
-	if offset.is_zero_approx():
+	if id == 0:
 		_horn.stream = _horns[model]
 		_horn.play()
 		return
 	var distance := offset.length()
-	if distance >= HORN_RANGE:
+	if distance >= HORN_RANGE or not _racing:
 		return
-	# A distant blast cannot steal a local horn or interrupt a closer rival.
-	var voice := _honks[0]
-	for candidate in _honks:
-		if not candidate.playing:
-			voice = candidate
-			break
-		if candidate.gain < voice.gain:
-			voice = candidate
-	var gain := .4 * (1. - smoothstep(36., HORN_RANGE, distance)) / (1. + distance / 28.)
-	if voice.playing and voice.gain > gain:
+	var voice := _source(id)
+	if not voice:
 		return
-	voice.stream = _horns[model]
-	voice.gain = gain
-	voice.position_sound(offset, right)
-	voice.volume_db = _db(Profile.sfx, gain)
-	voice.play()
+	if not voice.playing:
+		voice.position_sound(offset, right, Vector3.UP.cross(right), Vector3.ZERO, 1.)
+	voice.horn_gain = _horn_level(distance)
+	voice.horn.stream = _horns[model]
+	voice.horn.volume_db = _db(Profile.sfx, voice.horn_gain)
+	voice.horn.play()
 
 
 func preview_engine(model: String) -> void:
@@ -288,24 +341,27 @@ func stop_preview() -> void:
 
 
 func pause_mix(paused: bool) -> void:
+	_paused = paused
 	_driving_gain = 0.32 if paused else 1.0
 	_motor.stream_paused = paused
 	_rubber.stream_paused = paused
 	_horn.stream_paused = paused
 	for voice in _traffic:
 		voice.stream_paused = paused
-	for voice in _honks:
-		voice.stream_paused = paused
+		voice.horn.stream_paused = paused
 	_volume()
 
 
 func end_race() -> void:
+	silence_car()
 	_racing = false
 	stop_preview()
-	_rubber.stop()
-	for voice in _traffic:
-		voice.release()
-	for voice in _honks:
-		voice.release()
 	pause_mix(false)
 	play_music("menu")
+
+
+func _clear_traffic() -> void:
+	_sources.clear()
+	_pack_gain = 1.0
+	for voice in _traffic:
+		voice.release()

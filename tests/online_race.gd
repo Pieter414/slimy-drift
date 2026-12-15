@@ -88,8 +88,8 @@ func _run() -> void:
 	if not _impacts[0] or not _impacts[1] or results[0].hits + results[1].hits < 1:
 		_fail("missing car-to-car impact")
 		return
-	if results[0].penalty_ms != 2000 or results[1].penalty_ms != 2000 or results[0].place == results[1].place:
-		_fail("bad penalty or placement")
+	if results[0].recoveries != 1 or results[1].recoveries != 1 or results[0].place == results[1].place:
+		_fail("bad recovery count or placement")
 		return
 	for i in 2:
 		var car: Dictionary = results[i]
@@ -129,12 +129,12 @@ func _observe(frame: Dictionary, client: int) -> void:
 	if a.assist * b.assist < 0.0:
 		_assisted[client] = true
 	# The guest must request recovery. An accidental second fall would
-	# otherwise produce the same two-second penalty as a manual reset.
-	if b.fall > 0.0 or (b.penalty_ms > 0 and not _reset_sent):
+	# otherwise produce the same recovery count as a manual reset.
+	if b.fall > 0.0 or (b.recoveries > 0 and not _reset_sent):
 		_errors.append("unexpected guest recovery")
-	if a.penalty_ms > 2000 or b.penalty_ms > 2000:
+	if a.recoveries > 1 or b.recoveries > 1:
 		_errors.append("extra recovery")
-	if frame.time_ms > 8000 and (a.penalty_ms == 0 or b.penalty_ms == 0):
+	if frame.time_ms > 8000 and (a.recoveries == 0 or b.recoveries == 0):
 		_errors.append("opening recoveries did not complete")
 	if a.offroad:
 		_grass[client] = true
@@ -156,7 +156,7 @@ func _drive(race: OnlineRace, i: int) -> void:
 	if not _impacts[i] and race.frame.time_ms < 2200:
 		race.step(Vector2(0.64 * side, 1.0), false)
 		return
-	if car.penalty_ms == 0:
+	if car.recoveries == 0:
 		race.step(Vector2(-1, 1) if i == 0 and not _fall[0] else Vector2.ZERO, false)
 		return
 	var speed := Vector2(car.vx, car.vz).length()
@@ -229,7 +229,7 @@ func _follow_course(car: Dictionary, path: PackedVector2Array, speed: float) -> 
 
 
 func _until(step: String, condition: Callable) -> bool:
-	var deadline := Time.get_ticks_msec() + 6000
+	var deadline := Time.get_ticks_msec() + 12000
 	while _errors.is_empty() and not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	if not _errors.is_empty() or not condition.call():

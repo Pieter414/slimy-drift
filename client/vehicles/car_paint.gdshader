@@ -3,9 +3,18 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform vec4 paint : source_color = vec4(0.3, 0.6, 1.0, 1.0);
 uniform float braking : hint_range(0.0, 1.0) = 0.0;
+uniform vec2 pivot;
+uniform float attachment_angle = 0.0;
 varying vec2 glazing;
 
 void vertex() {
+	if (UV.x > 7.5) {
+		float c = cos(attachment_angle);
+		float s = sin(attachment_angle);
+		mat2 rotation = mat2(vec2(c, s), vec2(-s, c));
+		VERTEX.xy = pivot + rotation * (VERTEX.xy - pivot);
+		NORMAL.xy = rotation * NORMAL.xy;
+	}
 	glazing = vec2(abs(NORMAL.x) > 0.5 ? VERTEX.z : VERTEX.x, VERTEX.y);
 }
 
@@ -15,7 +24,7 @@ void fragment() {
 	float edge = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0);
 	ROUGHNESS = 0.77;
 	SPECULAR = 0.24;
-	if (UV.x > 6.5) {
+	if (UV.x > 6.5 && UV.x < 7.5) {
 		float luminance = dot(paint.rgb, vec3(0.3, 0.58, 0.12));
 		vec3 accent = luminance > 0.61 ? vec3(0.09, 0.135, 0.23) : vec3(0.907, 0.976, 1.0);
 		base *= accent;

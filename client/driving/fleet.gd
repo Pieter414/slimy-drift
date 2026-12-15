@@ -12,6 +12,7 @@ const CENTER_HEIGHT := 0.72
 
 var vehicles := {}
 var road := {}
+var layers: Dictionary[int, int] = {}
 var _path: PackedVector2Array
 var _heights: PackedFloat32Array
 var _width := 0.0
@@ -32,11 +33,13 @@ func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit) -> v
 		add_child(car)
 		car.set_effects(Profile.effects)
 		car.setup(p.car, Data.PAINTS[p.paint])
-		# Layer 1 holds the circuit. The mirror excludes only our own car.
+		# A captain can be seat 20. Reserve layer 1 for the circuit and
+		# allocate one bit per physical car, independent of seat numbering.
+		layers[p.id] = 1 << (vehicles.size() + 1)
 		for part in car.find_children("*", "VisualInstance3D", true, false):
-			part.layers = 1 << int(p.id)
+			part.layers = layers[p.id]
 		vehicles[p.id] = car
-		_motion[p.id] = {"velocity": Vector3.ZERO, "crash": 0.0, "penalty": 0, "air": 0.0}
+		_motion[p.id] = {"velocity": Vector3.ZERO, "crash": 0.0, "recoveries": 0, "air": 0.0}
 	Profile.changed.connect(_effects)
 
 
@@ -158,7 +161,7 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 		var strength: float = _bounces[s.id].speed / 9.0
 		car.crash(strength)
 		landed.emit(s.id, strength)
-	var reset: bool = first or s.penalty_ms != prev.penalty
+	var reset: bool = first or s.recoveries != prev.recoveries
 	if reset:
 		car.reset_physics_interpolation()
 	var velocity := Vector3(s.vx, s.vy, s.vz)
@@ -182,5 +185,5 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 	car.animate(dt, -local.z, s.steer, signf(local.x) * s.drifting, acceleration, s.braking, local.x)
 	prev.velocity = velocity
 	prev.crash = s.crash
-	prev.penalty = s.penalty_ms
+	prev.recoveries = s.recoveries
 	prev.air = s.air

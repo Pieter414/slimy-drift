@@ -15,7 +15,7 @@ func TestConfig(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	cfg, err := loadConfig()
-	if err != nil || cfg.addr != "127.0.0.1:8787" || cfg.capacity != 8 ||
+	if err != nil || cfg.addr != "127.0.0.1:8787" || cfg.capacity != maxPlayers ||
 		cfg.maxRooms != 128 || cfg.maxConnections != 512 || cfg.trustProxy || len(cfg.origins) != 0 {
 		t.Fatalf("incorrect defaults: %+v %v", cfg, err)
 	}
@@ -23,7 +23,7 @@ func TestConfig(t *testing.T) {
 		"LISTEN_ADDR":     ":65536",
 		"MAX_CONNECTIONS": "-1",
 		"MAX_ROOMS":       "rooms",
-		"ROOM_CAPACITY":   "9",
+		"ROOM_CAPACITY":   "21",
 		"TRUST_PROXY":     "typo",
 		"ALLOWED_ORIGINS": "https://*.example.com",
 	} {
@@ -81,7 +81,7 @@ func TestConnectionBudgets(t *testing.T) {
 	now := time.Now()
 	a := netip.MustParseAddr("2001:db8::1")
 	b := netip.MustParseAddr("2001:db8::2")
-	for range 16 {
+	for range perNetwork {
 		budget, status := s.reserve(a, now)
 		if status != 0 {
 			t.Fatal(status)

@@ -217,7 +217,7 @@ def sha256(path):
 
 def package(tag, build, destination):
     if not re.fullmatch(TAG, tag):
-        raise ValueError("Use a version tag such as v0.3.0")
+        raise ValueError("Use a version tag such as v0.4.0")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".slimmy-", dir=destination.parent) as temp:
         work = Path(temp).resolve()
@@ -253,7 +253,7 @@ def package(tag, build, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="version tag matching the exported game, e.g. v0.3.0")
+    parser.add_argument("tag", help="version tag matching the exported game, e.g. v0.4.0")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build", help="existing Godot exports")
     parser.add_argument("--output-dir", type=Path, help="defaults to <build-dir>/release")
     args = parser.parse_args()

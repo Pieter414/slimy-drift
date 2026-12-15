@@ -240,7 +240,7 @@ func _input(event: InputEvent) -> void:
 
 func _hit(point: Vector2, fresh: bool) -> String:
 	for action in _areas:
-		if not fresh and (action in ANALOG or action in ["reset", "horn", "gyro"]):
+		if not fresh and (action in ANALOG or action in ["reset", "horn", "gyro", "drift"]):
 			continue
 		# Forgive near misses in the gutters between neighboring targets.
 		if _allowed(action) and _areas[action].grow(5 * _display.scale).has_point(point):
@@ -275,7 +275,7 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 			honk.emit()
 		elif action == "gyro":
 			center_gyro()
-		elif action == "drift":
+		elif action == "drift" and _road.has_point(point):
 			_drift_points[id] = point
 			queue_redraw()
 	elif id == _thumb:

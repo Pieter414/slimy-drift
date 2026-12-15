@@ -144,7 +144,7 @@ func TestGrassAndFall(t *testing.T) {
 	if b.vel.length() >= road.vel.length() {
 		t.Fatal("grass failed to slow car")
 	}
-	r := race{phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS, track: track, laps: 1}
+	r := race{phase: "racing", tick: greenTick, deadlineMS: lapTimeMS, track: track, laps: 1}
 	s := seat{id: 1, car: car, owner: newPeer()}
 	d := &racer{body: b, seat: &s, gates: 1, previous: .01}
 	r.cars[0] = d
@@ -157,13 +157,13 @@ func TestGrassAndFall(t *testing.T) {
 	for range 60 {
 		r.step()
 	}
-	if d.y >= -6 || d.vy >= -15 || d.gates != 1 || d.penaltyMS != 0 {
+	if d.y >= -6 || d.vy >= -15 || d.gates != 1 || d.recoveries != 0 {
 		t.Fatalf("incorrect falling state %+v", d)
 	}
 	for range 24 {
 		r.step()
 	}
-	if d.pos != (vec{}) || d.y != 0 || d.air != 0 || d.fall != 0 || d.penaltyMS != 2000 || d.protect <= .5 {
+	if d.pos != (vec{}) || d.y != 0 || d.air != 0 || d.fall != 0 || d.recoveries != 1 || d.protect <= .5 {
 		t.Fatalf("failed to recover at the start ring %+v", d)
 	}
 }
@@ -261,7 +261,7 @@ func TestShortJumpsFallAndRecover(t *testing.T) {
 			stride := len(track.segments) / gateCount
 			last := lip / stride
 			start := track.segments[last*stride]
-			r := race{phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS, track: track, laps: 1}
+			r := race{phase: "racing", tick: greenTick, deadlineMS: lapTimeMS, track: track, laps: 1}
 			d := &racer{
 				body: approach(track.segments[lip], 10), gates: last + 1,
 				seat: &seat{id: 1, car: cars[defaultCar], owner: newPeer()},
@@ -279,18 +279,18 @@ func TestShortJumpsFallAndRecover(t *testing.T) {
 				t.Fatalf("%s lip %d, expected a tumble below the bank %+v", id, lip, d)
 			}
 			ricochet := false
-			for tick := 0; tick < 90 && d.penaltyMS == 0; tick++ {
+			for tick := 0; tick < 90 && d.recoveries == 0; tick++ {
 				if d.fall == 0 || d.pos.sub(landing.start).dot(landing.tangent) > 0 || d.gates != last+1 {
 					t.Fatalf("%s lip %d, fell through cliff or advanced a gate", id, lip)
 				}
 				ricochet = ricochet || d.vel.dot(landing.tangent) < 0
 				r.step()
-				if float64(tick+2)*dt < fallTime && d.penaltyMS != 0 {
+				if float64(tick+2)*dt < fallTime && d.recoveries != 0 {
 					t.Fatalf("%s lip %d, restored too early", id, lip)
 				}
 			}
 			if !ricochet || d.pos != start.start || d.y != start.height || d.air != 0 || d.fall != 0 ||
-				d.gates != last+1 || d.penaltyMS != 2000 || d.protect != 1.25 {
+				d.gates != last+1 || d.recoveries != 1 || d.protect != 1.25 {
 				t.Fatalf("%s lip %d, failed to recover at ring %d %+v", id, lip, last, d)
 			}
 		}
@@ -460,7 +460,7 @@ func TestCircuitsAreDrivable(t *testing.T) {
 		limits := testSpeedPlan(track)
 		for id, model := range cars {
 			t.Run(name+"/"+id, func(t *testing.T) {
-				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS}
+				r := race{track: track, laps: 1, phase: "racing", tick: greenTick, deadlineMS: lapTimeMS}
 				s := seat{id: 1, owner: newPeer(), car: model}
 				d := &racer{body: track.grid(1), seat: &s}
 				d.crew = []*driver{{seat: &s}}
@@ -475,7 +475,7 @@ func TestCircuitsAreDrivable(t *testing.T) {
 					if d.air == dt {
 						jumps++
 					}
-					if d.fall > 0 || d.penaltyMS > 0 {
+					if d.fall > 0 || d.recoveries > 0 {
 						t.Fatalf("lost the course at gate %d, tick %d", d.gates, r.tick)
 					}
 				}
@@ -496,7 +496,7 @@ func TestJumpsAfterCheckpointReset(t *testing.T) {
 		stride := len(track.segments) / gateCount
 		for id, model := range cars {
 			for index, lip := range track.Ramps {
-				r := race{track: track, laps: 1, phase: "racing", tick: countdownTicks, deadlineMS: lapTimeMS}
+				r := race{track: track, laps: 1, phase: "racing", tick: greenTick, deadlineMS: lapTimeMS}
 				d := &racer{seat: &seat{id: 1, owner: newPeer(), car: model}, gates: 1 + lip/stride}
 				d.crew = []*driver{{seat: d.seat}}
 				r.cars[0] = d
@@ -507,7 +507,7 @@ func TestJumpsAfterCheckpointReset(t *testing.T) {
 						d.crew[0].input, d.crew[0].lastInput = testDriver(d, track, limits), r.tick
 					}
 					r.step()
-					if d.fall > 0 || d.penaltyMS != 2000 {
+					if d.fall > 0 || d.recoveries != 1 {
 						break
 					}
 					if d.air == dt {
@@ -516,7 +516,7 @@ func TestJumpsAfterCheckpointReset(t *testing.T) {
 						break
 					}
 				}
-				if launch == 0 || d.air != 0 || d.penaltyMS != 2000 || track.nearest(d.pos).segment < track.Landings[index] {
+				if launch == 0 || d.air != 0 || d.recoveries != 1 || track.nearest(d.pos).segment < track.Landings[index] {
 					t.Errorf("%s/%s failed standing approach at lip %d, launched at %.2f m/s", name, id, lip, launch)
 				}
 			}

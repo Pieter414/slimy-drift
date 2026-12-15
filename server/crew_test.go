@@ -47,19 +47,26 @@ func readyAll(r *room) {
 
 func TestCrewLayouts(t *testing.T) {
 	layouts := map[string][]string{
-		classic: {"1", "11", "111", "1111", "11111", "111111", "1111111", "11111111"},
-		pairs:   {"1", "2", "3", "22", "23", "222", "223", "2222"},
-		trios:   {"1", "2", "3", "22", "23", "33", "223", "233"},
+		classic: {"1", "11", "111", "1111", "11111", "111111", "1111111", "11111111", "111111111", "1111111111"},
+		pairs: {"1", "2", "3", "22", "23", "222", "223", "2222", "2223", "22222",
+			"22223", "222222", "222223", "2222222", "2222223", "22222222", "22222223", "222222222", "222222223", "2222222222"},
+		trios: {"1", "2", "3", "22", "23", "33", "223", "233", "333", "2233",
+			"2333", "3333", "22333", "23333", "33333", "223333", "233333", "333333", "2233333", "2333333"},
 	}
 	masks := map[rune][]int{'1': {63}, '2': {19, 44}, '3': {33, 12, 18}}
 	for mode, cases := range layouts {
 		for i, groups := range cases {
-			_, r, _ := lobbyPlayers(t, i+1)
+			l, r, _ := lobbyPlayers(t, 1)
 			if r.mode != classic || r.revision != 0 || !r.adaptive {
 				t.Fatal("wrong defaults")
 			}
 			if reason := r.action(r.seats[0], propose(r, mode, true)); reason != "" {
 				t.Fatal(reason)
+			}
+			for range i {
+				if reason := l.handle(newPeer(), command{Type: "join", Name: "Player", Code: r.code}, time.Now()); reason != "" {
+					t.Fatal(reason)
+				}
 			}
 			var want []assignment
 			for _, size := range groups {
@@ -203,6 +210,7 @@ func TestSharedControls(t *testing.T) {
 		t.Fatal(reason)
 	}
 	race := r.race
+	race.tick, race.phase = introTicks, "countdown"
 	d := race.cars[1]
 	if d == nil || len(race.snapshot().Cars) != 1 {
 		t.Fatal("missing co-op time trial")
@@ -238,7 +246,7 @@ func TestSharedControls(t *testing.T) {
 	race.step()
 	frame := race.snapshot()
 	car := frame.Cars[0]
-	if frame.Acks != [8]int{4, 9} || car.ID != 2 || car.Seq != 9 || car.Held != 31 ||
+	if frame.Acks != [maxPlayers]int{4, 9} || car.ID != 2 || car.Seq != 9 || car.Held != 31 ||
 		car.Throttle != -.15 || car.Steering != 0 || !car.Handbrake || car.Assist != 0 {
 		t.Fatalf("bad simultaneous inputs or acknowledgment %+v %+v", frame.Acks, car)
 	}
@@ -249,13 +257,13 @@ func TestSharedControls(t *testing.T) {
 	if d.input != (controls{throttle: -.2, steer: .6}) || d.held != 10 {
 		t.Fatal("wrong seat expired")
 	}
-	race.tick, race.phase = countdownTicks, "racing"
+	race.tick, race.phase = greenTick, "racing"
 	r.drive(a, command{Type: "reset"})
-	if d.penaltyMS != 0 {
+	if d.recoveries != 0 {
 		t.Fatal("non-owner recovered the car")
 	}
 	r.drive(b, command{Type: "reset"})
-	if d.penaltyMS != 2000 {
+	if d.recoveries != 1 {
 		t.Fatal("recover owner could not reset the car")
 	}
 	race.step()
@@ -267,7 +275,7 @@ func TestSharedControls(t *testing.T) {
 		Acks []int
 		Cars []map[string]any
 	}
-	if json.Unmarshal(data, &raw) != nil || len(raw.Acks) != 8 || len(raw.Cars) != 1 {
+	if json.Unmarshal(data, &raw) != nil || len(raw.Acks) != maxPlayers || len(raw.Cars) != 1 {
 		t.Fatal("missing wire acknowledgments or cars")
 	}
 	for _, name := range []string{"throttle", "steering", "handbrake", "held", "assist"} {
@@ -287,7 +295,7 @@ func TestCrewReconnectAndHandoff(t *testing.T) {
 		t.Fatal(reason)
 	}
 	race := r.race
-	race.tick, race.phase = countdownTicks, "racing"
+	race.tick, race.phase = greenTick, "racing"
 	d := race.cars[0]
 	checkMasks := func(want [3]int) {
 		t.Helper()
@@ -320,7 +328,7 @@ func TestCrewReconnectAndHandoff(t *testing.T) {
 		t.Fatal("captain disconnect kept old throttle or released teammate's steering")
 	}
 	r.drive(c, command{Type: "reset"})
-	if d.penaltyMS != 2000 {
+	if d.recoveries != 1 {
 		t.Fatal("recovery handoff failed")
 	}
 	pushInput(r, b, 4, 1, .6, false)
@@ -330,7 +338,7 @@ func TestCrewReconnectAndHandoff(t *testing.T) {
 	}
 	peers[0] = resume(a)
 	checkMasks([3]int{33, 12, 18})
-	if d.input != (controls{steer: .6}) || race.snapshot().Acks != [8]int{0, 4, 3} || r.host != b.id {
+	if d.input != (controls{steer: .6}) || race.snapshot().Acks != [maxPlayers]int{0, 4, 3} || r.host != b.id {
 		t.Fatal("returning captain kept a borrowed input, stole host or cleared other acknowledgments")
 	}
 	l.detach(peers[1], now)
@@ -352,7 +360,7 @@ func TestCrewReconnectAndHandoff(t *testing.T) {
 	peers[0] = resume(a)
 	l.detach(old, now)
 	checkMasks([3]int{33, 12, 18})
-	if d.held != 0 || race.snapshot().Acks != [8]int{} || a.owner != peers[0] {
+	if d.held != 0 || race.snapshot().Acks != [maxPlayers]int{} || a.owner != peers[0] {
 		t.Fatal("live takeover retained controls or detached the new socket")
 	}
 	if got := l.handle(old, command{Type: "reset"}, now); got != "session_replaced" {
@@ -369,7 +377,7 @@ func TestCrewRetirement(t *testing.T) {
 		t.Fatal(reason)
 	}
 	race := r.race
-	race.tick, race.phase = countdownTicks, "racing"
+	race.tick, race.phase = greenTick, "racing"
 	d := race.cars[0]
 	rev := r.revision
 	l.handle(peers[0], command{Type: "leave"}, now)
@@ -420,16 +428,16 @@ func TestCrewRetirement(t *testing.T) {
 
 func TestCrewWireValidation(t *testing.T) {
 	for _, invalid := range []string{
-		`{"v":3,"type":"rules","mode":"pairs","adaptive":true}`,
-		`{"v":3,"type":"rules","mode":"pairs","revision":0}`,
-		`{"v":3,"type":"crew","revision":-1,"assignments":[]}`,
-		`{"v":3,"type":"crew","revision":0,"assignments":[{"id":1,"owner":true}]}`,
-		`{"v":3,"type":"ping","seq":0}`,
-		`{"v":3,"type":"ping","seq":2147483648}`,
-		`{"v":3,"type":"ping","seq":1,"throttle":0}`,
-		`{"v":3,"type":"wave","assignments":[]}`,
-		`{"v":3,"type":"wave","adaptive":false}`,
-		`{"v":3,"type":"wave","revision":0}`,
+		`{"v":4,"type":"rules","mode":"pairs","adaptive":true}`,
+		`{"v":4,"type":"rules","mode":"pairs","revision":0}`,
+		`{"v":4,"type":"crew","revision":-1,"assignments":[]}`,
+		`{"v":4,"type":"crew","revision":0,"assignments":[{"id":1,"owner":true}]}`,
+		`{"v":4,"type":"ping","seq":0}`,
+		`{"v":4,"type":"ping","seq":2147483648}`,
+		`{"v":4,"type":"ping","seq":1,"throttle":0}`,
+		`{"v":4,"type":"wave","assignments":[]}`,
+		`{"v":4,"type":"wave","adaptive":false}`,
+		`{"v":4,"type":"wave","revision":0}`,
 	} {
 		if _, code := decode([]byte(invalid)); code != "invalid_message" {
 			t.Errorf("accepted %s", invalid)
@@ -440,21 +448,21 @@ func TestCrewWireValidation(t *testing.T) {
 func TestCrewWebSockets(t *testing.T) {
 	url := testServer(t)
 	a, b := dial(t, url), dial(t, url)
-	a.send(`{"v":3,"type":"create","name":"Pilot"}`)
+	a.send(`{"v":4,"type":"create","name":"Pilot"}`)
 	a.receive("welcome")
 	state := a.receive("room")
 	if state.Mode != classic || state.Revision != 0 || !state.Adaptive || state.Players[0].Controls != 63 {
 		t.Fatal("invalid lobby defaults")
 	}
-	b.send(`{"v":3,"type":"join","code":"` + state.Code + `","name":"Copilot"}`)
+	b.send(`{"v":4,"type":"join","code":"` + state.Code + `","name":"Copilot"}`)
 	b.receive("welcome")
 	a.receive("room")
 	b.receive("room")
-	b.send(`{"v":3,"type":"ping","seq":2147483647}`)
+	b.send(`{"v":4,"type":"ping","seq":2147483647}`)
 	if reply := b.receive("pong"); reply.Seq != 2147483647 || reply.RoomRules != nil {
 		t.Fatal("ping echo changed or exposed unrelated data")
 	}
-	const rules = `{"v":3,"type":"rules","mode":"pairs","adaptive":false,"revision":0}`
+	const rules = `{"v":4,"type":"rules","mode":"pairs","adaptive":false,"revision":0}`
 	b.send(rules)
 	if b.receive("notice").Code != "host_only" {
 		t.Fatal("non-host set rules")
@@ -466,23 +474,23 @@ func TestCrewWebSockets(t *testing.T) {
 			t.Fatal("bad shared rules")
 		}
 	}
-	a.send(`{"v":3,"type":"crew","revision":1,"assignments":[{"id":2,"team":2,"controls":44},{"id":1,"team":2,"controls":19}]}`)
+	a.send(`{"v":4,"type":"crew","revision":1,"assignments":[{"id":2,"team":2,"controls":44},{"id":1,"team":2,"controls":19}]}`)
 	for _, p := range []client{a, b} {
 		if p.receive("room").Revision != 2 {
 			t.Fatal("missing role revision")
 		}
 	}
-	const ready = `{"v":3,"type":"ready","track":"tide","laps":3,"revision":2,"ready":true}`
+	const ready = `{"v":4,"type":"ready","track":"tide","laps":3,"revision":2,"ready":true}`
 	for _, p := range []client{a, b} {
 		p.send(ready)
 		a.receive("room")
 		b.receive("room")
 	}
-	a.send(`{"v":3,"type":"start"}`)
+	a.send(`{"v":4,"type":"start"}`)
 	for _, p := range []client{a, b} {
 		p.receive("room")
 		frame := p.receive("race")
-		if frame.Phase != "countdown" || len(frame.Cars) != 1 || frame.Cars[0].ID != 2 {
+		if frame.Phase != "intro" || len(frame.Cars) != 1 || frame.Cars[0].ID != 2 {
 			t.Fatal("expected a single shared car")
 		}
 	}

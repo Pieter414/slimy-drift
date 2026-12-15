@@ -29,6 +29,8 @@ func _run() -> void:
 	_client.error_received.connect(_errors.append)
 	_test_endpoints()
 	_test_messages()
+	_test_full_grid()
+	_test_finish_and_rematch()
 	_test_horn()
 	_test_ping()
 	_test_retries()
@@ -61,7 +63,7 @@ func _test_endpoints() -> void:
 
 func _test_messages() -> void:
 	for bad in [
-		null, [], {}, {"v": "3", "type": "welcome"}, {"v": 2, "type": "room"},
+		null, [], {}, {"v": "4", "type": "welcome"}, {"v": 3, "type": "room"},
 		{"v": Protocol.VERSION, "type": "unknown"}, {"v": Protocol.VERSION, "type": "wave", "id": 1},
 		{"v": Protocol.VERSION, "type": "welcome", "id": 1.5, "token": "test"},
 		{"v": Protocol.VERSION, "type": "welcome", "id": 1}, _room(),
@@ -83,7 +85,8 @@ func _test_messages() -> void:
 	room.players[0].online = true
 	room.players[1].ready = "true"
 	_check(not Protocol.valid_room(room, 1), "Invalid ready value")
-	_check(Protocol.valid_snapshot(_frame("racing")), "Valid v3 snapshot")
+	for phase in ["intro", "countdown", "racing", "results"]:
+		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v4 snapshot for " + phase)
 	for field in ["mode", "revision", "adaptive"]:
 		room = _room()
 		room.erase(field)
@@ -92,7 +95,7 @@ func _test_messages() -> void:
 		room = _room()
 		room.players[0].erase(field)
 		_check(not Protocol.valid_room(room, 1), "Missing seat field " + field)
-	for field in ["held", "handbrake", "assist", "throttle", "steering"]:
+	for field in ["held", "handbrake", "assist", "throttle", "steering", "recoveries", "finish_ms"]:
 		var bad := _frame("racing")
 		bad.cars[0].erase(field)
 		_check(not Protocol.valid_snapshot(bad), "Missing control field " + field)
@@ -100,6 +103,20 @@ func _test_messages() -> void:
 		var bad := _frame("racing")
 		bad.acks = value
 		_check(not Protocol.valid_snapshot(bad), "Malformed per-seat acknowledgements")
+	for value in [0.5, 2147483648, -1, 7, "zero"]:
+		var bad := _frame("racing")
+		bad.acks[0] = value
+		_check(not Protocol.valid_snapshot(bad), "Invalid or unmatched seat acknowledgment")
+	for value in [0.5, -1, "none"]:
+		var bad := _frame("racing")
+		bad.cars[0].recoveries = value
+		_check(not Protocol.valid_snapshot(bad), "Invalid recovery count")
+	var report := _frame("results")
+	report.cars[0].finish_ms = 0
+	_check(not Protocol.valid_snapshot(report), "Final scoreboard has no unfinished cars")
+	var early := _frame("intro")
+	early.phase = "countdown"
+	_check(not Protocol.valid_snapshot(early), "Do not skip the six-second flyover")
 	for field in ["held", "handbrake", "assist", "throttle", "steering"]:
 		var bad := _frame("racing")
 		bad.cars[0][field] = 32
@@ -113,6 +130,109 @@ func _test_messages() -> void:
 	spoofed.acks[1] = 2
 	_client._receive(spoofed)
 	_check(_client.state == "idle", "Acknowledgement for absent seat")
+
+
+func _test_full_grid() -> void:
+	var client := RecordingSession.new()
+	var errors: Array[String] = []
+	client.error_received.connect(errors.append)
+	var room := _room()
+	room.capacity = 20
+	room.mode = "pairs"
+	room.host = 20
+	var driver: Dictionary = room.players.pop_back()
+	var frame := _frame("racing")
+	var car: Dictionary = frame.cars.pop_back()
+	for i in 20:
+		var p := driver.duplicate()
+		p.id = i + 1
+		p.team = i + 2 - (i % 2)
+		p.controls = 19 if i % 2 == 0 else 44
+		p.paint = 8
+		room.players.append(p)
+		frame.acks[i] = p.id
+		if p.id == p.team:
+			var c := car.duplicate()
+			c.id = p.id
+			c.place = frame.cars.size() + 1
+			c.seq = p.id
+			frame.cars.append(c)
+	client._receive({"v": Protocol.VERSION, "type": "welcome", "id": 20, "token": "test"})
+	client._receive(JSON.parse_string(JSON.stringify(room)))
+	_check(client.capacity == 20 and client.team_id(19) == 20 and client.is_host(), "Twenty seats")
+	client.set_rules("classic", true)
+	_check(client.sent.is_empty() and errors == [Protocol.ERROR_MESSAGES.too_many_players],
+		"Do not evict players on an invalid mode change")
+	room.phase = "racing"
+	client._receive(room)
+	client._receive(JSON.parse_string(JSON.stringify(frame)))
+	_check(client.state == "in_room" and client.snapshot.cars.size() == 10
+		and client.snapshot.acks[19] == 20, "Full room has ten cars and twenty independent inputs")
+	var overfull := frame.duplicate(true)
+	car.place = 11
+	car.seq = 1
+	overfull.cars.append(car)
+	_check(not Protocol.valid_snapshot(overfull), "Reject an eleventh car")
+	frame.cars[0].place = 10
+	_check(not Protocol.valid_snapshot(frame), "Reject duplicate standings")
+	room.mode = "classic"
+	room.players = [room.players.back()]
+	room.players[0].controls = 63
+	_check(not Protocol.valid_room(room, 20), "Reject Classic capacity greater than ten")
+	room.capacity = 10
+	_check(Protocol.valid_room(room, 20), "Classic keeps high seat IDs after other players leave")
+	room.players[0].paint = 9
+	_check(not Protocol.valid_room(room, 20), "Reject a paint outside the palette")
+	client.free()
+
+
+func _test_finish_and_rematch() -> void:
+	var client := RecordingSession.new()
+	var room := _room()
+	var other: Dictionary = room.players[0].duplicate()
+	other.id = 2
+	other.team = 2
+	room.players.append(other)
+	client._receive({"v": Protocol.VERSION, "type": "welcome", "id": 1, "token": "test"})
+	for phase in ["intro", "countdown", "racing", "results"]:
+		room.phase = phase
+		client._receive(room)
+		var frame := _frame(phase)
+		var rival: Dictionary = frame.cars[0].duplicate()
+		rival.id = 2
+		rival.place = 2
+		if phase == "results":
+			rival.finish_ms = -1
+		if phase == "racing":
+			frame.cars[0].finish_ms = 995
+			frame.remaining_ms = 30_000
+		frame.cars.append(rival)
+		client._receive(frame)
+		_check(client.state == "in_room" and client.finished == (phase in ["racing", "results"]),
+			"Finish status during " + phase)
+		if phase in ["intro", "racing", "results"]:
+			client.honk()
+			client.reset_car()
+			client.drive(1.0, 0.5, true)
+			_check(client.sent.is_empty(), "Flyover and spectators have no controls")
+		if phase == "racing":
+			frame.tick += 3
+			frame.cars[1].progress = 0.87
+			client._receive(frame.duplicate(true))
+			_check(client.snapshot.cars[1].progress == 0.87 and client.finished, "Spectator snapshots")
+	_check(client.snapshot.cars[1].finish_ms == -1 and client._snapshot_deadline == 0, "Final DNF")
+	client.rematch()
+	_check(client.sent == [{"type": "rematch"}], "Return to lobby without leaving")
+	room.phase = "lobby"
+	room.revision = 1
+	client._receive(room)
+	_check(client.state == "in_room" and not client.finished and client.snapshot.is_empty()
+		and client.players.size() == 2 and client.room_code == room.code, "Same room after rematch")
+	client.set_circuit("grove", 1)
+	client.choose_car("bison", 8)
+	_check(client.sent.size() == 3 and client.sent[1].track == "grove" and client.sent[2].paint == 8,
+		"Change circuit, car and paint after rematch")
+	client.free()
 
 
 func _test_horn() -> void:
@@ -269,10 +389,16 @@ func _frame(phase: String) -> Dictionary:
 	var car := Drive.spawn(Vector2.ZERO, 0.0)
 	car.id = 1
 	car.seq = 0
+	if phase == "results":
+		car.finish_ms = 995
 	car.merge({"throttle": 0, "steering": 0, "handbrake": false, "held": 0, "assist": 0})
+	var acks := []
+	acks.resize(Protocol.MAX_PLAYERS)
+	acks.fill(0)
+	var ms := int({"intro": -9000, "countdown": -3000}.get(phase, 1000))
 	return {
-		"v": Protocol.VERSION, "type": "race", "phase": phase, "tick": 240,
-		"cars": [car], "time_ms": 1000, "remaining_ms": 0, "acks": [0, 0, 0, 0, 0, 0, 0, 0],
+		"v": Protocol.VERSION, "type": "race", "phase": phase, "tick": 540 + roundi(ms * 0.06),
+		"cars": [car], "time_ms": ms, "remaining_ms": maxi(0, -ms), "acks": acks,
 	}
 
 

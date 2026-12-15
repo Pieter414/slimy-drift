@@ -11,6 +11,21 @@ const TONES := {
 	"tide": ["7659ce", "ffbb94", "ff9650", "fff7bd", "ffdfbd", "ffa8af", "efacbb", "ffeaf8", "ffe3b3"],
 	"mesa": ["2280da", "9beefd", "ffed90", "fffbd7", "fff9e9", "c8edff", "edd4ba", "eeeafe", "ffedd0"],
 	"grove": ["1b154a", "887bcd", "91c1ff", "fffce6", "9d94da", "7568b4", "6e67b4", "afcaff", "cbdfff"],
+	"neon": ["10123b", "7d5ab7", "495ff3", "b3f6ff", "443a8d", "2d2462", "654d9b", "94a6ef", "a6caff"],
+	"sakura": ["5db5f1", "ffd7ca", "ffd6a6", "fff4de", "fff9ee", "ffdee8", "ffcfdc", "fff1fb", "fff4d9"],
+	"paris": ["8265be", "ffb483", "ff8d46", "fff3ac", "ffdfb2", "ff9ca8", "f4b197", "ffe5ee", "ffe5a8"],
+	"fuji": ["2367cc", "b3defb", "bdeaff", "fff8ce", "ffffff", "c6e3f9", "bad7f4", "d7e7ff", "ffefd7"],
+	"bali": ["2184dc", "85eeeb", "fff0a2", "fffde7", "fffdeb", "a2effc", "b1eafd", "fff4ec", "fff3c7"],
+	"monaco": ["4770d5", "a4d0f1", "ffdbb5", "fffbd4", "fff8de", "ddddee", "cbbcd5", "ffefff", "ffedca"],
+	"amalfi": ["1389db", "ffe4b3", "ffe28e", "fff6d8", "fff5d2", "f6d4bf", "fee1ca", "ffede6", "ffeca2"],
+}
+
+const WATER := {
+	"neon": ["234784", "101b40", "82dff8"],
+	"paris": ["4ea4be", "40558a", "fff4a5"],
+	"bali": ["45f4cf", "127cce", "fffed3"],
+	"monaco": ["22caf6", "064bb5", "fffbca"],
+	"amalfi": ["2adacf", "0069b5", "fff6dc"],
 }
 
 var light := DirectionalLight3D.new()
@@ -26,12 +41,18 @@ func build(scene: Scenery) -> void:
 	sky_material.set_shader_parameter("horizon", Color(tones[1]))
 	sky_material.set_shader_parameter("glow", Color(tones[2]))
 	sky_material.set_shader_parameter("disc", Color(tones[3]))
-	sky_material.set_shader_parameter("night", id == "grove")
+	sky_material.set_shader_parameter("night", id in ["grove", "neon"])
 	var direction := Vector3(-1., 0.235, -1.0)
 	if id == "mesa":
 		direction = Vector3(0.25, 0.33, -1.0)
 	if id == "grove":
 		direction = Vector3(0.136, 0.36, -1.0)
+	if id == "neon":
+		direction = Vector3(-.52, .49, -1.)
+	if id == "paris":
+		direction = Vector3(-.22, .22, -1.)
+	if id == "fuji":
+		direction = Vector3(.83, .42, -1.)
 	sky_material.set_shader_parameter("direction", direction.normalized())
 
 	var environment := Environment.new()
@@ -46,10 +67,10 @@ func build(scene: Scenery) -> void:
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
 	environment.fog_depth_begin = 15
-	environment.fog_depth_end = 500
+	environment.fog_depth_end = 500 if id in ["mesa", "grove"] else 750
 	environment.fog_depth_curve = 1.18
 	environment.fog_sky_affect = 0
-	environment.fog_light_color = Color(tones[6])
+	environment.fog_light_color = Color(tones[1] if id == "tide" else tones[6])
 	var sky_node := WorldEnvironment.new()
 	sky_node.name = "Sky"
 	sky_node.environment = environment
@@ -57,14 +78,20 @@ func build(scene: Scenery) -> void:
 
 	light.name = "KeyLight"
 	light.light_color = Color(tones[8])
-	light.light_energy = 0.60 if id == "grove" else 0.72
+	light.light_energy = 0.60 if id in ["grove", "neon"] else 0.72
+	if id == "fuji":
+		light.light_energy = .55
+		environment.ambient_light_energy = .47
+	if id in ["monaco", "amalfi"]:
+		light.light_energy = .64
+		environment.ambient_light_energy = .48
 	light.basis = Basis.looking_at(Vector3(0.7, -0.85, 0.42), Vector3.UP)
 	light.shadow_normal_bias = 0.85
 	light.shadow_bias = 0.035
 	light.directional_shadow_blend_splits = true
 	scene.root.add_child(light)
 	_clouds(scene, Color(tones[4]), Color(tones[5]))
-	if id == "tide":
+	if Terrain.has_water(id):
 		_water(scene)
 
 
@@ -72,9 +99,15 @@ func _water(scene: Scenery) -> void:
 	var water := MeshInstance3D.new()
 	water.name = "Lagoon"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(1300, 1300)
+	# Extend beyond the 1600 m drone far plane, including wide displays.
+	plane.size = Vector2(4000, 4000)
 	var surf := ShaderMaterial.new()
 	surf.shader = SURF
+	if WATER.has(scene.path.id):
+		var colors: Array = WATER[scene.path.id]
+		surf.set_shader_parameter("shallow", Color(colors[0]))
+		surf.set_shader_parameter("deep", Color(colors[1]))
+		surf.set_shader_parameter("glitter", Color(colors[2]))
 	plane.material = surf
 	water.mesh = plane
 	water.position = scene.path.center + Vector3.UP * Terrain.WATER_Y

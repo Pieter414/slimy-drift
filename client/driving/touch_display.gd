@@ -144,6 +144,13 @@ func _button(canvas: CanvasItem, key: String, extent: Vector2, active: bool) -> 
 			_text(canvas, gyro_caption, ORIGIN, 24, ink)
 		"left", "right":
 			_arrow(canvas, ORIGIN, Vector2.LEFT if key == "left" else Vector2.RIGHT, 23, ink)
+		"drift":
+			for x in [-46.0, -35.0]:
+				var trail := PackedVector2Array([
+					Vector2(x, 11), Vector2(x + 6, 4), Vector2(x, -4), Vector2(x + 6, -11)
+				])
+				canvas.draw_polyline(trail, ink if active else UI.HONEY, 3.5, true)
+			_text(canvas, "Drift", Vector2(13, 0), 22, ink)
 		"gas", "brake":
 			# Different pedal treads remain legible without relying on color.
 			var color := CORAL if key == "brake" and not active else ink

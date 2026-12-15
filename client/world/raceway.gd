@@ -13,6 +13,21 @@ const WHITE := Color("#fff9ed")
 const YELLOW := Color("#ffdc39")
 const MINT := Color("#57f4c6")
 
+# Road, racing curb and shoulder. The two bright edge markings stay legible
+# against pale snow and in the unlit sections of the night expressway.
+const PALETTES := {
+	"tide": ["484e68", "ff4672", "65a95c"],
+	"mesa": ["554f64", "ef4647", "c79049"],
+	"grove": ["3f425e", "17e1c1", "2a856e"],
+	"neon": ["202042", "38edff", "384673"],
+	"sakura": ["574e66", "ff4471", "78bf79"],
+	"paris": ["444461", "2467d8", "d3b9a0"],
+	"fuji": ["445e86", "ee363f", "e4f7ff"],
+	"bali": ["494662", "ff762b", "91cc49"],
+	"monaco": ["36394c", "f02f39", "3372a2"],
+	"amalfi": ["4f5366", "2194e1", "d4af82"],
+}
+
 var _path: Path
 var _road := Geometry.new()
 var _paint := Geometry.new()
@@ -23,19 +38,10 @@ var _grass: Color
 
 func build(scene: Scenery) -> ShaderMaterial:
 	_path = scene.path
-	match _path.id:
-		"tide":
-			_asphalt = Color("#484e68")
-			_stripe = Color("#ff4672")
-			_grass = Color("#65a95c")
-		"mesa":
-			_asphalt = Color("#554f64")
-			_stripe = Color("#ef4647")
-			_grass = Color("#c79049")
-		"grove":
-			_asphalt = Color("#3f425e")
-			_stripe = Color("#17e1c1")
-			_grass = Color("#2a856e")
+	var palette: Array = PALETTES[_path.id]
+	_asphalt = Color(palette[0])
+	_stripe = Color(palette[1])
+	_grass = Color(palette[2])
 	_props(scene)
 	_surface(scene)
 	for i in _path.count:
@@ -62,7 +68,8 @@ func _surface(scene: Scenery) -> void:
 	material.set_shader_parameter("asphalt", _asphalt)
 	material.set_shader_parameter("curb", _stripe)
 	material.set_shader_parameter("desert", _path.id == "mesa")
-	material.set_shader_parameter("night", _path.id == "grove")
+	material.set_shader_parameter("night", _path.id in ["grove", "neon"])
+	material.set_shader_parameter("expressway", _path.id == "neon")
 	var vertices := SurfaceTool.new()
 	vertices.begin(Mesh.PRIMITIVE_TRIANGLES)
 	vertices.set_material(material)
@@ -208,7 +215,7 @@ func _start(scene: Scenery) -> void:
 			var pos := Vector3((column - 12.5) * cell, .024, (row - 1) * cell)
 			_road.panel(pos, Vector3.RIGHT * cell * .5, Vector3.FORWARD * cell * .5, color)
 	for side in [-1, 1]:
-		for row in 4:
+		for row in 5:
 			var z := 5 + row * 6
 			_road.panel(Vector3(2.1 * side, .02, z - 2.2), Vector3(1.3, 0, 0), Vector3(0, 0, -.09), WHITE)
 			for x in [-1.22, 1.22]:

@@ -2,23 +2,24 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 )
 
 func TestRaceInputValidation(t *testing.T) {
-	valid := `{"v":3,"type":"input","seq":1,"steer":-0.35,"throttle":1,"handbrake":false}`
+	valid := `{"v":4,"type":"input","seq":1,"steer":-0.35,"throttle":1,"handbrake":false}`
 	if _, code := decode([]byte(valid)); code != "" {
 		t.Fatal(code)
 	}
 	for _, invalid := range []string{
-		`{"v":3,"type":"input","seq":0,"steer":0,"throttle":0,"handbrake":false}`,
-		`{"v":3,"type":"input","seq":1,"steer":0,"throttle":-2,"handbrake":false}`,
-		`{"v":3,"type":"input","seq":1,"steer":1.1,"throttle":0,"handbrake":false}`,
-		`{"v":3,"type":"input","seq":1,"steer":0,"throttle":1,"handbrake":false,"x":50}`,
-		`{"v":3,"type":"input","seq":1,"steer":0,"throttle":1}`,
-		`{"v":3,"type":"start","car":"grt"}`,
-		`{"v":3,"type":"reset","id":2}`,
+		`{"v":4,"type":"input","seq":0,"steer":0,"throttle":0,"handbrake":false}`,
+		`{"v":4,"type":"input","seq":1,"steer":0,"throttle":-2,"handbrake":false}`,
+		`{"v":4,"type":"input","seq":1,"steer":1.1,"throttle":0,"handbrake":false}`,
+		`{"v":4,"type":"input","seq":1,"steer":0,"throttle":1,"handbrake":false,"x":50}`,
+		`{"v":4,"type":"input","seq":1,"steer":0,"throttle":1}`,
+		`{"v":4,"type":"start","car":"grt"}`,
+		`{"v":4,"type":"reset","id":2}`,
 	} {
 		if _, code := decode([]byte(invalid)); code != "invalid_message" {
 			t.Errorf("accepted %s", invalid)
@@ -68,7 +69,7 @@ func TestGateRecovery(t *testing.T) {
 			r := race{track: track, laps: 2, phase: "racing"}
 			d := racer{previous: .999, body: track.grid(1)}
 			r.reset(&d)
-			if d.gates != 0 || d.pos.z != 5 || d.penaltyMS != 2000 {
+			if d.gates != 0 || math.Abs(d.pos.z-5) > 1e-9 || d.recoveries != 1 {
 				t.Fatal("recovery skipped the start")
 			}
 			steps := len(track.segments) / gateCount
@@ -89,9 +90,11 @@ func TestGateRecovery(t *testing.T) {
 					next := track.segments[((gate+1)%gateCount)*steps]
 					rawNext := float64((gate+1)%gateCount) / gateCount
 					d.previous = wrap(rawNext-.0001, 1)
-					d.penaltyMS = 0
-					d.pos = next.start.add(next.tangent.mul(.5))
-					d.lastPos = next.start.sub(next.tangent.mul(.5))
+					d.recoveries = 0
+					// A sharp bend can put the outer edge of the hoop more
+					// than half a metre from the outgoing segment's normal.
+					d.pos = next.start.add(next.tangent.mul(1.5))
+					d.lastPos = next.start.sub(next.tangent.mul(1.5))
 					d.y, d.lastY = next.height, next.height
 					switch mode {
 					case "wide":
@@ -108,7 +111,7 @@ func TestGateRecovery(t *testing.T) {
 						r.reset(&d)
 					}
 					if d.gates != gate+1 || d.pos != target.start || d.y != target.height ||
-						d.vel != (vec{}) || d.progress != raw || d.protect != 1.25 || d.penaltyMS != 2000 {
+						d.vel != (vec{}) || d.progress != raw || d.protect != 1.25 || d.recoveries != 1 {
 						t.Fatalf("%s recovery expected gate %d, got %+v", mode, gate, d)
 					}
 				}
@@ -138,7 +141,7 @@ func TestRaceLifecycle(t *testing.T) {
 	a, b := newPeer(), newPeer()
 	request := func(p *peer, fields string) {
 		t.Helper()
-		cmd, code := decode([]byte(`{"v":3,` + fields + `}`))
+		cmd, code := decode([]byte(`{"v":4,` + fields + `}`))
 		if code != "" {
 			t.Fatal(code)
 		}
@@ -169,7 +172,7 @@ func TestRaceLifecycle(t *testing.T) {
 	rejected(b, `"type":"settings","track":"grove","laps":1`, "host_only")
 	rejected(a, `"type":"settings","track":"grove","laps":0`, "invalid_track")
 	rejected(a, `"type":"settings","track":"missing","laps":1`, "invalid_track")
-	rejected(b, `"type":"car","car":"sprint","paint":8`, "invalid_car")
+	rejected(b, `"type":"car","car":"sprint","paint":9`, "invalid_car")
 	rejected(b, `"type":"car","car":"missing","paint":0`, "invalid_car")
 	rejected(a, `"type":"start"`, "not_ready")
 	const oldReady = `"type":"ready","ready":true,"track":"tide","laps":3`
@@ -200,10 +203,10 @@ func TestRaceLifecycle(t *testing.T) {
 	request(b, ready)
 	rejected(b, `"type":"start"`, "host_only")
 	request(a, `"type":"start"`)
-	if msg := readQueued(t, b); msg.Type != "room" || msg.Phase != "countdown" {
-		t.Fatal("missing countdown")
+	if msg := readQueued(t, b); msg.Type != "room" || msg.Phase != "intro" {
+		t.Fatal("missing flyover")
 	}
-	if msg := readQueued(t, b); msg.Type != "race" || msg.TimeMS != -3000 || len(msg.Cars) != 2 || msg.Cars[1].Mass != .75 {
+	if msg := readQueued(t, b); msg.Type != "race" || msg.TimeMS != -9000 || msg.RemainingMS != 9000 || len(msg.Cars) != 2 || msg.Cars[1].Mass != .75 {
 		t.Fatal("bad grid")
 	}
 	if got := l.handle(newPeer(), join, now); got != "race_active" {
@@ -212,20 +215,32 @@ func TestRaceLifecycle(t *testing.T) {
 	rejected(a, `"type":"rematch"`, "wrong_phase")
 	rejected(b, `"type":"car","car":"grt"`, "wrong_phase")
 
-	// Observe one whole countdown. The room switches phase on tick 180.
-	for tick := 1; tick <= countdownTicks; tick++ {
+	// The flyover cannot be skipped or used to preload inputs on the server.
+	request(a, `"type":"input","seq":10,"steer":0,"throttle":1,"handbrake":false`)
+	request(a, `"type":"reset"`)
+	if r.race.drivers[0].seq != 0 || r.race.cars[0].recoveries != 0 {
+		t.Fatal("accepted input during intro")
+	}
+	// Observe a full shared six-second flyover and three-second countdown.
+	for tick := 1; tick <= greenTick; tick++ {
 		l.advance()
 		for len(a.out) > 0 {
 			<-a.out
 		}
-		if tick == countdownTicks {
+		if tick == 360 {
+			if msg := readQueued(t, b); msg.Type != "room" || msg.Phase != "countdown" {
+				t.Fatal("countdown not announced after six seconds")
+			}
+		}
+		if tick == 540 {
 			if msg := readQueued(t, b); msg.Type != "room" || msg.Phase != "racing" {
 				t.Fatal("start not announced")
 			}
 		}
 		if tick%3 == 0 {
 			msg := readQueued(t, b)
-			if msg.Type != "race" || msg.Tick != tick || msg.Cars[0].Z != 5 {
+			if msg.Type != "race" || msg.Tick != tick || msg.Cars[0].Z != 5 ||
+				msg.TimeMS != tick*1000/60-9000 || tick < greenTick && msg.RemainingMS != -msg.TimeMS {
 				t.Fatalf("bad frame at tick %d", tick)
 			}
 		} else if len(b.out) > 0 {
@@ -244,8 +259,8 @@ func TestRaceLifecycle(t *testing.T) {
 	}
 	request(a, `"type":"reset"`)
 	request(a, `"type":"reset"`)
-	if d.penaltyMS != 2000 || d.vel.length() != 0 || d.pos.x != 0 {
-		t.Fatal("incorrect reset penalty or cooldown")
+	if d.recoveries != 1 || d.vel.length() != 0 || d.pos.x != 0 {
+		t.Fatal("incorrect recovery count or cooldown")
 	}
 
 	l.detach(a, now)
@@ -256,7 +271,7 @@ func TestRaceLifecycle(t *testing.T) {
 	if code := l.handle(back, command{Type: "resume", Token: a.seat.token}, now); code != "" {
 		t.Fatal(code)
 	}
-	if r.race.drivers[0].seq != 0 || d.penaltyMS != 2000 || r.host != 2 || r.race.cars[0] != d {
+	if r.race.drivers[0].seq != 0 || d.recoveries != 1 || r.host != 2 || r.race.cars[0] != d {
 		t.Fatal("reconnection lost race state or stole host")
 	}
 	for _, kind := range []string{"welcome", "room", "race"} {
@@ -265,24 +280,25 @@ func TestRaceLifecycle(t *testing.T) {
 		}
 	}
 
-	// Give both cars the final gate at the same tick. The reset penalty
-	// determines placement even though the penalized car has a lower ID.
-	for _, driver := range r.race.cars[:2] {
+	// The driver who recovered still wins if they arrive first.
+	for i, driver := range r.race.cars[:2] {
 		driver.gates, driver.previous = gateCount, .9999
-		driver.pos = vec{float64(driver.seat.id*5 - 7), .05}
+		driver.pos = vec{float64(driver.seat.id*5 - 7), .05 + float64(i)*.1}
 		driver.vel = vec{0, -12}
 	}
 	l.advance()
 	results := r.race.snapshot()
-	if results.Phase != "results" || results.Cars[0].Place != 2 || results.Cars[1].Place != 1 ||
-		results.Cars[0].FinishMS-results.Cars[1].FinishMS != 2000 {
-		t.Fatal("finish time or penalty ignored")
+	if results.Phase != "results" || results.Cars[0].Place != 1 || results.Cars[1].Place != 2 ||
+		results.Cars[0].Recoveries != 1 || results.Cars[1].Recoveries != 0 ||
+		results.Cars[0].FinishMS >= results.Cars[1].FinishMS || results.Cars[1].FinishMS > results.TimeMS {
+		t.Fatalf("rankings must use crossing time, got %+v", results.Cars)
 	}
 	rejected(back, `"type":"rematch"`, "host_only")
 	request(b, `"type":"rematch"`)
-	if r.race != nil || back.seat.ready || b.seat.ready || r.host != 2 {
+	if r.race != nil || back.seat.ready || b.seat.ready || r.host != 2 || r.revision != 1 {
 		t.Fatal("bad rematch")
 	}
+	rejected(back, ready, "settings_changed")
 }
 
 func TestRaceHorns(t *testing.T) {
@@ -310,7 +326,7 @@ func TestRaceHorns(t *testing.T) {
 		for _, listener := range []*peer{a, b} {
 			if audible {
 				msg := readQueued(t, listener)
-				if msg.Type != "horn" || msg.Version != 3 || msg.ID != p.seat.id || msg.RaceFrame != nil {
+				if msg.Type != "horn" || msg.Version != version || msg.ID != p.seat.id || msg.RaceFrame != nil {
 					t.Fatalf("incorrect horn event %+v", msg)
 				}
 			}
@@ -329,19 +345,22 @@ func TestRaceHorns(t *testing.T) {
 	send(a, command{Type: "start"})
 	drain()
 	r := room.race
-	horn(a, true) // Countdown starts at tick zero.
+	horn(a, false)
+	r.tick = introTicks - 1
+	r.step()
+	horn(a, true)
 	horn(a, false)
 	horn(b, true)
-	r.tick = 59
+	r.tick += 59
 	horn(a, false)
 	r.tick++
 	horn(a, true)
 
-	r.tick = countdownTicks - 1
+	r.tick = greenTick - 1
 	horn(b, true)
 	r.step()
 	horn(b, false)
-	if r.snapshot().RemainingMS != room.laps*240_000 {
+	if r.snapshot().RemainingMS != room.laps*lapTimeMS {
 		t.Fatal("unexpected deadline at green")
 	}
 	horn(a, true)
@@ -366,12 +385,155 @@ func TestRaceHorns(t *testing.T) {
 }
 
 func TestRaceTimeout(t *testing.T) {
-	r := race{track: tracks[defaultTrack], phase: "racing", tick: countdownTicks + 60*lapTimeMS/1000 - 1, deadlineMS: lapTimeMS, laps: 1}
+	r := race{track: tracks[defaultTrack], phase: "racing", tick: greenTick + 60*lapTimeMS/1000 - 1, deadlineMS: lapTimeMS, laps: 1}
 	s := seat{id: 1, owner: newPeer(), car: cars[defaultCar]}
 	r.cars[0] = &racer{body: r.track.grid(1), seat: &s, previous: .99}
 	r.step()
 	if r.phase != "results" || r.cars[0].finishMS != -1 || r.snapshot().RemainingMS != 0 {
 		t.Fatal("race did not time out")
+	}
+}
+
+func TestPhotoFinish(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		z      float64
+		winner int
+	}{
+		{"lower ID first", .051, 1},
+		{"higher ID first", .049, 2},
+		{"exact tie", .05, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, room, _ := lobbyPlayers(t, 2)
+			readyAll(room)
+			if reason := room.start(); reason != "" {
+				t.Fatal(reason)
+			}
+			r := room.race
+			r.tick, r.phase = greenTick+600, "racing"
+			for i, z := range []float64{.05, tc.z} {
+				d := r.cars[i]
+				d.gates, d.previous = gateCount*r.laps, .99999
+				d.pos.z, d.vel.z = z, -12
+			}
+			r.cars[tc.winner-1].recoveries = 10
+			r.step()
+			results := r.snapshot()
+			if results.Phase != "results" || results.Cars[0].FinishMS != 10_004 ||
+				results.Cars[1].FinishMS != 10_004 || results.Cars[tc.winner-1].Place != 1 ||
+				results.Cars[2-tc.winner].Place != 2 {
+				t.Fatalf("a sub-millisecond finish was ranked incorrectly: %+v", results.Cars)
+			}
+		})
+	}
+}
+
+func TestSpectatorResultsAndNextRace(t *testing.T) {
+	now := time.Now()
+	l, room, players := lobbyPlayers(t, 3)
+	code := room.code
+	readyAll(room)
+	if reason := room.start(); reason != "" {
+		t.Fatal(reason)
+	}
+	r := room.race
+	r.tick, r.phase = greenTick+600+2, "racing"
+	winner := r.cars[0]
+	winner.gates, winner.previous = gateCount*r.laps, .9999
+	winner.pos.z, winner.vel.z = .05, -12
+	winner.assist, winner.steer = -.4, .05
+	for _, p := range players {
+		for len(p.out) > 0 {
+			<-p.out
+		}
+	}
+	l.advance()
+	won := readQueued(t, players[0])
+	if won.Phase != "racing" || won.RemainingMS != 30000 || won.Cars[0].FinishMS <= 0 ||
+		won.Cars[0].Place != 1 || won.Cars[0].Assist != 0 || won.Cars[0].Steer != 0 || won.Cars[1].FinishMS != 0 {
+		t.Fatal("first finish did not start the 30 second spectator window")
+	}
+	pushInput(room, winner.seat, 1, 1, 1, true)
+	room.drive(winner.seat, command{Type: "reset"})
+	room.drive(winner.seat, command{Type: "horn"})
+	pushInput(room, r.cars[1].seat, 1, 1, 0, false)
+	for range 3 {
+		l.advance()
+	}
+	next := readQueued(t, players[0])
+	if next.Type != "race" || next.Cars[0] != won.Cars[0] || next.Cars[1].Z >= won.Cars[1].Z ||
+		next.Acks[0] != 0 || next.Acks[1] != 1 {
+		t.Fatal("a finished driver moved, honked or missed the remaining race")
+	}
+	if room.action(winner.seat, command{Type: "rematch"}) != "wrong_phase" {
+		t.Fatal("winner ended the race early")
+	}
+	resumeWinner := func(phase string) event {
+		t.Helper()
+		token := players[0].seat.token
+		l.detach(players[0], now)
+		players[0] = newPeer()
+		if reason := l.handle(players[0], command{Type: "resume", Token: token}, now); reason != "" {
+			t.Fatal(reason)
+		}
+		welcome, state, frame := readQueued(t, players[0]), readQueued(t, players[0]), readQueued(t, players[0])
+		if welcome.ID != 1 || state.Host != 2 || state.Phase != phase || frame.Phase != phase ||
+			len(state.Players) != 3 || state.Code != code || frame.Cars[0].FinishMS != won.Cars[0].FinishMS {
+			t.Fatal("reconnect lost the winner, host or scoreboard")
+		}
+		return frame
+	}
+	resumeWinner("racing")
+
+	// The second finisher does not extend the grace period. The final
+	// active driver becomes a DNF at the original deadline.
+	r.tick += 120
+	second := r.cars[1]
+	second.gates, second.previous = gateCount*r.laps, .9999
+	second.pos.z, second.vel.z = .08, -14
+	r.step()
+	if second.finishMS <= winner.finishMS || r.deadlineMS != won.TimeMS+30_000 {
+		t.Fatal("second finish moved the deadline or changed winner")
+	}
+	r.tick = won.Tick + 30*60 - 2
+	r.step()
+	if r.phase != "racing" || r.cars[2].finishMS != 0 {
+		t.Fatal("timed out too early")
+	}
+	l.advance()
+	if state := readQueued(t, players[0]); state.Phase != "results" {
+		t.Fatal("results transition missing")
+	}
+	results := readQueued(t, players[0])
+	if results.RemainingMS != 0 || results.Cars[0].Place != 1 || results.Cars[1].Place != 2 ||
+		results.Cars[2].Place != 3 || results.Cars[2].FinishMS != -1 {
+		t.Fatalf("wrong final standings: %+v", results.Cars)
+	}
+	for range 600 {
+		l.advance()
+	}
+	if len(players[0].out) != 0 || room.race != r || room.code != code || r.tick != results.Tick {
+		t.Fatal("scoreboard expired or sent redundant snapshots")
+	}
+	if final := resumeWinner("results"); final.Tick != results.Tick || final.Cars[2].FinishMS != -1 {
+		t.Fatal("returning spectator lost the final leaderboard")
+	}
+
+	host := players[1].seat
+	if room.action(host, command{Type: "rematch"}) != "" || len(l.sessions) != 3 ||
+		room.race != nil || room.code != code || room.occupancy() != 3 {
+		t.Fatal("rematch removed seats or changed rooms")
+	}
+	if room.action(host, command{Type: "settings", Track: "grove", Laps: 2}) != "" ||
+		room.action(winner.seat, command{Type: "car", Car: "bison"}) != "" {
+		t.Fatal("could not change course and car after the race")
+	}
+	readyAll(room)
+	if room.start() != "" || room.race.phase != "intro" || room.race.tick != 0 ||
+		room.race.track.ID != "grove" || room.race.laps != 2 || room.race.cars[0].seat.car.ID != "bison" ||
+		room.race.cars[0].finishMS != 0 || room.race.drivers[1].seq != 0 {
+		t.Fatal("new race did not use a fresh grid with the updated selections")
 	}
 }
 
@@ -388,7 +550,7 @@ func TestRaceDeparture(t *testing.T) {
 			if code := r.start(); code != "" {
 				t.Fatal(code)
 			}
-			r.race.tick = countdownTicks
+			r.race.tick = greenTick
 			r.race.phase = "racing"
 			driver := r.race.cars[0]
 			driver.vel = vec{1, -30}

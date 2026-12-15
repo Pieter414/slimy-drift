@@ -84,11 +84,13 @@ func _layout() -> void:
 	for mode in Layout.Mode.size():
 		var normal := Layout.touch_bounds(VIEW, base, mode, 50)
 		_check(normal[0].position.x == 80 and normal[1].end == Vector2(1072, 656), "Default margins")
-		for safe in [base, Vector4(98, 46, 98, 46)]:
+		for safe in [base, Vector4(98, 46, 98, 46), Vector4(98, 61, 98, 61), Vector4(98, 86, 98, 86)]:
 			for amount in [0, 50, 100]:
 				var bounds := Layout.touch_bounds(VIEW, safe, mode, amount)
 				var areas := Layout.areas(bounds, mode)
-				_check(not areas.has("drift"), "No permanent Drift button")
+				_check(bounds[0].position.y >= safe.y + 252, "Map and FPS clear home indicator layout")
+				_check(bounds[1].position.y >= safe.y + 323, "Five standings rows fit above speed and pedals")
+				_check(areas.has("drift") and areas.drift.size.y >= 55, "Drift fits every layout")
 				_check(bounds[0].position.x >= safe.x and bounds[1].end.x <= VIEW.x - safe.z,
 					"Respect cutouts")
 				_check(bounds[0].end.y <= VIEW.y - safe.w and bounds[1].end.y <= VIEW.y - safe.w,
@@ -112,6 +114,10 @@ func _buttons() -> void:
 	_touch(4, ROAD, false)
 	_touch(0, _center("left"))
 	_touch(1, _center("gas"))
+	_touch(2, _center("drift"))
+	_check(_pad.axes == Vector2(-1, 1) and _pad.drifting, "Dedicated drift with steering and gas")
+	_touch(2, _center("drift"), false)
+	_check(not _pad.drifting and _pad.axes == Vector2(-1, 1), "Release only drift")
 	_touch(2, ROAD)
 	_check(_pad.axes == Vector2(-1, 1) and _pad.drifting, "Three independent touches")
 	_drag(0, _center("right"))
@@ -134,6 +140,8 @@ func _buttons() -> void:
 	_touch(6, _center("brake"))
 	_touch(7, _center("reset"))
 	_touch(8, ROAD)
+	_touch(10, _center("drift"))
+	_check(not _pad._display._pads.drift.visible, "Hide the button when a teammate owns drift")
 	_touch(9, _center("horn"))
 	_check(_pad.axes == Vector2.ZERO and not _pad.drifting, "Block unassigned actions")
 	_check(_horns == 2 and _rescues == 1, "Shared horn, restricted recovery")

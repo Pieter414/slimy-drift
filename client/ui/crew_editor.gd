@@ -61,6 +61,8 @@ func open(players: Array, mode: String, version: int, host: bool) -> void:
 	%Teams.columns = 1 if single else 2
 	%Panel.custom_minimum_size.x = 590 if single else 1070
 	%Hint.custom_minimum_size.y = 52 if single else 28
+	%CrewScroll.scroll_vertical = 0
+	%CrewScroll.custom_minimum_size.y = 248 if _teams.size() <= 2 else 430
 	_display()
 	show()
 
@@ -223,7 +225,10 @@ func gamepad_default() -> Control:
 
 
 func gamepad_cycle(direction: int) -> void:
-	if not editable or (_selected and _column > 0):
+	if not editable:
+		%CrewScroll.scroll_vertical += direction * 190
+		return
+	if _selected and _column > 0:
 		return
 	var focus := get_viewport().gui_get_focus_owner()
 	for group in _teams:

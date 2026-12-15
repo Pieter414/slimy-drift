@@ -9,29 +9,29 @@ import (
 )
 
 func TestDecode(t *testing.T) {
-	cmd, errCode := decode([]byte(`{"v":3,"type":"join","name":"  ねこ Mia  ","code":" abcd23 "}`))
+	cmd, errCode := decode([]byte(`{"v":4,"type":"join","name":"  ねこ Mia  ","code":" abcd23 "}`))
 	if errCode != "" || cmd.Name != "ねこ Mia" || cmd.Code != "ABCD23" {
 		t.Fatalf("unexpected normalization: %+v, %s", cmd, errCode)
 	}
 	for _, tc := range []struct{ raw, want string }{
-		{`{"v":2,"type":"wave"}`, "version_mismatch"},
-		{`{"v":3,"type":"ready"}`, "invalid_message"},
-		{`{"v":3,"type":"ready","ready":null}`, "invalid_message"},
-		{`{"v":3,"type":"ready","ready":false}`, ""},
-		{`{"v":3,"type":"ready","ready":true,"id":2}`, "invalid_message"},
-		{`{"v":3,"type":"wave","token":"abc"}`, "invalid_message"},
-		{`{"v":3,"type":"horn"}`, ""},
-		{`{"v":3,"type":"horn","id":2}`, "invalid_message"},
-		{`{"v":3,"type":"horn","seq":3}`, "invalid_message"},
-		{`{"v":3,"type":"create","name":" "}`, "invalid_name"},
-		{`{"v":3,"type":"create","name":"a\nb"}`, "invalid_name"},
-		{`{"v":3,"type":"create","name":"a\u202eb"}`, "invalid_name"},
-		{`{"v":3,"type":"create","name":"abcdefghijklmnopq"}`, "invalid_name"},
-		{`{"v":3,"type":"join","name":"a","code":"ABC01Z"}`, "invalid_code"},
-		{`{"v":3,"type":"join","name":"a","code":"AA"}`, "invalid_code"},
-		{`{"v":3,"type":"unknown"}`, "invalid_message"},
-		{`{"v":3,"type":"wave"}{}`, "invalid_message"},
-		{`{"v":3`, "invalid_message"},
+		{`{"v":3,"type":"wave"}`, "version_mismatch"},
+		{`{"v":4,"type":"ready"}`, "invalid_message"},
+		{`{"v":4,"type":"ready","ready":null}`, "invalid_message"},
+		{`{"v":4,"type":"ready","ready":false}`, ""},
+		{`{"v":4,"type":"ready","ready":true,"id":2}`, "invalid_message"},
+		{`{"v":4,"type":"wave","token":"abc"}`, "invalid_message"},
+		{`{"v":4,"type":"horn"}`, ""},
+		{`{"v":4,"type":"horn","id":2}`, "invalid_message"},
+		{`{"v":4,"type":"horn","seq":3}`, "invalid_message"},
+		{`{"v":4,"type":"create","name":" "}`, "invalid_name"},
+		{`{"v":4,"type":"create","name":"a\nb"}`, "invalid_name"},
+		{`{"v":4,"type":"create","name":"a\u202eb"}`, "invalid_name"},
+		{`{"v":4,"type":"create","name":"abcdefghijklmnopq"}`, "invalid_name"},
+		{`{"v":4,"type":"join","name":"a","code":"ABC01Z"}`, "invalid_code"},
+		{`{"v":4,"type":"join","name":"a","code":"AA"}`, "invalid_code"},
+		{`{"v":4,"type":"unknown"}`, "invalid_message"},
+		{`{"v":4,"type":"wave"}{}`, "invalid_message"},
+		{`{"v":4`, "invalid_message"},
 		{"\xff", "invalid_message"},
 	} {
 		if _, got := decode([]byte(tc.raw)); got != tc.want {
@@ -93,10 +93,20 @@ func TestStaleSocketCannotMutateOrRemoveSeat(t *testing.T) {
 }
 
 func TestConcurrentJoinsRespectCapacity(t *testing.T) {
+	for _, mode := range []string{classic, pairs, trios} {
+		t.Run(mode, func(t *testing.T) { checkConcurrentJoins(t, mode) })
+	}
+}
+
+func checkConcurrentJoins(t *testing.T, mode string) {
 	l := newLobby(1, maxPlayers)
 	now := time.Now()
 	host := newPeer()
 	l.handle(host, command{Type: "create", Name: "Host"}, now)
+	r := host.seat.room
+	if reason := r.action(host.seat, propose(r, mode, true)); reason != "" {
+		t.Fatal(reason)
+	}
 	if got := l.handle(newPeer(), command{Type: "create", Name: "Other"}, now); got != "server_full" {
 		t.Fatal("room cap bypassed")
 	}
@@ -124,7 +134,11 @@ func TestConcurrentJoinsRespectCapacity(t *testing.T) {
 		}
 		seen[id] = true
 	}
-	if len(seen) != maxPlayers || len(l.sessions) != maxPlayers {
+	want := 20
+	if mode == classic {
+		want = 10
+	}
+	if len(seen) != want || len(l.sessions) != want || r.capacity(mode) != want {
 		t.Fatal("incorrect room size")
 	}
 }

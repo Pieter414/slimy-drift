@@ -3,6 +3,7 @@ extends Node
 signal changed
 
 const Data := preload("res://client/game/catalog.gd")
+const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const PATH := "user://driver.cfg"
 const FPS_LIMITS := [30, 60, 90, 120, 0]
@@ -32,6 +33,7 @@ var show_fps := false
 var effects := true
 var camera := 0
 var mirror := true
+var tutorial_seen := false
 var adaptive := true
 var shake := true
 var touch := 0
@@ -56,14 +58,14 @@ var _shadow_quality := -1
 
 # Bounds also describe the on-disk settings schema. Unknown entries survive upgrades.
 const LIMITS := {
-	"paint": [0, 7], "laps": [1, 5], "rivals": [0, 7], "difficulty": [0, 2],
+	"paint": [0, 8], "laps": [1, 5], "rivals": [0, Crew.MAX_CARS - 1], "difficulty": [0, 2],
 	"quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
 	"camera": [0, 2], "touch": [0, 2], "sensitivity": [50, 150], "deadzone": [0, 45],
 	"mobile_control": [0, 4], "touch_inset": [0, 100], "gyro_lock": [12, 50],
 	"master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
 }
 const TOGGLES := [
-	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive"
+	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive", "tutorial_seen"
 ]
 
 

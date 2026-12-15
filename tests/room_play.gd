@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	root.get_node("Profile").tutorial_seen = true
 	_host = root.get_node("GameSession")
 	root.add_child(_friend)
 	_host.error_received.connect(_errors.append)
@@ -68,6 +69,10 @@ func _run() -> void:
 	if loading.visible or lobby.visible or race.circuit != prepared or race._roster.size() != 2:
 		_fail("reuse prepared circuit")
 		return
+	race._skip_intro()
+	if race._sim.frame.phase != "intro" or not race._flight.visible or race._flight._skip.visible or race.get_node("%Controls").visible:
+		_fail("shared tour is unskippable")
+		return
 	if not await _until("green light", func(): return race._sim.frame.phase == "racing"):
 		return
 	_game._back()
@@ -99,7 +104,7 @@ func _run() -> void:
 
 
 func _until(step: String, condition: Callable) -> bool:
-	var deadline := Time.get_ticks_msec() + 8000
+	var deadline := Time.get_ticks_msec() + 15000
 	while _errors.is_empty() and not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	if not _errors.is_empty() or not condition.call():

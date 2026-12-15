@@ -21,11 +21,18 @@ floppy slime co-drivers original. There are no guardrails.
   and touch artwork cached. Move markers and knobs by transform and check
   frame times during continuous steering. Never store network credentials
   or tokens in the profile.
+- Project driver tags from the rendered camera and interpolated car pose.
+  Keep the minimap free of names. Use the standings for driver order and
+  keep the spectator target separate from the local seat and its results.
+  In a room only the host can return the group to setup. A rematch must
+  preserve the invite code, crew and previous finish board.
 - `client/network/` owns the GameSession autoload, endpoint selection, reconnection
   and validation. Update both endpoints, tests and [the protocol](docs/protocol.md)
   together. Preserve compatibility or bump the protocol version.
 - `server/` owns membership, identity, readiness, the 60 Hz simulation and race
-  results. Accept input only from the owning seat. Keep broadcasts within a
+  results. Keep Classic and solo at 10 cars and shared rooms at 20 seats.
+  First to cross wins. Recoveries count without adding time. Accept input
+  only from the owning seat. Keep broadcasts within a
   room, network I/O outside room locks and all per-peer queues bounded.
 - A seat owns input. Its captain's ID identifies the car. Keep the six actions,
   splits and disconnect rules in `server/crew.go` and `client/game/crew.gd`
@@ -36,7 +43,9 @@ floppy slime co-drivers original. There are no guardrails.
   effects and slime reactions independent of the authoritative simulation.
 - Both sides read `server/data/`. Edit the plans in `tools/generate_tracks.py`
   and run it to rebuild the track JSON. Rendering lives in `client/world/`.
-  Re-bake after changing scenery. Keep procedural fallback working.
+  Track previews, three flyover shots, and a distinct original song keyed
+  by track ID accompany every route. Re-bake after changing scenery.
+  Keep procedural fallback working.
 - `client/vehicles/` builds meshes. `tools/compose.py` renders the audio library.
   Preserve licenses for fonts and third-party code. Treat `addons/godot_ai/`
   and `.agents/skills/` as pinned upstream files.

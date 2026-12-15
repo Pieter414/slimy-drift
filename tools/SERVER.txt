@@ -20,7 +20,7 @@ The executable reads process environment variables at startup.
                     proxy that overwrites X-Real-IP and X-Forwarded-Proto.
   MAX_CONNECTIONS   Default 512
   MAX_ROOMS         Default 128
-  ROOM_CAPACITY     Players per room, 2 through 8, default 8
+  ROOM_CAPACITY     Seat limit, 2 through 20, default 20 (Classic caps at 10)
 
 See docs/deployment.md and docs/protocol.md in the matching source release
 for proxy configuration, monitoring and multiplayer protocol details.

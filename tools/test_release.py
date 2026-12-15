@@ -15,7 +15,7 @@ from tools import project as build, release
 
 def project(endpoint=b""):
     data = b"ECFG" + struct.pack("<I", 2)
-    for name, value in ((b"application/config/version", b"0.3.0"),
+    for name, value in ((b"application/config/version", b"0.4.0"),
                         (b"slimmy/network/server_url", endpoint)):
         variant = struct.pack("<II", 4, len(value)) + value + b"\0" * (-len(value) % 4)
         data += struct.pack("<I", len(name)) + name + struct.pack("<I", len(variant)) + variant
@@ -49,7 +49,7 @@ class ReleaseTest(unittest.TestCase):
         for changes in ({"project.binary": project(b"wss://private.invalid/ws")},
                         {"server/data/cars.json": b"[]"}, {"local/key.keystore": b"private"}):
             with self.assertRaises(ValueError):
-                release.check_client(self.assets | changes, "v0.3.0")
+                release.check_client(self.assets | changes, "v0.4.0")
         with self.assertRaises(ValueError):
             release.check_client(self.assets, "v1.0.0")
         with self.assertRaises(ValueError):
@@ -113,8 +113,8 @@ class ReleaseTest(unittest.TestCase):
 
         write("release/SlimmyDrift-v0.1.0-web.zip")
         with patch.object(release.subprocess, "check_output", go):
-            release.package("v0.3.0", self.root, self.out)
-        prefix = str(self.out / "SlimmyDrift-v0.3.0-")
+            release.package("v0.4.0", self.root, self.out)
+        prefix = str(self.out / "SlimmyDrift-v0.4.0-")
         self.assertEqual(mac.read_bytes(), Path(prefix + "macos.zip").read_bytes())
         self.assertEqual(apk.read_bytes(), Path(prefix + "android-debug.apk").read_bytes())
         with zipfile.ZipFile(prefix + "web.zip") as web:

@@ -10,8 +10,8 @@ const ALL := GAS | BRAKE | LEFT | RIGHT | DRIFT | RECOVER
 const BITS := [GAS, BRAKE, LEFT, RIGHT, DRIFT, RECOVER]
 const LABELS := ["Gas", "Brake", "Left", "Right", "Drift", "Recover"]
 const MODES := ["classic", "pairs", "trios"]
-const PAIRS := [[], [1], [2], [3], [2, 2], [2, 3], [2, 2, 2], [2, 2, 3], [2, 2, 2, 2]]
-const TRIOS := [[], [1], [2], [3], [2, 2], [2, 3], [3, 3], [2, 2, 3], [2, 3, 3]]
+const MAX_CARS := 10
+const MAX_PLAYERS := MAX_CARS * 2
 
 
 static func label(mask: int) -> String:
@@ -22,15 +22,27 @@ static func label(mask: int) -> String:
 	return " · ".join(parts)
 
 
+static func capacity(mode: String) -> int:
+	if mode not in MODES:
+		return 0
+	return MAX_CARS if mode == "classic" else MAX_PLAYERS
+
+
 static func sizes(mode: String, count: int) -> Array:
-	if mode not in MODES or count < 1 or count > 8:
+	if count < 1 or count > capacity(mode):
 		return []
-	if mode == "classic":
-		var single := []
-		single.resize(count)
-		single.fill(1)
-		return single
-	return (PAIRS[count] if mode == "pairs" else TRIOS[count]).duplicate()
+	# Keep in step with nextGroup in server/crew.go. Avoid stranding a
+	# driver alone by using a trio for the last three seats in Pairs.
+	var groups := []
+	while count > 0:
+		var amount := 2
+		if mode == "classic" or count == 1:
+			amount = 1
+		elif count == 3 or (mode == "trios" and count % 3 == 0):
+			amount = 3
+		groups.append(amount)
+		count -= amount
+	return groups
 
 
 static func valid(mode: String, assignments: Array) -> bool:
@@ -42,7 +54,7 @@ static func valid(mode: String, assignments: Array) -> bool:
 	for a in assignments:
 		if (
 			a is not Dictionary or a.get("id") is not int or a.get("team") is not int
-			or a.get("controls") is not int or a.id < 1 or a.id > 8 or a.id in captains
+			or a.get("controls") is not int or a.id < 1 or a.id > MAX_PLAYERS or a.id in captains
 			or a.controls < 1 or a.controls > ALL
 		):
 			return false
@@ -121,8 +133,41 @@ static func cars(players: Array) -> Array[Dictionary]:
 				names.append(p.get("name", "Player %d" % p.id))
 				car.online = car.online or p.online
 		car.name = " + ".join(names)
+		car.member_names = names
 		car.members = members
 		result.append(car)
+	return result
+
+
+## Key every label by the captain's stable seat, even after a pass or disconnect.
+## Keep the individual names intact. A driver can type a plus sign themselves.
+static func display_names(cars_in_race: Array, compact := false) -> Dictionary:
+	var labels := {}
+	for car in cars_in_race:
+		var title: String = car.name
+		if compact and car.has("member_names") and car.member_names.size() > 1:
+			var parts: PackedStringArray = car.member_names.duplicate()
+			for i in parts.size():
+				parts[i] = parts[i].left(5 if parts.size() == 2 else 3)
+			title = "+".join(parts)
+		labels[car.id] = title
+	return distinct_names(labels)
+
+
+## Disambiguate after each display's shortening. Someone may have typed the
+## exact label we just generated, e.g. "#1 Pip" alongside two players named Pip.
+static func distinct_names(labels: Dictionary) -> Dictionary:
+	var result := labels.duplicate()
+	var used := {}
+	var repeated := {}
+	for title in labels.values():
+		if used.has(title):
+			repeated[title] = true
+		used[title] = true
+	if not repeated.is_empty():
+		for id in labels:
+			if repeated.has(labels[id]) or labels[id].begins_with("#"):
+				result[id] = "#%d %s" % [id, labels[id]]
 	return result
 
 

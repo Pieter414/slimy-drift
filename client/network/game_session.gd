@@ -32,7 +32,11 @@ var revision := 0
 var ping_ms := -1
 var snapshot := {}
 var sequence := 0
+var finished: bool:
+	get:
+		return _finished
 
+var _finished := false
 var _socket: WebSocketPeer
 var _url := ""
 var _opening_message := {}
@@ -110,6 +114,9 @@ func set_circuit(track: String, count: int) -> void:
 
 func set_rules(new_mode: String, enable_adaptive: bool) -> void:
 	if state == "in_room" and is_host() and phase == "lobby":
+		if new_mode == "classic" and players.size() > Crew.MAX_CARS:
+			error_received.emit(Protocol.ERROR_MESSAGES.too_many_players)
+			return
 		_send({"type": "rules", "mode": new_mode, "adaptive": enable_adaptive, "revision": revision})
 
 
@@ -136,7 +143,7 @@ func rematch() -> void:
 
 
 func drive(throttle: float, steer: float, handbrake: bool) -> int:
-	if state != "in_room" or phase != "racing":
+	if state != "in_room" or phase != "racing" or finished:
 		return 0
 	var mask := control_mask()
 	var axes := Crew.masked(Vector2(steer, throttle), mask)
@@ -149,7 +156,7 @@ func drive(throttle: float, steer: float, handbrake: bool) -> int:
 
 
 func reset_car() -> void:
-	if state == "in_room" and phase == "racing" and control_mask() & Crew.RECOVER:
+	if state == "in_room" and phase == "racing" and not finished and control_mask() & Crew.RECOVER:
 		_send({"type": "reset"})
 
 
@@ -169,7 +176,7 @@ func wave() -> void:
 
 
 func honk() -> void:
-	if state == "in_room" and phase in ["countdown", "racing"]:
+	if state == "in_room" and phase in ["countdown", "racing"] and not finished:
 		_send({"type": "horn"})
 
 
@@ -376,6 +383,7 @@ func _receive(message: Variant) -> void:
 			if phase == "lobby":
 				snapshot = {}
 				sequence = 0
+				_finished = false
 			# A room announcement precedes the first race frame, including
 			# results. Roster changes alone must not keep a stalled race alive.
 			if phase == "lobby" or (phase == "results" and snapshot.get("phase") == "results"):
@@ -391,11 +399,18 @@ func _receive(message: Variant) -> void:
 			if state == "in_room":
 				state_changed.emit()
 		"race":
-			if state != "in_room" or not Protocol.valid_snapshot(message) or not _matches_roster(message):
+			if (
+				state != "in_room" or message.get("phase") != phase
+				or not Protocol.valid_snapshot(message) or not _matches_roster(message)
+			):
 				_fail("invalid_message")
 				return
 			snapshot = message
-			phase = message.phase
+			var own_car := team_id()
+			for car in message.cars:
+				if car.id == own_car:
+					_finished = car.finish_ms != 0
+					break
 			_snapshot_deadline = 0 if phase == "results" else Time.get_ticks_msec() + SNAPSHOT_TIMEOUT_MS
 			_resume_deadline = 0
 			snapshot_received.emit(message)
@@ -490,6 +505,7 @@ func _reset() -> void:
 	revision = 0
 	snapshot = {}
 	sequence = 0
+	_finished = false
 	players.clear()
 	state = "idle"
 	_clear_ping()

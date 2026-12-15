@@ -29,7 +29,7 @@ static func spawn(position: Vector2, yaw: float) -> Dictionary:
 		"spin": 0.0, "stun": 0.0, "protect": 0.0, "crash": 0.0,
 		"drifting": 0.0, "braking": false, "hits": 0, "mass": 1.0,
 		"drift": 0, "lap": 1, "checkpoint": 0, "gate": 0, "progress": 0.0,
-		"penalty_ms": 0, "finish_ms": 0, "place": 1,
+		"recoveries": 0, "finish_ms": 0, "place": 1,
 		"_gates": 0, "_previous": 0.99, "_points": 0.0, "_reset_wait": 0.0,
 	}
 
@@ -230,6 +230,7 @@ static func update_progress(s: Dictionary, track: Dictionary, near: Dictionary, 
 				return false
 			s._gates += 1
 			s.gate = s._gates % GATES
+			s._crossing = t
 	s._previous = raw
 	var cleared := maxi(0, s._gates - 1)
 	s.lap = mini(laps, 1 + floori(float(cleared) / GATES))
@@ -262,7 +263,7 @@ static func reset_car(s: Dictionary, track: Dictionary, automatic := false) -> v
 	s.braking = false
 	s.progress = float(cleared) / GATES
 	s.protect = 1.25
-	s.penalty_ms += 2000
+	s.recoveries += 1
 	s._reset_wait = 2.0
 	s._previous = progress(path, near)
 
@@ -317,6 +318,14 @@ static func ramp_boost_limit(mass: float) -> float:
 	return 1.5 + 3.0 * clampf(mass - 1.0, 0.0, 0.4)
 
 
+# Subtract the original coordinates before converting to float32. Rounding
+# distant endpoints first skews the bank normal and the rebound velocity.
+static func _ramp_tangent(points: Array, index: int) -> Vector2:
+	var a: Array = points[index]
+	var b: Array = points[(index + 1) % points.size()]
+	return Vector2(b[0] - a[0], b[2] - a[2]).normalized()
+
+
 # Keep the path for guidance across a gap, but ignore all the intermediate
 # heights. The missing road spans both grass shoulders as well.
 static func _ramp_contact(
@@ -333,7 +342,7 @@ static func _ramp_contact(
 			continue
 		var pos := Vector2(s.x, s.z)
 		var last: Vector2 = s._last_pos
-		var tangent := (path[lip + 1] - path[lip]).normalized()
+		var tangent := _ramp_tangent(track.points, lip)
 		var before := (last - path[lip]).dot(tangent)
 		var after := (pos - path[lip]).dot(tangent)
 		if (
@@ -354,7 +363,7 @@ static func _ramp_contact(
 			return true
 		if bank == lip:
 			continue
-		var normal := (path[(bank + 1) % path.size()] - path[bank]).normalized()
+		var normal := _ramp_tangent(track.points, bank)
 		if s.air > 0.0 and absf(near.offset) <= track.half_width + SHOULDER:
 			if _hit_bank(s, path[bank], normal, heights[bank], near.offset, dt):
 				return true

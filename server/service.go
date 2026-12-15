@@ -12,6 +12,10 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// A full room on a single network can reconnect while its old sockets
+// are still timing out. The global connection budget still applies.
+const perNetwork = 2 * maxPlayers
+
 type ipBudget struct {
 	joins  *rate.Limiter
 	active int
@@ -74,11 +78,11 @@ func (s *service) reserve(ip netip.Addr, now time.Time) (*ipBudget, int) {
 			s.rejected++
 			return nil, http.StatusServiceUnavailable
 		}
-		b = &ipBudget{joins: rate.NewLimiter(1, 16)}
+		b = &ipBudget{joins: rate.NewLimiter(1, perNetwork)}
 		s.budgets[ip] = b
 	}
 	b.last = now
-	if b.active >= 32 || !b.joins.AllowN(now, 1) {
+	if b.active >= perNetwork || !b.joins.AllowN(now, 1) {
 		s.rejected++
 		return nil, http.StatusTooManyRequests
 	}

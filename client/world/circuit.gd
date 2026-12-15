@@ -9,10 +9,16 @@ const Terrain := preload("res://client/world/terrain.gd")
 const Tidepool := preload("res://client/world/tidepool.gd")
 const Mesa := preload("res://client/world/soda_mesa.gd")
 const Pines := preload("res://client/world/moonlight_pines.gd")
+const Bayshore := preload("res://client/world/bayshore.gd")
+const Mountain := preload("res://client/world/mountain.gd")
+const Seine := preload("res://client/world/seine.gd")
+const Bali := preload("res://client/world/bali.gd")
+const Monaco := preload("res://client/world/monaco.gd")
+const Amalfi := preload("res://client/world/amalfi.gd")
 const View := preload("res://client/world/track_view.gd")
 const CrashProps := preload("res://client/world/crash_props.gd")
 const BAKED_DIR := "res://client/world/baked"
-const BAKE_VERSION := 2  # Bump when changing meshes without changing the route.
+const BAKE_VERSION := 4  # Bump when changing meshes without changing the route.
 
 var props: CrashProps
 var _view: View
@@ -29,7 +35,7 @@ func build(track: Dictionary, quality: int) -> void:
 	_view.set_quality(quality)
 	add_child(_view)
 	_ground = _view.get_node("Terrain").mesh.generate_triangle_mesh()
-	_has_water = track.id == "tide"
+	_has_water = Terrain.has_water(track.id)
 	props = CrashProps.new(_view.sparse)
 
 
@@ -91,6 +97,12 @@ static func generate(track: Dictionary) -> View:
 		"tide": Tidepool.new().build(scene, terrain)
 		"mesa": Mesa.new().build(scene, terrain)
 		"grove": Pines.new().build(scene, terrain)
+		"neon": Bayshore.new().build(scene)
+		"sakura", "fuji": Mountain.new().build(scene, terrain)
+		"paris": Seine.new().build(scene, terrain)
+		"bali": Bali.new().build(scene, terrain)
+		"monaco": Monaco.new().build(scene, terrain)
+		"amalfi": Amalfi.new().build(scene, terrain)
 	scene.finish()
 	view.light = atmosphere.light
 	view.clouds = atmosphere.clouds

@@ -91,7 +91,7 @@ func _run() -> void:
 	var opposing := [Vector2(1, 0.7), Vector2(-0.6, -0.4), Vector2(0.8, 1)]
 	if not await _drive("opposing inputs", opposing, conflict, true):
 		return
-	if _host.snapshot.cars[0].penalty_ms != 0:
+	if _host.snapshot.cars[0].recoveries != 0:
 		_fail("recovery permission")
 		return
 	if not await _drive("shared movement", [Vector2(-1, 1), Vector2.DOWN, Vector2(0.2, -1)],
@@ -110,7 +110,7 @@ func _run() -> void:
 	_captain.set_process(false)
 	_mate.reset_car()
 	if not await _drive("takeover", [Vector2(0.9, 1), Vector2.ZERO, Vector2.ZERO],
-		func(car): return car.id == 3 and car.penalty_ms == 2000 and car.steering == 0.9):
+		func(car): return car.id == 3 and car.recoveries == 1 and car.steering == 0.9):
 		return
 	_captain.set_process(true)
 	var resumed := func():
@@ -144,7 +144,7 @@ func _drive(stage: String, axes: Array, condition: Callable, drift := false) -> 
 
 
 func _until(stage: String, condition: Callable) -> bool:
-	var deadline := Time.get_ticks_msec() + 7_000
+	var deadline := Time.get_ticks_msec() + 12_000
 	while _errors.is_empty() and not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	if not _errors.is_empty() or not condition.call():

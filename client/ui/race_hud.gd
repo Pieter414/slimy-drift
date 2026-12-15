@@ -8,32 +8,68 @@ const Balance := preload("res://client/driving/balance.gd")
 const Crew := preload("res://client/game/crew.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const Minimap := preload("res://client/ui/minimap.gd")
+const RaceOrder := preload("res://client/ui/race_order.gd")
+const Fleet := preload("res://client/driving/fleet.gd")
+const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const DARK := Color(0.11, 0.075, 0.23, 0.85)
 const STROKE := Minimap.STROKE
 const LIGHT := Minimap.LIGHT
 
-## Each label follows its car by position. Only the name changing (such as
-## a disconnect) requires new text and rounded-panel geometry.
+## Origin is the pointer tip above the car. Geometry and text never depend on
+## standings, HUD notices or where any of the other cars are.
 class NameTag extends Node2D:
 	var tint: Color
-	var width := 0.0
-	var plate := UI.shape(DARK, 9)
-	var title := "":
+	var title: String
+	var width: float
+	var plate := UI.shape(Color(DARK, 0.96), 8)
+	var _shift := 0.0
+	var connected := true:
 		set(value):
-			if title != value:
-				title = value
-				width = UI.STYLE.default_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 42
+			if value != connected:
+				connected = value
 				queue_redraw()
 
+	func _init(text: String, paint: Color) -> void:
+		physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+		show_behind_parent = true
+		title = text
+		tint = paint
+		width = UI.STYLE.default_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 24
+		hide()
+
+	func pin(tip: Vector2, depth: float, screen_width: float) -> void:
+		# Perspective makes a distant tag smaller and lets the nearest car
+		# draw in front. Keep the pointer on the roof at screen edges too.
+		var factor := lerpf(1.0, 0.72, smoothstep(12, 50, depth))
+		scale = Vector2.ONE * factor
+		z_index = -1 - floori(depth * 0.25)
+		position = Vector2(tip.x, maxf(37 * factor, tip.y))
+		var margin := width * 0.5 * factor
+		var shift := roundf((clampf(tip.x, margin, screen_width - margin) - tip.x) / factor)
+		if shift != _shift:
+			_shift = shift
+			queue_redraw()
+		show()
+
 	func _draw() -> void:
-		draw_style_box(plate, Rect2(0, 0, width, 32))
-		draw_circle(Vector2(15, 16), 5, tint)
-		draw_string(UI.STYLE.default_font, Vector2(28, 22), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, LIGHT)
+		var origin := Vector2(_shift - width * 0.5, -36)
+		draw_style_box(plate, Rect2(origin, Vector2(width, 28)))
+		draw_colored_polygon(PackedVector2Array([Vector2(-8, -9), Vector2(8, -9), Vector2.ZERO]), STROKE)
+		draw_colored_polygon(PackedVector2Array([Vector2(-6, -9), Vector2(6, -9), Vector2(0, -2)]), tint)
+		draw_string(UI.STYLE.default_font, origin + Vector2(0, 20), title, HORIZONTAL_ALIGNMENT_CENTER,
+			width, 17, LIGHT if connected else Color("bbb5d1"))
+		if not connected:
+			draw_circle(origin + Vector2(width - 3, 3), 5, Color("ff9677"))
 
 
 var frame: Dictionary
 var driver: Dictionary
-var tags: Array[Dictionary] = []
+var local_id := 1
+var spectating := false:
+	set(value):
+		if value != spectating:
+			spectating = value
+			_layout()
 var gear := 1
 var wrong := false
 var online := false
@@ -59,6 +95,8 @@ var _on_pace := false
 var _assisted := false
 var _last_speed := 0.0
 var _map := Minimap.new()
+var _order := RaceOrder.new()
+var _names := {}
 var _dials := Node2D.new()
 var _map_bounds: Rect2
 var _notice := ""
@@ -75,6 +113,7 @@ var _clock: Rect2
 var _link: Rect2
 var _roles: Rect2
 var _pace: Rect2
+var _cue: Rect2
 var _rank: Rect2
 var _speed: Rect2
 var _compact := false
@@ -91,6 +130,8 @@ func _ready() -> void:
 	add_child(_dials)
 	_map.show_behind_parent = true
 	add_child(_map)
+	_order.show_behind_parent = true
+	add_child(_order)
 	resized.connect(_layout)
 	Profile.changed.connect(_layout)
 
@@ -105,16 +146,18 @@ func setup(track: Dictionary, count: int, players: Array[Dictionary]) -> void:
 		var length := _path[lip].distance_to(_path[bank])
 		_jumps.append({"lip": lip, "bank": bank, "target": Drive.ramp_target(length)})
 	_laps = count
+	_names = Crew.display_names(players, true)
 	for p in players:
 		_colors[p.id] = Data.PAINTS[p.paint]
-		var label := NameTag.new()
-		label.tint = _colors[p.id]
-		label.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
-		label.show_behind_parent = true
-		label.hide()
+		var label := NameTag.new(_names[p.id], _colors[p.id])
 		add_child(label)
+		move_child(label, 0)
 		_labels[p.id] = label
 	_layout()
+
+
+func display_name(id: int) -> String:
+	return _names[id]
 
 
 func approach(surface: Dictionary, velocity: Vector2) -> void:
@@ -141,7 +184,7 @@ func approach(surface: Dictionary, velocity: Vector2) -> void:
 func _layout() -> void:
 	if _path.is_empty():
 		return
-	var touch := Profile.has_touch_controls()
+	var touch := Profile.has_touch_controls() and not spectating
 	var safe := Profile.safe_insets(self)
 	var padding := 12.0 if touch else 4.0
 	var left := safe.x + padding
@@ -149,8 +192,10 @@ func _layout() -> void:
 	var top := safe.y + padding
 	_compact = right - left < 1070.0
 	_rank = Rect2(left, top, 162 if _compact else 178, 76)
-	_clock = Rect2(_rank.end.x + 12, top, 146 if _compact else 158, 53)
+	_clock = Rect2(_rank.end.x + 12, top, 146 if _compact else 158, _rank.size.y)
 	_pace = Rect2(_clock.position.x, _clock.end.y + 8, _clock.size.x, 34)
+	# Reserve the lane below the mirror for the cars and their names.
+	_cue = Rect2(_clock.position.x, _pace.end.y + 8, _clock.size.x, 65)
 	var tools := %Tools as HBoxContainer
 	var tool_width := 150.0 if touch else 128.0
 	tools.offset_right = right - size.x
@@ -177,6 +222,8 @@ func _layout() -> void:
 	_map_bounds = Rect2(left, map_bottom - side, side, side)
 	_speed = Rect2(right - 192, speed_bottom - 106, 192, 106)
 	_map.layout(_map_bounds, _path, _jumps)
+	var order_y := tools.offset_bottom + 12.0
+	_order.layout(Rect2(right - 320, order_y, 320, _speed.position.y - order_y - 10), _names, _colors)
 	_dials.queue_redraw()
 
 
@@ -208,7 +255,7 @@ func _process(dt: float) -> void:
 	_notice_time = maxf(0, _notice_time - dt)
 	if not driver.is_empty() and not frame.is_empty():
 		_map.sync(driver, frame.cars, _colors)
-		_place_tags()
+		_order.sync(frame.cars, local_id, driver.id)
 	queue_redraw()
 
 
@@ -223,52 +270,44 @@ func _text(
 
 
 func _message_center() -> Vector2:
-	return Vector2(size.x * 0.5, maxf(size.y * 0.325, _ring_y() + 80.0))
+	return Vector2(size.x * 0.5, maxf(size.y * 0.325, _mirror_bounds.end.y + 100.0))
 
 
-func _callout_center() -> Vector2:
-	return Vector2(size.x * 0.5, _ring_y() + 43)
+func _notice_center() -> Vector2:
+	# Keep short messages clear of both the crew assignments and watch bar.
+	var y := _roles.get_center().y
+	if spectating:
+		y -= 78.0
+	elif shared and actions != 0:
+		y -= 58.0
+	return Vector2(size.x * 0.5, y)
 
 
-func _place_tags() -> void:
-	# Leave space for notifications and the meters even when the pack is tight.
-	var reserved: Array[Rect2] = [_map_bounds, _speed, _rank.grow_side(SIDE_BOTTOM, 46.0)]
-	if show_mirror:
-		reserved.append(_mirror_bounds.grow(9))
-	if online:
-		reserved.append(_link)
-	if shared:
-		reserved.append(_roles)
-	reserved.append(_clock)
-	reserved.append(_pace)
-	reserved.append(Rect2(size.x * 0.5 - 112, _ring_y() - 14, 224, 28))
-	if driver.air > 0.08 or driver.drifting > 0.12 or _to_lip >= 0:
-		reserved.append(Rect2(_callout_center() - Vector2(154, 24), Vector2(308, 48)))
-	if reconnecting or driver.finish_ms or driver.fall > 0 or wrong or _notice_time > 0:
-		reserved.append(Rect2(_message_center() - Vector2(250, 36), Vector2(500, 112)))
-	elif frame.time_ms < 850:
-		reserved.append(Rect2(_message_center() - Vector2(110, 65), Vector2(220, 130)))
-	var placed: Array[Rect2] = []
-	var shown: Array[int] = []
-	for tag in tags:
-		var label := _labels[tag.id]
-		label.title = tag.text
-		var p: Vector2 = tag.pos
-		var width := label.width
-		var box := Rect2(p.x - width * 0.5, p.y - 16, width, 32)
-		box.position.x = clampf(box.position.x, 6, size.x - width - 6)
-		for attempt in 3:
-			if box.position.y < 126 or reserved.any(box.intersects):
-				break
-			if placed.any(box.intersects):
-				box.position.y -= 36
-				continue
-			placed.append(box.grow(2))
-			label.position = box.position.round()
-			shown.append(tag.id)
-			break
+func project_tags(camera: Camera3D, vehicles: Dictionary, roster: Dictionary) -> void:
+	# Match the actual rendered camera and vehicle. The simulation can be one
+	# tick ahead of the rendered pose, particularly on high-refresh screens.
+	var lens := camera.get_camera_transform()
+	var screen := Rect2(Vector2.ZERO, size)
 	for id in _labels:
-		_labels[id].visible = id in shown
+		var label := _labels[id]
+		var car: Vehicle = vehicles[id]
+		if id == driver.id or not car.visible:
+			label.hide()
+			continue
+		var pose := car.get_global_transform_interpolated()
+		var pivot := pose * (Vector3.UP * Fleet.CENTER_HEIGHT)
+		var anchor := pivot + Vector3.UP * (car.tag_height() + 0.12 - Fleet.CENTER_HEIGHT)
+		var depth := lens.basis.z.dot(lens.origin - anchor)
+		if depth <= camera.near or depth > camera.far:
+			label.hide()
+			continue
+		var tip := camera.unproject_position(anchor)
+		if not screen.has_point(tip) and not screen.has_point(camera.unproject_position(pivot)):
+			label.hide()
+			continue
+		label.connected = roster[id].online
+		# A close pass or a notification cannot send a tag to another lane.
+		label.pin(tip, depth, size.x)
 
 
 ## Keep instrument panels and the mirror mesh independent from the live text.
@@ -293,24 +332,24 @@ func _draw() -> void:
 	if driver.is_empty() or frame.is_empty():
 		return
 	var count: int = frame.cars.size()
-	var mid := size.x * 0.5
 	var center := _message_center()
-	var callout := _callout_center()
+	var callout := _cue.get_center()
 	var edge := _rank.position.x
 	var top := _rank.position.y
 	var label_width := _rank.size.x
-	_text(str(int(driver.place)), Vector2(edge + 27, top + 36), 43, UI.HONEY)
-	_text("/%d" % count, Vector2(edge + 60, top + 41), 23, LIGHT)
+	_text(str(int(driver.place)), Vector2(edge + 26, top + 36), 34 if driver.place >= 10 else 43, UI.HONEY)
+	_text("/%d" % count, Vector2(edge + 63, top + 41), 19 if count >= 10 else 23, LIGHT)
 	draw_line(Vector2(edge + 84, top + 14), Vector2(edge + 84, top + 62), Color(1, 1, 1, .27), 2)
 	_text("LAP", Vector2(edge + label_width - 36, top + 20), 15, UI.MINT)
 	_text("%d/%d" % [driver.lap, _laps], Vector2(edge + label_width - 36, top + 47), 23)
-	var time_ms := maxi(0, int(frame.time_ms)) + int(driver.penalty_ms)
+	var time_ms := maxi(0, int(frame.time_ms))
 	if driver.finish_ms > 0:
 		time_ms = int(driver.finish_ms)
-	_text(Data.format_time(time_ms), _clock.get_center(), 23 if _compact else 25)
+	_text(Data.format_time(time_ms), _clock.get_center() - Vector2(0, 13), 23 if _compact else 25)
+	_draw_gate()
 	if online:
 		_draw_connection()
-	if shared and actions != 0 and driver.finish_ms == 0:
+	if shared and not spectating and actions != 0 and driver.finish_ms == 0:
 		_draw_assignments()
 	var change := roundi(Balance.strength(driver.get("assist", 0.0)) * 14.0)
 	if change != 0 and driver.finish_ms == 0:
@@ -339,34 +378,38 @@ func _draw() -> void:
 			message = "Rivals are finishing…"
 		_text(message, center + Vector2(0, 48), 23, LIGHT, 6)
 	elif driver.fall > 0:
-		_text("Wipeout!", center, 44, UI.HONEY, 9)
+		_text("Wipeout!", _notice_center(), 39, UI.HONEY, 9)
 	elif _assisted and driver.air < 0.5:
-		_text("BOOST!", callout, 28, UI.MINT, 7)
+		_text("BOOST!", callout, 26, UI.MINT, 7)
 	elif driver.air > 0.08:
-		_text("AIR   %.1f s" % driver.air, callout, 28, UI.MINT, 7)
+		_text("AIR  %.1f s" % driver.air, callout, 22, UI.MINT, 7)
 	elif wrong:
-		_text("Wrong way!", center, 39, UI.HONEY, 9)
+		_text("Wrong way!", _notice_center(), 32, UI.HONEY, 8)
 	elif _notice_time > 0:
-		_text(_notice, center, 35, _notice_color, 8)
+		_text(_notice, _notice_center(), 22 if _notice.length() > 16 else 28, _notice_color, 7)
 	elif _to_lip >= 0:
-		var cue := "JUMP  %d m   ·   %d+ km/h" % [_to_lip, _target_speed]
-		draw_style_box(_plate, Rect2(callout - Vector2(148, 21), Vector2(296, 42)))
-		_text(cue, callout, 21, UI.MINT if _on_pace else UI.HONEY)
+		draw_style_box(_plate, _cue)
+		var color := UI.MINT if _on_pace else UI.HONEY
+		_text("JUMP  %d m" % _to_lip, callout - Vector2(0, 14), 17, LIGHT)
+		_text("%d+ km/h" % _target_speed, callout + Vector2(0, 11), 21, color)
 	elif driver.drifting > 0.12:
-		_text("DRIFT   %d" % driver.drift, callout, 26, UI.MINT, 7)
-	if frame.phase == "racing" and frame.remaining_ms < 30000 and driver.finish_ms == 0:
-		_text("Finish in %ds" % ceili(frame.remaining_ms / 1000.0), Vector2(mid, _ring_y()), 18, UI.HONEY, 6)
-	elif frame.phase == "racing" and driver.finish_ms == 0:
+		_text("DRIFT  %d" % driver.drift, callout, 19, UI.MINT, 6)
+
+
+func _draw_gate() -> void:
+	var status := "Start line"
+	var tint := UI.MINT
+	if driver.finish_ms > 0:
+		status = "Finished"
+	elif frame.phase == "racing" and frame.remaining_ms < 30000:
+		status = "Finish in %ds" % ceili(frame.remaining_ms / 1000.0)
+		tint = UI.HONEY
+	elif frame.phase == "racing" and (driver.gate != 0 or driver.progress > 0.0):
 		var gate := "Ring %d/8" % int(driver.gate)
 		if driver.gate == 0:
 			gate = "Finish" if driver.lap == _laps else "Lap line"
-			if driver.progress <= 0.0:
-				gate = "Start"
-		_text("%s   ·   %d m" % [gate, distance], Vector2(mid, _ring_y()), 18, UI.HONEY, 6)
-
-
-func _ring_y() -> float:
-	return _mirror_bounds.end.y + 26.0 if show_mirror else _clock.get_center().y
+		status = "%s · %d m" % [gate, distance]
+	_text(status, _clock.get_center() + Vector2(0, 17), 14 if _compact else 15, tint)
 
 
 func _draw_connection() -> void:

@@ -2,15 +2,20 @@ extends RefCounted
 ## The same definitions are compiled into the room server.
 const PAINTS := [
 	Color("2487f3"), Color("ffdc42"), Color("ef4358"), Color("15ce9d"),
-	Color("ff8038"), Color("9c65ef"), Color("fff5e2"), Color("ff70af"),
+	Color("ff8038"), Color("9c65ef"), Color("fff5e2"), Color("ff70af"), Color("b3e640"),
 ]
-const PAINT_NAMES := ["Lagoon", "Lemon", "Cherry", "Mint", "Mango", "Ube", "Milk", "Guava"]
+const PAINT_NAMES := ["Lagoon", "Lemon", "Cherry", "Mint", "Mango", "Ube", "Milk", "Guava", "Lime"]
 const TYPES := {
 	"grt": "All-rounder", "sprint": "Hot hatch", "tofu": "Drift coupe",
 	"comet": "Roadster", "bison": "Heavyweight", "rocket": "Speedster",
+	"papaya": "Longtail", "zed": "Fastback", "pony": "Pony car", "derby": "Stock car",
+	"winch": "Tow truck", "pip": "City car", "skiff": "Amphibian", "sting": "Muscle car",
 }
 const ROUTES := {
 	"tide": "Harbor bends", "mesa": "Canyon esses", "grove": "Alpine hairpins",
+	"neon": "Tokyo expressway", "sakura": "Blossom switchbacks", "paris": "Paris riverbanks",
+	"fuji": "Snowbound shrines", "bali": "Temple beaches", "monaco": "Marina hairpins",
+	"amalfi": "Cliffside villages",
 }
 static var cars: Dictionary = {}
 static var maxima: Dictionary = {}
@@ -36,7 +41,7 @@ static func _static_init() -> void:
 		track.distance = distance
 		# Separate records when the rules, course or playable engines change.
 		var layout := [track.points, track.half_width, track.ramps, track.landings, cars]
-		track.record_id = "%s_ice3_%08x" % [track.id, hash(layout)]
+		track.record_id = "%s_ice4_%08x" % [track.id, hash(layout)]
 		tracks[track.id] = track
 
 

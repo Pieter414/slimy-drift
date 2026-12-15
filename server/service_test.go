@@ -20,7 +20,13 @@ func testConfig() config {
 
 func testServer(t *testing.T) string {
 	t.Helper()
-	s := newService(testConfig())
+	_, url := testService(t, testConfig())
+	return url
+}
+
+func testService(t *testing.T, cfg config) (*service, string) {
+	t.Helper()
+	s := newService(cfg)
 	h := httptest.NewServer(s.handler())
 	t.Cleanup(func() {
 		s.shutdown()
@@ -31,7 +37,7 @@ func testServer(t *testing.T) string {
 			t.Error("connection leaked")
 		}
 	})
-	return "ws" + strings.TrimPrefix(h.URL, "http") + "/ws"
+	return s, "ws" + strings.TrimPrefix(h.URL, "http") + "/ws"
 }
 
 type client struct {
@@ -100,16 +106,16 @@ func (c client) rejected(reason string) {
 func TestMultiplayer(t *testing.T) {
 	url := testServer(t)
 	a, b, other := dial(t, url), dial(t, url), dial(t, url)
-	other.send(`{"v":3,"type":"create","name":"Separate"}`)
+	other.send(`{"v":4,"type":"create","name":"Separate"}`)
 	other.receive("welcome")
 	other.receive("room")
-	a.send(`{"v":3,"type":"create","name":"Nia"}`)
+	a.send(`{"v":4,"type":"create","name":"Nia"}`)
 	host := a.receive("welcome")
 	room := a.receive("room")
 	if room.Capacity != 2 || len(room.Players) != 1 || host.ID != 1 || len(host.Token) < 20 {
 		t.Fatal("bad creator state")
 	}
-	join := `{"v":3,"type":"join","name":"Kai","code":"` + room.Code + `"}`
+	join := `{"v":4,"type":"join","name":"Kai","code":"` + room.Code + `"}`
 	b.send(join)
 	guest := b.receive("welcome")
 	for _, c := range []client{a, b} {
@@ -122,8 +128,8 @@ func TestMultiplayer(t *testing.T) {
 	full := dial(t, url)
 	full.send(join)
 	full.rejected("room_full")
-	const ready = `{"v":3,"type":"ready","ready":true,"track":"tide","laps":3}`
-	b.send(`{"v":3,"type":"ready","ready":true,"track":"grove","laps":3}`)
+	const ready = `{"v":4,"type":"ready","ready":true,"track":"tide","laps":3}`
+	b.send(`{"v":4,"type":"ready","ready":true,"track":"grove","laps":3}`)
 	if msg := b.receive("notice"); msg.Code != "settings_changed" {
 		t.Fatal("expected a private stale settings notice")
 	}
@@ -133,7 +139,7 @@ func TestMultiplayer(t *testing.T) {
 			t.Fatal("incorrect ready state")
 		}
 	}
-	a.send(`{"v":3,"type":"wave"}`)
+	a.send(`{"v":4,"type":"wave"}`)
 	for _, c := range []client{a, b} {
 		if wave := c.receive("wave"); wave.ID != host.ID {
 			t.Fatal("wave attributed to wrong user")
@@ -143,7 +149,7 @@ func TestMultiplayer(t *testing.T) {
 	if p := a.receive("room").Players[1]; p.Online || p.Ready {
 		t.Fatal("disconnected guest remained online or ready")
 	}
-	resume := `{"v":3,"type":"resume","token":"` + guest.Token + `"}`
+	resume := `{"v":4,"type":"resume","token":"` + guest.Token + `"}`
 	b = dial(t, url)
 	b.send(resume)
 	if got := b.receive("welcome"); got.ID != guest.ID {
@@ -165,7 +171,7 @@ func TestMultiplayer(t *testing.T) {
 	}
 	a.receive("room")
 	b.closed(4001, "session_replaced")
-	replacement.send(`{"v":3,"type":"leave"}`)
+	replacement.send(`{"v":4,"type":"leave"}`)
 	replacement.closed(websocket.StatusNormalClosure, "")
 	if len(a.receive("room").Players) != 1 {
 		t.Fatal("leave did not free seat")
@@ -173,7 +179,7 @@ func TestMultiplayer(t *testing.T) {
 	expired := dial(t, url)
 	expired.send(resume)
 	expired.rejected("session_expired")
-	a.send(`{"v":3,"type":"leave"}`)
+	a.send(`{"v":4,"type":"leave"}`)
 	a.closed(websocket.StatusNormalClosure, "")
 	missing := dial(t, url)
 	missing.send(join)
@@ -187,9 +193,9 @@ func TestMultiplayer(t *testing.T) {
 func TestRejectedMessages(t *testing.T) {
 	url := testServer(t)
 	for raw, code := range map[string]string{
-		`{"v":2,"type":"create","name":"X"}`:  "version_mismatch",
-		`{"v":3,"type":"ready","ready":true}`: "invalid_message",
-		`{"v":3,"type":"create","name":" "}`:  "invalid_name",
+		`{"v":3,"type":"create","name":"X"}`:  "version_mismatch",
+		`{"v":4,"type":"ready","ready":true}`: "invalid_message",
+		`{"v":4,"type":"create","name":" "}`:  "invalid_name",
 	} {
 		c := dial(t, url)
 		c.send(raw)
@@ -218,7 +224,7 @@ func TestGracefulShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := dial(t, "ws://"+addr+"/ws")
-	c.send(`{"v":3,"type":"create","name":"Rin"}`)
+	c.send(`{"v":4,"type":"create","name":"Rin"}`)
 	c.receive("welcome")
 	c.receive("room")
 	stop()

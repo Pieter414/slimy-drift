@@ -3,6 +3,7 @@ extends Node
 ## form without a race having to own or recreate that connection.
 const Lobby := preload("res://client/ui/lobby.tscn")
 const Options := preload("res://client/ui/settings.tscn")
+const Tutorial := preload("res://client/ui/tutorial.gd")
 const Race := preload("res://client/driving/race.tscn")
 const Preparation := preload("res://client/driving/preparation.gd")
 const Gamepad := preload("res://client/ui/gamepad.gd")
@@ -12,6 +13,7 @@ var _stage: Preparation
 var _lobby: Control
 var _race: Node
 var _options: Control
+var _tutorial: Tutorial
 var _online := false
 var _opening := false
 var _launch_id := 0
@@ -33,6 +35,7 @@ func _ready() -> void:
 	$Menu.play_solo.connect(_begin.bind(false))
 	$Menu.play_online.connect(_online_menu)
 	$Menu.open_settings.connect(_settings)
+	$Menu.open_guide.connect(_guide)
 	$Menu.garage_closed.connect(_finish_garage)
 	GameSession.state_changed.connect(_connection)
 	GameSession.snapshot_received.connect(_on_frame)
@@ -45,6 +48,22 @@ func _ready() -> void:
 	get_tree().node_added.connect(_wire_click)
 	for button in $Menu.find_children("*", "Button", true, false):
 		_wire_click(button)
+	if not Profile.tutorial_seen:
+		_guide()
+
+
+func _guide() -> void:
+	if _tutorial:
+		return
+	$Menu/Stage.hide()
+	_tutorial = Tutorial.new()
+	$Overlay.add_child(_tutorial)
+	$Overlay.move_child(_tutorial, 0)
+	_tutorial.closed.connect(func():
+		_tutorial = null
+		$Menu/Stage.show()
+		UI.focus($Menu.find_child("Solo", true, false))
+	)
 
 
 func _wire_click(child: Node) -> void:
@@ -211,7 +230,7 @@ func _connection() -> void:
 			if display_name != Profile.driver_name:
 				Profile.driver_name = display_name
 				Profile.update()
-		if GameSession.phase in ["countdown", "racing", "results"] and not _race:
+		if GameSession.phase in ["intro", "countdown", "racing", "results"] and not _race:
 			_begin(true)
 		elif GameSession.phase == "lobby" and (_race or _opening) and _online:
 			_back_to_room()
@@ -220,6 +239,8 @@ func _connection() -> void:
 
 
 func _on_frame(_snapshot: Dictionary) -> void:
+	if _lobby and _snapshot.phase == "results":
+		_lobby.remember_results(_snapshot)
 	if not _race and not _opening and _lobby:
 		_begin(true)
 
@@ -282,7 +303,7 @@ func _enter_race() -> void:
 	if _race != starting or not is_instance_valid(starting):
 		return
 	_race.set_physics_process(true)
-	_race.get_node("%Controls").enable(true)
+	_race.sync_input()
 	%Loading.hide()
 	_opening = false
 
@@ -341,6 +362,8 @@ func _controller_screen() -> Control:
 		return %Loading
 	if is_instance_valid(_options):
 		return _options
+	if _tutorial:
+		return _tutorial
 	if _race:
 		var panel: Control = _race.get_node("%Panel")
 		return panel if panel.visible else null
@@ -382,6 +405,8 @@ func _back() -> void:
 		return
 	if is_instance_valid(_options):
 		_options.back()
+	elif _tutorial:
+		_tutorial.back()
 	elif _race:
 		_race.toggle_pause()
 	elif $Menu.visible:

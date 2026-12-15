@@ -2,10 +2,12 @@ extends Control
 signal play_solo
 signal play_online
 signal open_settings
+signal open_guide
 signal garage_closed
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Crew := preload("res://client/game/crew.gd")
 const Courses := preload("res://client/ui/course_picker.gd")
 const DIFFICULTY := ["Chill", "Quick", "Wild"]
 var _page := "home"
@@ -60,6 +62,10 @@ func _home() -> void:
 	other.add_child(UI.expand(_icon_button("Garage", "garage", garage, "Quiet", 55)))
 	other.add_child(UI.expand(_icon_button("Settings", "settings", open_settings.emit, "Quiet", 55)))
 	%Page.add_child(other)
+	var guide := UI.button("How to play", open_guide.emit, "Quiet", 49)
+	guide.name = "Guide"
+	guide.add_theme_font_size_override("font_size", 19)
+	%Page.add_child(guide)
 
 
 func _profile_name() -> String:
@@ -101,7 +107,7 @@ func _solo() -> void:
 
 
 func _change_rivals(direction: int) -> void:
-	Profile.rivals = posmod(Profile.rivals + direction, 8)
+	Profile.rivals = posmod(Profile.rivals + direction, Crew.MAX_CARS)
 	_update_rivals()
 
 
@@ -133,7 +139,7 @@ func garage(from_room := false) -> void:
 	_from_room = from_room
 	_begin("garage")
 	_header("Garage")
-	_model = UI.arrows("", _cycle.bind(-1), _cycle.bind(1), 26)
+	_model = UI.arrows("", _cycle.bind(-1), _cycle.bind(1), 24)
 	%Page.add_child(_model)
 	_stats = UI.column(5)
 	%Page.add_child(_stats)
@@ -144,7 +150,7 @@ func garage(from_room := false) -> void:
 		var swatch := UI.button("", _repaint.bind(index), "", 43)
 		swatch.accessibility_name = Data.PAINT_NAMES[index]
 		swatch.tooltip_text = Data.PAINT_NAMES[index]
-		swatch.custom_minimum_size.x = 42
+		swatch.custom_minimum_size.x = 38
 		_swatches.append(swatch)
 		paints.add_child(swatch)
 	%Page.add_child(paints)

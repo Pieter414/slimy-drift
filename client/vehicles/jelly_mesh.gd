@@ -13,6 +13,10 @@ const DROPLET := Color(1, 1, 1, 6)
 const SHINE := Color(1, 1, 0.91, 7)
 const SPARKLE := Color(1, 1, 0.95, 8)
 const IVORY := Color(1.0, 0.955, 0.785, 9)
+const NAVY := Color(.09, .122, .236, 9)
+const GOLD := Color(1., .671, .111, 9)
+const ORANGE := Color(1., .333, .149, 9)
+const CYAN := Color(.166, .95, 1., 9)
 
 
 func make(model: String) -> ArrayMesh:
@@ -148,6 +152,40 @@ func _crown(model: String) -> void:
 			var y := axis * Vector3(0, 0.044, -0.158)
 			for s: float in [-1.0, 1.0]:
 				ring(p, x, y * s, 0.78, Color(1, 0.885, 0.411, 8), 16)
+		"papaya":
+			_headset()
+		"zed":
+			_gem()
+		"pony":
+			# A wide floppy-brimmed hat with a contrasting band.
+			var leather := Color(.489, .207, .118, 9)
+			var tilt := Basis(Vector3.BACK, -.157)
+			oval(Vector3(.026, .674, 0), Vector3(.409, .046, .321), leather, 12, 4, tilt)
+			oval(Vector3(.049, .753, 0), Vector3(.242, .151, .204), leather, 10, 5, tilt)
+			oval(Vector3(.047, .722, 0), Vector3(.254, .064, .221), GOLD, 10, 4, tilt)
+		"derby":
+			_pennant()
+		"winch":
+			# Tiny hard hat resting behind the brow.
+			oval(Vector3(.036, .628, -.019), Vector3(.291, .216, .268), ORANGE, 12, 6)
+			oval(Vector3(.036, .621, .045), Vector3(.328, .033, .353), GOLD, 12, 4)
+			oval(Vector3(.036, .665, -.024), Vector3(.04, .197, .279), GOLD, 8, 6)
+		"pip":
+			for s: float in [-1., 1.]:
+				var berry := Vector3(.057 + .087 * s, .749, .036)
+				oval(berry, Vector3(.092, .091, .081), Color(.98, .085, .22, 9), 8, 5)
+				oval(berry + Vector3(-.04, .04, .055), Vector3.ONE * .017, IVORY, 6, 3)
+				beam(berry, Vector3(.051, .915, .029), .016, .019, Color(.1, .63, .3, 9))
+			oval(Vector3(.128, .889, .029), Vector3(.102, .041, .063), Color(.3, .871, .249, 9),
+				8, 4, Basis(Vector3.BACK, -.461))
+		"skiff":
+			_sailor()
+		"sting":
+			# A row of swept aquatic spines along the crown.
+			for i in 4:
+				var p := Vector3(.046, .735 - .018 * i, .122 - .112 * i)
+				oval(p, Vector3(.052, .186, .074), CYAN if i % 2 == 0 else NAVY,
+					6, 4, Basis(Vector3.RIGHT, -.5))
 		_:
 			oval(
 				Vector3(0.177, 0.797, -0.04),
@@ -158,6 +196,52 @@ func _crown(model: String) -> void:
 				Basis(Vector3.BACK, -0.485)
 			)
 			oval(Vector3(0.16, 0.834, 0.008), Vector3(0.015, 0.019, 0.014), SPARKLE, 7, 4)
+
+
+func _headset() -> void:
+	var prev := Vector3(.413, .397, 0)
+	for i in range(1, 11):
+		var phi := PI * i / 10.
+		var next := Vector3(.413 * cos(phi), .397 + .383 * sin(phi), 0)
+		beam(prev, next, .081, .049, NAVY)
+		prev = next
+	for s: float in [-1., 1.]:
+		var pad := Vector3(s * .408, .392, .016)
+		oval(pad, Vector3(.094, .163, .144), NAVY, 10, 5)
+		oval(pad + Vector3(s * .056, 0, 0), Vector3(.067, .119, .113), ORANGE, 8, 4)
+	beam(Vector3(.426, .332, .091), Vector3(.279, .185, .376), .025, .031, NAVY)
+	oval(Vector3(.279, .185, .376), Vector3(.055, .043, .041), NAVY, 8, 4)
+
+
+func _gem() -> void:
+	var p := Vector3(.064, .825, 0)
+	for i in 6:
+		var a := Vector3(cos(TAU * i / 6.), 0, sin(TAU * i / 6.)) * .117
+		var b := Vector3(cos(TAU * (i + 1) / 6.), 0, sin(TAU * (i + 1) / 6.)) * .117
+		face([p + a, p + b, p + Vector3.UP * .161], a + b, CYAN if i % 2 == 0 else IVORY)
+		face([p + a, p + b, p - Vector3.UP * .133], a + b, Color(.26, .45, .96, 9))
+
+
+func _pennant() -> void:
+	var p := Vector3(-.101, .918, .054)
+	beam(Vector3(-.066, .663, .054), p, .019, .026, NAVY)
+	for i in 4:
+		for j in 2:
+			var a := p + Vector3(.076 * i, -.068 * j, 0)
+			var x := Vector3.RIGHT * .076
+			var y := Vector3.DOWN * .068
+			for s: float in [-1., 1.]:
+				quad(a, a + x, a + x + y, a + y, Vector3.BACK * s, IVORY if (i + j) % 2 else NAVY)
+
+
+func _sailor() -> void:
+	var tilt := Basis(Vector3.BACK, .124)
+	oval(Vector3(.05, .645, .106), Vector3(.289, .035, .264), NAVY, 12, 4, tilt)
+	oval(Vector3(.047, .73, 0), Vector3(.329, .133, .271), IVORY, 12, 6, tilt)
+	oval(Vector3(.044, .687, 0), Vector3(.294, .085, .264), NAVY, 12, 4, tilt)
+	var badge := Vector3(.029, .733, .254)
+	ring(badge, Vector3.RIGHT * .068, Vector3.UP * .068, 0., GOLD, 8)
+	ring(badge + Vector3.BACK * .005, Vector3.RIGHT * .039, Vector3.UP * .039, 0., NAVY, 8)
 
 
 func _drop(pos: Vector3, radius: float) -> void:

@@ -12,7 +12,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	create_timer(10.).timeout.connect(func(): quit(1))
+	create_timer(20.).timeout.connect(func(): quit(1))
 	_sound = root.get_node("Sound")
 	var settings := root.get_node("Profile")
 	settings.master = 80
@@ -23,8 +23,10 @@ func _run() -> void:
 	var voices: int = _sound.get_child_count()
 	_bank()
 	_sound.begin_race("tide", "grt")
+	await _stereo()
 	_traffic()
-	_horns()
+	_spectator()
+	_traffic()
 	if not _failed:
 		# Cross the loop boundary at the lowest idle pitch on the audio thread.
 		await create_timer(3.4).timeout
@@ -34,24 +36,33 @@ func _run() -> void:
 	settings.master = 0
 	settings.changed.emit()
 	_check(_sound._motor.volume_db <= -79 and _sound._horn.volume_db <= -79, "Master mute")
-	for voice in _sound._traffic + _sound._honks:
-		_check(voice.volume_db <= -79, "Remote mute")
+	for voice in _sound._traffic:
+		_check(voice.volume_db <= -79 and voice.horn.volume_db <= -79, "Remote mute")
 	_sound.pause_mix(true)
 	_check(_sound._motor.stream_paused and _sound._traffic[0].stream_paused, "Pause")
 	_sound.end_race()
 	_check(not _sound._motor.playing and not _sound._horn.playing, "Local cleanup")
-	for voice in _sound._traffic + _sound._honks:
-		_check(not voice.playing, "Remote cleanup")
+	for voice in _sound._traffic:
+		_check(not voice.playing and not voice.horn.playing, "Remote cleanup")
 	_check(_sound.get_child_count() == voices, "Voice pool grew during playback")
 	_sound._music.stop()
 	# Let the Dummy driver retire the stream playbacks queued in this frame.
 	await create_timer(.6).timeout
 	if not _failed:
-		print("Audio passed for %d cars, %d fixed voices." % [Catalog.cars.size(), voices])
+		print("Audio passed for %d cars, %d fixed voices." % [Catalog.cars.size(), voices + _sound._traffic.size()])
 	quit(1 if _failed else 0)
 
 
 func _bank() -> void:
+	var themes := {}
+	for track: String in Catalog.tracks:
+		_sound.play_music(track)
+		var theme: AudioStreamOggVorbis = _sound._music.stream
+		_check(theme and theme.loop and theme.get_length() > 40., track + " missing music loop")
+		var title: String = _sound.track_title(track)
+		_check(not title.is_empty(), track + " missing music title")
+		themes[title] = true
+	_check(themes.size() == Catalog.tracks.size(), "Each track needs its own theme")
 	var clips := {}
 	for model: String in Catalog.cars:
 		var motor: AudioStreamWAV = _sound._engines[model]
@@ -90,42 +101,122 @@ func _check_loop(stream: AudioStreamWAV, label: String) -> void:
 		stream.loop_end == frames - 1, label + " loop must end at the last valid frame")
 
 
+func _state(id: int, x: float) -> Dictionary:
+	return {"id": id, "x": x, "y": 0, "z": 0, "finish_ms": 0, "vx": 0, "vy": 0, "vz": -16}
+
+
+## Sample real stereo output, including bus routing and panner. The dummy
+## driver used in CI also mixes stereo and runs the master limiter.
+func _stereo() -> void:
+	var capture := AudioEffectCapture.new()
+	capture.buffer_length = 1.0
+	var index := AudioServer.get_bus_effect_count(0)
+	AudioServer.add_bus_effect(0, capture)
+	_sound._music.stop()
+	var cars := [_state(1, 0), _state(20, -4)]
+	var roster := {20: {"online": true, "car": "bison"}}
+	for sign_x in [-1., 1.]:
+		cars[1].x = 4. * sign_x
+		for i in 45:
+			_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
+		await _check_channel(capture, sign_x, "engine")
+		_sound._sources[20].volume_db = -80.
+		_sound.horn("bison", Vector3.RIGHT * cars[1].x, Vector3.RIGHT, 20)
+		await _check_channel(capture, sign_x, "horn")
+		_sound._sources[20].horn.stop()
+	AudioServer.remove_bus_effect(0, index)
+	_sound.follow_car("pip")
+	_check(_sound._sources.is_empty() and _sound._motor.stream == _sound._engines.pip, "Spectator audio")
+
+
+func _check_channel(capture: AudioEffectCapture, sign_x: float, label: String) -> void:
+	# Use mixed frames rather than game time. On a loaded CI runner a new
+	# song can leave the audio thread a few frames behind the SceneTree.
+	var required := int(AudioServer.get_mix_rate() * .10)
+	for i in 2:
+		capture.clear_buffer()
+		var deadline := Time.get_ticks_msec() + 2500
+		while capture.get_frames_available() < required and Time.get_ticks_msec() < deadline:
+			await process_frame
+	var frames := capture.get_frames_available()
+	_check(frames > 0, "No samples from audio driver")
+	var rms := Vector2.ZERO
+	for sample in capture.get_buffer(frames):
+		rms += sample * sample
+	rms /= maxf(1., frames)
+	rms = Vector2(sqrt(rms.x), sqrt(rms.y))
+	var dominant := rms.x if sign_x < 0. else rms.y
+	var quiet := rms.y if sign_x < 0. else rms.x
+	_check(dominant > .005 and dominant > quiet * 2., "%s on side %d: %s" % [label, sign_x, rms])
+
+
 func _traffic() -> void:
 	var roster := {}
-	var cars := []
-	for id in range(1, 9):
-		roster[id] = {"online": true, "car": "bison" if id == 2 else "sprint"}
-		cars.append({
-			"id": id, "x": -4 if id == 2 else 4 * id, "y": 0, "z": 0, "finish_ms": 0,
-			"vx": 0, "vz": -16,
-		})
+	var cars := [_state(1, 0)]
+	for id in range(3, 21, 2):
+		roster[id] = {"online": true, "car": "bison" if id == 3 else "sprint"}
+		cars.append(_state(id, -4 if id == 3 else 2 * id))
 	for i in 30:
 		_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
-	var left = _sound._traffic[0]
-	var right = _sound._traffic[1]
-	_check(left.seat == 2 and right.seat == 3, "Nearest two engines")
+	_check(_sound._sources.size() == 9, "Missing engine on full Pairs grid")
+	var left = _sound._sources[3]
+	var right = _sound._sources[5]
 	_check(left.panner.pan < 0 and right.panner.pan > 0, "Engine stereo position")
-	_check(left.stream == _sound._engines.bison, "Opponent model")
-	cars[2].x = 5
-	_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
-	_check(left.seat == 2 and right.seat == 3, "Reordering swapped active voices")
-	roster[2].online = false
+	_check(left.stream == _sound._engines.bison and right.stream == _sound._engines.sprint, "Opponent model")
+	_check(left.volume_db > _sound._sources[19].volume_db, "Engine distance attenuation")
+	_sound.horn("grt")
+	for id: int in roster:
+		_sound.horn(roster[id].car, Vector3.RIGHT * (-4 if id == 3 else 2 * id), Vector3.RIGHT, id)
+		_check(_sound._sources[id].horn.playing, "Dropped horn %d" % id)
+	_check(_sound._horn.stream == _sound._horns.grt, "Local horn interrupted")
+	_check(left.horn.bus == left.bus and right.horn.bus == right.bus, "Horns not attached to cars")
+	_check(left.horn.volume_db > right.horn.volume_db, "Horn distance attenuation")
+	cars[1].x = 4
+	cars[1].vx = -22
+	cars[2].x = -5
+	cars[2].vx = -22
+	for i in 18:
+		_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
+	_check(left.seat == 3 and right.seat == 5, "Overtake swapped voices")
+	_check(left.panner.pan > .7 and right.panner.pan < -.7, "Horn did not follow its car")
+	_check(left.horn.pitch_scale > 1. and right.horn.pitch_scale < 1., "Doppler sign")
+	cars[1].z = 20
+	cars[2].z = -20
+	for i in 18:
+		_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
+	_check(left.shelf.gain < right.shelf.gain, "Front/rear filtering")
+	roster[3].online = false
 	cars[2].finish_ms = 1000
+	cars[3].x = 150
 	for i in 15:
 		_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
-	_check(left.seat == 4 and right.seat == 5, "Finished or disconnected rivals stayed audible")
+	_check(_sound._sources.size() == 6, "Finished, distant or disconnected rivals stayed audible")
+	_sound.horn("sprint", Vector3.RIGHT * 150., Vector3.RIGHT, 7)
+	_check(not _sound._sources.has(7), "Out-of-range horn")
+	roster[3].online = true
+	cars[2].finish_ms = 0
+	cars[3].x = 4
+	_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
+	_check(_sound._sources.size() == 9, "Rival engines not restored")
 
 
-func _horns() -> void:
-	_sound.horn("grt")
-	_sound.horn("sprint", Vector3.LEFT * 6.)
-	_sound.horn("tofu", Vector3.RIGHT * 25.)
-	_sound.horn("rocket", Vector3.RIGHT * 100.)
-	var left = _sound._honks[0]
-	var right = _sound._honks[1]
-	_check(_sound._horn.stream == _sound._horns.grt, "Local horn interrupted")
-	_check(left.panner.pan < 0 and right.panner.pan > 0, "Horn stereo position")
-	_check(left.volume_db > right.volume_db and right.stream == _sound._horns.tofu, "Horn range")
+func _spectator() -> void:
+	_sound.play_music("sakura")
+	var theme = _sound._music.stream
+	_sound.silence_car()
+	_sound.silence_car()
+	_sound.horn("bison")
+	_sound.driving(STEP, 20., 1., .35, 3)
+	_check(_sound._sources.is_empty() and not _sound._motor.playing, "No remaining targets")
+	_check(not _sound._rubber.playing and not _sound._horn.playing, "Stray audio while waiting")
+	_check(_sound._music.playing and _sound._music.stream == theme, "Lost circuit music")
+	_sound.pause_mix(true)
+	_sound.follow_car("skiff")
+	_check(_sound._motor.stream_paused and _sound._rubber.stream_paused, "Spectate on pause")
+	_sound.pause_mix(false)
+	_sound.driving(STEP, 10., 1., .15, 2)
+	_check(_sound._motor.playing and _sound._rubber.playing and
+		_sound._motor.stream == _sound._engines.skiff, "Spectate after reconnect")
 
 
 func _check(ok: bool, why: String) -> void:

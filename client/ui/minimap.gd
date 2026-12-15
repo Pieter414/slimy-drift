@@ -39,6 +39,8 @@ func sync(driver: Dictionary, cars: Array, colors: Dictionary) -> void:
 	_target.position = _route[int(driver.gate) * ((_route.size() - 1) / 8)]
 	_arrow.position = Vector2(driver.x, driver.z) * _zoom
 	_arrow.rotation = -driver.yaw
+	if _dots.has(driver.id):
+		_dots[driver.id].hide()
 	for car in cars:
 		if car.id == driver.id:
 			continue

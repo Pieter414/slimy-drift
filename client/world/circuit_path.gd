@@ -82,6 +82,14 @@ func is_pier(index: int) -> bool:
 	)
 
 
+func viaduct(index: int) -> bool:
+	var i := posmod(index, count)
+	if id == "amalfi":
+		return i >= ramps[2] - 15 and i < landings[2] + 17
+	var p := points[i]
+	return id == "neon" or (id == "paris" and p.x > 16. and p.x < 108.)
+
+
 ## Check the whole footprint against nearby switchbacks, even when
 ## a landmark is anchored relative to a different part of the same road.
 func fits(point: Vector3, radius: float) -> bool:

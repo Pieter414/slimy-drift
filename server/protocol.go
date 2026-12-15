@@ -10,10 +10,12 @@ import (
 )
 
 const (
-	version      = 3
+	version      = 4
 	codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	codeLength   = 6
-	maxPlayers   = 8
+	maxCars      = 10
+	maxPlayers   = 2 * maxCars
+	maxPaint     = 8
 )
 
 // Clients send intentions. Neither identity nor room state is writable.

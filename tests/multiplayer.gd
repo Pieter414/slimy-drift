@@ -16,7 +16,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	# Also terminate on script errors that interrupt the test coroutine.
-	create_timer(35.0).timeout.connect(func(): _fail("Global test timeout"))
+	create_timer(60.0).timeout.connect(func(): _fail("Global test timeout"))
 	root.add_child(_host)
 	root.add_child(_guest)
 	_host.error_received.connect(_errors.append)
@@ -89,8 +89,85 @@ func _run() -> void:
 	if _errors != [Session.Protocol.ERROR_MESSAGES.room_not_found]:
 		_fail("Missing room error was not delivered")
 		return
+	_errors.clear()
+	if not await _full_grid():
+		return
 	print("Multiplayer smoke test passed")
 	quit(0)
+
+
+func _full_grid() -> bool:
+	_host.create_room("Host", "pip", 8)
+	if not await _until("new room", func(): return _host.is_host()):
+		return false
+	_host.set_rules("pairs", true)
+	if not await _until("new mode", func(): return _host.mode == "pairs"):
+		return false
+	# The project check command configures the default 20-seat server.
+	# The smaller smoke test above also works with a custom operator limit.
+	if _host.capacity < 20:
+		print("Skipping 20-seat test on a server with capacity ", _host.capacity)
+		_host.leave_room()
+		return true
+	var clients: Array[Session] = [_host, _guest]
+	for i in 18:
+		var seat := Session.new()
+		seat.error_received.connect(_errors.append)
+		root.add_child(seat)
+		clients.append(seat)
+	for i in range(1, clients.size()):
+		clients[i].join_room("Driver %d" % i, _host.room_code)
+	var joined := func(seat: Session):
+		return seat.players.size() == 20 and seat.revision == _host.revision
+	if not await _until("20 joins", func(): return clients.all(joined)):
+		return false
+	var roles := []
+	for i in range(1, 21, 2):
+		roles.append({"id": i, "team": i + 1, "controls": 44})
+		roles.append({"id": i + 1, "team": i + 1, "controls": 19})
+	_host.set_crew(roles)
+	var assigned := func(seat: Session):
+		return seat.team_id() == roles[seat.player_id - 1].team and seat.revision == _host.revision
+	if not await _until("20 roles", func(): return clients.all(assigned)):
+		return false
+	for seat in clients:
+		seat.set_ready(true)
+	if not await _until("20 ready", func(): return _host.players.all(func(p): return p.ready)):
+		return false
+	_host.start_race()
+	var intro := func(seat: Session): return seat.snapshot.get("phase") == "intro"
+	if not await _until("20 flyovers", func(): return clients.all(intro)):
+		return false
+	for seat in clients:
+		if seat.snapshot.cars.size() != 10 or seat.snapshot.cars.back().id != 20 or seat.drive(1, 1, true) != 0:
+			_fail("wrong grid or unlocked intro")
+			return false
+	var countdown := func(seat: Session): return seat.snapshot.get("phase") == "countdown"
+	if not await _until("20 countdowns", func(): return clients.all(countdown)):
+		return false
+	var horns: Array[int] = []
+	_host.horn_received.connect(horns.append)
+	for seat in clients:
+		if seat.player_id == 20:
+			seat.honk()
+	if not await _until("last captain's horn", func(): return horns == [20]):
+		return false
+	var racing := func(seat: Session): return seat.snapshot.get("phase") == "racing"
+	if not await _until("20 starts", func(): return clients.all(racing)):
+		return false
+	for seat in clients:
+		seat.drive(1, -0.5, false)
+	var received := func(seat: Session):
+		return seat.snapshot.acks.size() == 20 and seat.snapshot.acks.min() == 1
+	if not await _until("20 acknowledgments", func(): return clients.all(received)):
+		return false
+	for seat in clients:
+		seat.leave_room()
+	var closed := func(seat: Session): return seat._socket == null
+	if not await _until("20 clean closes", func(): return clients.all(closed)):
+		return false
+	print("20 Godot clients, 10 shared cars, flyover, horn and acknowledgments passed")
+	return true
 
 
 func _guest_on_host() -> Dictionary:

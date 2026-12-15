@@ -5,6 +5,8 @@ extends Node3D
 
 const Spec := preload("res://client/vehicles/car_spec.gd")
 const CarMesh := preload("res://client/vehicles/car_mesh.gd")
+const SportMesh := preload("res://client/vehicles/sport_mesh.gd")
+const UtilityMesh := preload("res://client/vehicles/utility_mesh.gd")
 const WheelMesh := preload("res://client/vehicles/wheel_mesh.gd")
 const Jelly := preload("res://client/vehicles/jelly_driver.gd")
 const Effects := preload("res://client/vehicles/tyre_effects.gd")
@@ -14,7 +16,7 @@ const LEFT_RIGHT := Vector4(-1, 1, -1, 1)
 const FRONT_BACK := Vector4(1, 1, -1, -1)
 const PIVOT := Vector3(0, 0.43, 0)
 
-# Geometry is independent of colour and bounded by the six available designs.
+# Each design shares geometry across paint choices, previews and races.
 static var _shells: Dictionary[String, ArrayMesh] = {}
 static var _rims: Dictionary[String, ArrayMesh] = {}
 
@@ -38,13 +40,24 @@ var _wheel_v := Vector4.ZERO
 var _chassis_y := Vector4.ZERO
 var _chassis_v := Vector4.ZERO
 var _braking := false
+var _swing := 0.0
+var _swing_velocity := 0.0
+var _tag_height := 0.0
 
 
 static func prepare_meshes(model_id: String) -> void:
 	if _shells.has(model_id):
 		return
 	var spec := Spec.new(model_id)
-	_shells[model_id] = CarMesh.new().make(spec)
+	var builder: CarMesh
+	match spec.id:
+		"papaya", "zed", "pony", "derby", "sting":
+			builder = SportMesh.new()
+		"pip", "winch", "skiff":
+			builder = UtilityMesh.new()
+		_:
+			builder = CarMesh.new()
+	_shells[model_id] = builder.make(spec)
 	_rims[model_id] = WheelMesh.new().make(spec)
 	Jelly.prepare_mesh(model_id)
 
@@ -59,6 +72,8 @@ func setup(model_id: String, paint: Color, preview: bool = false) -> void:
 	_travel = 0.0
 	_air_height = 0.0
 	_braking = false
+	_swing = 0.
+	_swing_velocity = 0.
 	_contact = Vector4.ZERO
 	_wheel_y = Vector4.ZERO
 	_wheel_v = Vector4.ZERO
@@ -72,6 +87,7 @@ func setup(model_id: String, paint: Color, preview: bool = false) -> void:
 	_paint = ShaderMaterial.new()
 	_paint.shader = PAINT
 	_paint.set_shader_parameter("paint", paint)
+	_paint.set_shader_parameter("pivot", _spec.pivot)
 	_body = MeshInstance3D.new()
 	_body.name = "Chassis"
 	_body.mesh = _shells[_spec.id]
@@ -93,8 +109,14 @@ func setup(model_id: String, paint: Color, preview: bool = false) -> void:
 	_jelly.name = "CoDriver"
 	_body.add_child(_jelly)
 	_jelly.setup(_spec, preview)
+	_tag_height = _spec.mount.y + _jelly.mesh.get_aabb().end.y + .10
 	_add_shadow()
 	set_effects(_effects_enabled)
+
+
+## Fixed at the rest pose. Impacts can launch the slime without moving its label.
+func tag_height() -> float:
+	return _tag_height
 
 
 func _add_shadow() -> void:
@@ -173,6 +195,13 @@ func animate(
 	var longitudinal := -speed if braking else acceleration
 	_spin = fposmod(_spin - speed_mps * dt / _spec.radius, TAU)
 	_travel = fposmod(_travel + speed_mps * dt, 1024.0)
+	if _spec.id == "winch":
+		# A short, lightly damped pendulum trails each change of direction.
+		_swing_velocity += (-7. * lateral - 24. * sin(_swing) - 2.8 * _swing_velocity) * dt
+		_swing = clampf(_swing + _swing_velocity * dt, -.75, .75)
+		_paint.set_shader_parameter("attachment_angle", _swing)
+	elif _spec.id == "skiff":
+		_paint.set_shader_parameter("attachment_angle", -_spin * 2.)
 	_steering = lerpf(_steering, -steer * 0.518, 1.0 - exp(-16.0 * dt))
 	if braking != _braking:
 		_braking = braking

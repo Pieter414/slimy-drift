@@ -59,7 +59,9 @@ func newLobby(maxRooms, capacity int) *lobby {
 }
 
 func newPeer() *peer {
-	return &peer{out: make(chan []byte, 32), stop: make(chan string, 1)}
+	// A single wave of 19 disconnects emits a room + race pair per
+	// departure. Keep room for those and a second of live race frames.
+	return &peer{out: make(chan []byte, 64), stop: make(chan string, 1)}
 }
 
 func (p *peer) disconnect(reason string) {
@@ -86,6 +88,25 @@ func (r *room) broadcast(msg event) {
 	}
 }
 
+// Seat IDs survive mode changes, even when high numbered seats remain
+// after several crews leave. Capacity limits occupancy, never identity.
+func (r *room) capacity(mode string) int {
+	if mode == classic {
+		return min(maxCars, len(r.seats))
+	}
+	return len(r.seats)
+}
+
+func (r *room) occupancy() int {
+	n := 0
+	for _, s := range r.seats {
+		if s != nil {
+			n++
+		}
+	}
+	return n
+}
+
 func (r *room) snapshot() {
 	// Keep the current host until they leave or disconnect. A returning
 	// player cannot silently reclaim authority from their successor.
@@ -94,7 +115,7 @@ func (r *room) snapshot() {
 			r.host = 0
 		}
 	}
-	msg := event{Type: "room", Code: r.code, Capacity: len(r.seats), Track: r.track, Laps: r.laps, Phase: "lobby"}
+	msg := event{Type: "room", Code: r.code, Capacity: r.capacity(r.mode), Track: r.track, Laps: r.laps, Phase: "lobby"}
 	msg.RoomRules = &RoomRules{Mode: r.mode, Adaptive: r.adaptive, Revision: r.revision}
 	for i, s := range r.seats {
 		// A retired driver no longer occupies a real seat, but the race
@@ -183,6 +204,9 @@ func (l *lobby) enter(p *peer, cmd command, now time.Time) string {
 		if r.race != nil {
 			return "race_active"
 		}
+		if r.occupancy() >= r.capacity(r.mode) {
+			return "room_full"
+		}
 	default:
 		return "invalid_message"
 	}
@@ -247,7 +271,7 @@ func selection(cmd command) (*carSpec, int, bool) {
 	if cmd.Paint != nil {
 		paint = *cmd.Paint
 	}
-	return car, paint, paint >= 0 && paint < 8
+	return car, paint, paint >= 0 && paint <= maxPaint
 }
 
 func (r *room) unready(team int) {
@@ -279,12 +303,16 @@ func (r *room) action(s *seat, cmd command) string {
 		if r.race == nil || r.race.phase != "results" {
 			return "wrong_phase"
 		}
-		for i, player := range r.seats {
-			if r.race.drivers[i].seat != player {
-				r.rosterChanged()
-				break
+		if r.mode != classic {
+			for i, player := range r.seats {
+				if r.race.drivers[i].seat != player {
+					r.regroup()
+					break
+				}
 			}
 		}
+		// Old ready commands cannot confirm a new race, even on the same track.
+		r.revision++
 		r.race = nil
 	} else if r.race != nil {
 		return "wrong_phase"
@@ -325,6 +353,9 @@ func (r *room) action(s *seat, cmd command) string {
 	case "rules":
 		if cmd.Mode != classic && cmd.Mode != pairs && cmd.Mode != trios {
 			return "invalid_crew"
+		}
+		if r.occupancy() > r.capacity(cmd.Mode) {
+			return "too_many_players"
 		}
 		if r.mode == cmd.Mode && r.adaptive == *cmd.Adaptive {
 			return ""

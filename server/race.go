@@ -3,11 +3,12 @@ package main
 import "math"
 
 const (
-	gateCount      = 8
-	countdownTicks = 180
-	inputLifetime  = 18 // 300 ms at 60 Hz
-	hornCooldown   = 60 // one second, including during countdown
-	lapTimeMS      = 240_000
+	gateCount     = 8
+	introTicks    = 6 * 60
+	greenTick     = introTicks + 3*60
+	inputLifetime = 18 // 300 ms at 60 Hz
+	hornCooldown  = 60 // one second, including during countdown
+	lapTimeMS     = 360_000
 )
 
 // RaceFrame is embedded in an event only on race updates, so zero-valued
@@ -55,7 +56,7 @@ type carState struct {
 	Gate       int     `json:"gate"`
 	Progress   float64 `json:"progress"`
 	Place      int     `json:"place"`
-	PenaltyMS  int     `json:"penalty_ms"`
+	Recoveries int     `json:"recoveries"`
 	FinishMS   int     `json:"finish_ms"`
 }
 
@@ -79,7 +80,8 @@ type racer struct {
 	nextReset                  int
 	gates                      int
 	previous, progress, points float64
-	penaltyMS, finishMS        int
+	recoveries, finishMS       int
+	finishTick                 float64 // exact crossing time in ticks since green
 }
 
 func (room *room) start() string {
@@ -94,10 +96,13 @@ func (room *room) start() string {
 	if participants < 2 {
 		return "players_needed"
 	}
+	if participants > room.capacity(room.mode) {
+		return "too_many_players"
+	}
 	if !ready {
 		return "not_ready"
 	}
-	r := &race{track: tracks[room.track], laps: room.laps, phase: "countdown", adaptive: room.adaptive, deadlineMS: lapTimeMS * room.laps}
+	r := &race{track: tracks[room.track], laps: room.laps, phase: "intro", adaptive: room.adaptive, deadlineMS: lapTimeMS * room.laps}
 	position := 0
 	for i, s := range room.seats {
 		if s != nil && s.id == s.team {
@@ -120,7 +125,7 @@ func (room *room) start() string {
 }
 
 func (r *race) timeMS() int {
-	return (r.tick - countdownTicks) * 1000 / 60
+	return (r.tick - greenTick) * 1000 / 60
 }
 
 func (r *race) reset(d *racer) {
@@ -144,7 +149,7 @@ func (r *race) recover(d *racer) {
 		protect: 1.25, mass: d.mass, hits: d.hits}
 	d.previous = near.progress
 	d.progress = float64(cleared) / gateCount
-	d.penaltyMS += 2000
+	d.recoveries++
 	d.nextReset = r.tick + 120
 }
 
@@ -155,8 +160,11 @@ func (r *race) step() {
 			d.merge(r.tick)
 		}
 	}
-	if r.tick <= countdownTicks {
-		if r.tick == countdownTicks {
+	if r.tick <= greenTick {
+		switch r.tick {
+		case introTicks:
+			r.phase = "countdown"
+		case greenTick:
 			r.phase = "racing"
 		}
 		return
@@ -194,7 +202,7 @@ func (r *race) step() {
 			near = r.track.nearest(d.pos)
 		}
 		if d.fall == 0 && r.cross(d, near) {
-			d.finish(elapsed + d.penaltyMS)
+			d.finish(max(1, int(math.Round(d.finishTick*(1000.0/60.0)))))
 			r.deadlineMS = min(r.deadlineMS, elapsed+30000)
 		} else if elapsed >= r.deadlineMS {
 			d.finish(-1)
@@ -210,6 +218,7 @@ func (r *race) step() {
 func (d *racer) finish(timeMS int) {
 	d.finishMS = timeMS
 	d.input, d.held = controls{}, 0
+	d.assist, d.steer = 0, 0
 	d.vel, d.vy, d.spin, d.yawRate, d.drifting = vec{}, 0, 0, 0, 0
 	d.braking, d.crash, d.stun, d.protect = false, 0, 0, 0
 }
@@ -242,6 +251,11 @@ func (r *race) cross(d *racer, near projection) bool {
 				return false
 			}
 			d.gates++
+			if d.gates == r.laps*gateCount+1 {
+				// Interpolate within this tick. Never charge extra time for
+				// recovery or rank two close finishes by rounding to milliseconds.
+				d.finishTick = float64(r.tick-greenTick-1) + t
+			}
 		}
 	}
 	d.previous = raw
@@ -260,6 +274,9 @@ func (d *racer) aheadOf(other *racer) bool {
 	if d.finishMS > 0 || other.finishMS > 0 {
 		if d.finishMS != other.finishMS {
 			return d.finishMS > 0 && (other.finishMS <= 0 || d.finishMS < other.finishMS)
+		}
+		if d.finishTick != other.finishTick {
+			return d.finishTick < other.finishTick
 		}
 	}
 	if d.progress != other.progress {
@@ -306,7 +323,7 @@ func (r *race) snapshot() event {
 			Crash: rounded(d.crash), Drifting: rounded(d.drifting), Braking: d.braking,
 			Hits: d.hits, Drift: int(d.points), Lap: min(r.laps, cleared/gateCount+1),
 			Checkpoint: cleared % gateCount, Progress: rounded(d.progress), Place: place,
-			PenaltyMS: d.penaltyMS, FinishMS: d.finishMS,
+			Recoveries: d.recoveries, FinishMS: d.finishMS,
 		})
 	}
 	return event{Type: "race", Phase: r.phase, RaceFrame: frame}

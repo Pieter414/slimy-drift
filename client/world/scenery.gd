@@ -22,7 +22,7 @@ func _init(target: Node3D, course: Path) -> void:
 	random.seed = course.id.hash()
 
 
-func model(key: StringName, shape: Geometry, small := false, unlit := false) -> void:
+func model(key: StringName, shape: Geometry, small := false, unlit := false) -> MultiMeshInstance3D:
 	var node := MultiMeshInstance3D.new()
 	node.name = key
 	if small or unlit:
@@ -35,10 +35,15 @@ func model(key: StringName, shape: Geometry, small := false, unlit := false) -> 
 	_instances[key] = []
 	var parent := detail if small else root
 	parent.add_child(node)
+	return node
 
 
 func place(key: StringName, position: Vector3, size := 1.0, yaw := 0.0) -> void:
-	var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size)
+	place_scaled(key, position, Vector3.ONE * size, yaw)
+
+
+func place_scaled(key: StringName, position: Vector3, size: Vector3, yaw := 0.0) -> void:
+	var basis := Basis(Vector3.UP, yaw).scaled_local(size)
 	_instances[key].append(Transform3D(basis, position))
 
 

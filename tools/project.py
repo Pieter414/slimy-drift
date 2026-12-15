@@ -17,8 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
 OFFLINE = ("network", "net_motion", "crew", "balance", "vehicles", "audio",
-           "touch", "gamepad", "solo", "play", "presentation")
-ONLINE = ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "online_race")
+           "touch", "gamepad", "road_clearance", "solo", "play", "presentation", "race_features")
+ONLINE = ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "online_race",
+          "spectate_online")
 
 
 def run(*args, timeout=180, capture=False):
@@ -62,7 +63,7 @@ def room_server():
             probe.bind(("127.0.0.1", 0))
             addr = "127.0.0.1:" + str(probe.getsockname()[1])
         env = dict(os.environ, LISTEN_ADDR=addr, TRUST_PROXY="false", ALLOWED_ORIGINS="",
-                   MAX_CONNECTIONS="32", MAX_ROOMS="8", ROOM_CAPACITY="8")
+                   MAX_CONNECTIONS="32", MAX_ROOMS="8", ROOM_CAPACITY="20")
         os.environ["SLIMMY_SERVER_URL"] = f"ws://{addr}/ws"
         process = subprocess.Popen([str(binary)], cwd=ROOT, env=env)
         try:
@@ -96,13 +97,13 @@ def check(race):
     run("go", "-C", "server", "mod", "verify")
     run("go", "-C", "server", "vet", "./...")
     flags = ["-race"] if race else []
-    run("go", "-C", "server", "test", "-count=1", "-cover", *flags, "./...", timeout=300)
+    run("go", "-C", "server", "test", "-count=1", "-cover", *flags, "./...", timeout=540)
     godot("--quit-after", "5")
     for name in OFFLINE:
-        godot("--script", f"res://tests/{name}.gd")
+        godot("--script", f"res://tests/{name}.gd", timeout=480 if name == "solo" else 150)
     with room_server():
         for name in ONLINE:
-            godot("--script", f"res://tests/{name}.gd", timeout=300 if name == "online_race" else 150)
+            godot("--script", f"res://tests/{name}.gd", timeout=300 if name in ("online_race", "spectate_online") else 150)
     print("All checks passed.")
 
 
@@ -127,6 +128,9 @@ def check_package(preset):
     required = ["client/boot.png", "server/data/cars.json", "server/data/tracks.json",
                 "client/GODOT_LICENSE.txt", "client/ui/fonts/OFL.txt", "default_bus_layout.tres"]
     required.extend(f"client/world/baked/{track['id']}.scn" for track in tracks)
+    required.extend(f"client/world/previews/{track['id']}.png.import" for track in tracks)
+    required.extend(f"client/audio/{track['id']}.ogg.import" for track in tracks)
+    required.append("client/audio/menu.ogg.import")
     required.extend(f"client/audio/vehicles/{car['id']}_{clip}.wav.import"
                     for car in cars for clip in ("engine", "horn"))
     for path in required:

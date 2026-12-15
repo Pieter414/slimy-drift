@@ -75,7 +75,7 @@ uses process environment variables. It does not parse `.env` itself.
 | `HOST_PORT` | 8787 | Compose host loopback port. Match the Nginx upstream when changing it. |
 | `WEB_PORT` | 8080 | Loopback browser preview only. |
 | `LISTEN_ADDR` | `127.0.0.1:8787` | Direct Go listener. The container uses `:8787` internally. |
-| `ROOM_CAPACITY` | 8 | Maximum drivers per room, from 2 to 8. |
+| `ROOM_CAPACITY` | 20 | Maximum seats per room, from 2 to 20. Classic caps at 10. Pairs and Trios can use all 20 seats. |
 | `MAX_ROOMS` | 128 | In-memory room limit. |
 | `MAX_CONNECTIONS` | 512 | Concurrent connection limit. |
 | `ALLOWED_ORIGINS` | empty | Same-origin browser handshake by default. Set exact comma-separated HTTP(S) origins, without a path, wildcard or trailing slash. |
@@ -93,7 +93,9 @@ Export through `python tools/project.py export Web` to include the landscape
 launcher. Allow the page to load its own frame. The example proxy sets
 `X-Frame-Options: SAMEORIGIN`. If adding a content security policy, keep
 `frame-ancestors 'self'` and allow same-origin frames. Serve the matching
-client and server together. Protocol v3 changes the room and racing messages.
+client and server together. Protocol v4 adds the synchronized flyover, larger
+rooms and recovery counts. A v3 client cannot join a v4 server. For upgrades
+check any older `ROOM_CAPACITY` override before inviting more than eight people.
 
 The optional Gyro layout reads device motion on the phone. Serve the game
 over HTTPS or loopback. If you set a `Permissions-Policy`, allow
@@ -109,11 +111,12 @@ Before raising the limits, run the simulation benchmark on comparable hardware.
 go -C server test -run '^$' -bench '^BenchmarkRaceUpdates$' -benchmem
 ```
 
-Each operation advances 1, 8 or 64 full eight-driver rooms by 50 ms. It includes
+Each operation advances 1, 8 or 64 full Pairs rooms by 50 ms. Each room
+contains 20 seats sharing 10 cars. The benchmark includes
 three physics steps, encoding the snapshot and queueing it for every driver.
 Compare `ns/op` with that 50,000,000 ns budget. The `payload-MB/s` column counts
 total outbound game data per simulated second across all rooms. A local run
-used roughly 0.58 MB/s for one full Classic room. Allow extra capacity for incoming
+used roughly 1.84 MB/s for one full Pairs room. Allow extra capacity for incoming
 controls, framing, TLS, network latency and the Web download. Those costs are
 outside this benchmark. Test with real clients before setting connection limits.
 

@@ -4,8 +4,8 @@ extends SubViewport
 const SIZES := [Vector2i(288, 80), Vector2i(432, 120), Vector2i(576, 160)]
 var _yaw := 0.0
 var _grade := 0.0
-var _penalty := -1
-var _skip := 0
+var _recoveries := -1
+var _car_layer := 0
 
 
 func _ready() -> void:
@@ -22,26 +22,23 @@ func configure() -> void:
 
 func stop() -> void:
 	render_target_update_mode = UPDATE_DISABLED
-	_penalty = -1
-	_skip = 0
+	_recoveries = -1
 
 
-func follow(driver: Dictionary, car: Vector3, grade: float, dt: float) -> void:
-	var snap: bool = _penalty != driver.penalty_ms
+func follow(driver: Dictionary, car: Vector3, grade: float, dt: float, layer: int) -> void:
+	var snap: bool = _recoveries != driver.recoveries or _car_layer != layer
 	var slope := clampf(grade, -0.46, 0.46)
 	_yaw = driver.yaw if snap else lerp_angle(_yaw, driver.yaw, 1.0 - exp(-21.0 * dt))
 	_grade = slope if snap else lerpf(_grade, slope, 1.0 - exp(-12.0 * dt))
-	_penalty = driver.penalty_ms
-	if _skip > 0 and not snap:
-		_skip -= 1
-		return
-	# Render at 20 Hz on Low, 30 Hz otherwise, independent of display FPS.
-	_skip = 2 if Profile.quality == 0 else 1
+	_recoveries = driver.recoveries
+	_car_layer = layer
 	var lens: Camera3D = $Lens
 	var rear := Vector3(sin(_yaw), 0.0, cos(_yaw))
 	lens.global_position = car + Vector3.UP * 1.95 + rear * 0.32
 	lens.look_at(lens.global_position + rear * 9.0 - Vector3.UP * (1.02 + 9.0 * _grade))
 	if snap:
-		lens.cull_mask = ((1 << 20) - 1) & ~(1 << int(driver.id))
+		lens.cull_mask = ((1 << 20) - 1) & ~layer
 		lens.reset_physics_interpolation()
-	render_target_update_mode = UPDATE_ONCE
+		# The viewport redraws on every rendered frame. The lens and chase
+		# camera both interpolate between the same 60 Hz physics poses.
+		render_target_update_mode = UPDATE_ALWAYS

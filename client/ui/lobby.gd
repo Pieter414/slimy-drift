@@ -6,6 +6,7 @@ signal prepare_requested
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Course := preload("res://client/ui/course_picker.gd")
@@ -24,6 +25,10 @@ var _crews: Button
 var _car_button: Button
 var _start_button: Button
 var _preparing := false
+var _last: Array[Dictionary] = []
+var _last_circuit := ""
+var _history: Button
+var _done: Button
 
 
 func _ready() -> void:
@@ -73,6 +78,14 @@ func _ready() -> void:
 	%Wave.pressed.connect(_send_wave)
 	%WaveCooldown.timeout.connect(func(): %Wave.disabled = GameSession.state != "in_room")
 	%Ready.pressed.connect(_ready_pressed)
+	_history = UI.button("Last race", _show_history, "Quiet", 54)
+	_history.name = "LastRace"
+	_history.add_theme_font_size_override("font_size", 18)
+	%Ready.get_parent().add_child(_history)
+	%Ready.get_parent().move_child(_history, %Ready.get_index())
+	_history.hide()
+	_done = UI.button("Back to room", _hide_history, "Primary")
+	%HistoryRows.get_parent().add_child(_done)
 	%Copy.visible = DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
 	%Copy.pressed.connect(_copy_code)
 	%CopyTimer.timeout.connect(func(): %Copy.text = "Copy")
@@ -86,7 +99,9 @@ func _ready() -> void:
 
 
 func back() -> void:
-	if %CrewEditor.visible:
+	if %History.visible:
+		_hide_history()
+	elif %CrewEditor.visible:
 		%CrewEditor.back()
 	elif GameSession.state != "idle":
 		GameSession.leave_room()
@@ -95,6 +110,8 @@ func back() -> void:
 
 
 func gamepad_default() -> Control:
+	if %History.visible:
+		return _done
 	if %CrewEditor.visible:
 		return %CrewEditor.gamepad_default()
 	if GameSession.state == "connecting":
@@ -109,15 +126,49 @@ func gamepad_default() -> Control:
 
 
 func gamepad_cycle(direction: int) -> void:
-	if %CrewEditor.visible:
+	if %History.visible:
+		return
+	elif %CrewEditor.visible:
 		%CrewEditor.gamepad_cycle(direction)
 	elif %Room.visible and not _mode.get_node("Next").disabled:
 		_cycle_mode(direction)
+	elif %Room.visible:
+		%RosterScroll.scroll_vertical += direction * 230
 
 
 func _cycle_mode(direction: int) -> void:
 	var index := posmod(Crew.MODES.find(GameSession.mode) + direction, Crew.MODES.size())
+	if GameSession.players.size() > Crew.capacity(Crew.MODES[index]):
+		index = posmod(index + direction, Crew.MODES.size())
 	GameSession.set_rules(Crew.MODES[index], GameSession.adaptive)
+
+
+func remember_results(snapshot: Dictionary) -> void:
+	var cars := {}
+	for car in Crew.cars(GameSession.players):
+		cars[car.id] = car
+	_last = Board.capture(snapshot, cars, GameSession.team_id())
+	_last_circuit = Data.tracks[GameSession.track_id].name
+
+
+func _show_history() -> void:
+	if _last.is_empty() or not _history.visible:
+		return
+	UI.clear(%HistoryRows)
+	%LastCircuit.text = "Final standings   ·   " + _last_circuit
+	var board := Board.new()
+	%HistoryRows.add_child(board)
+	board.display(_last)
+	%Stage.hide()
+	%History.show()
+	_done.grab_focus()
+
+
+func _hide_history() -> void:
+	%History.hide()
+	%Stage.show()
+	if _history.is_visible_in_tree():
+		_history.grab_focus()
 
 
 func _toggle_adaptive() -> void:
@@ -233,6 +284,12 @@ func _notice(message: String, is_error := false) -> void:
 func _refresh() -> void:
 	var connecting := GameSession.state == "connecting"
 	var reconnecting := GameSession.state == "reconnecting"
+	if GameSession.state == "idle":
+		_last.clear()
+		_last_circuit = ""
+	_history.visible = not _last.is_empty() and GameSession.phase == "lobby"
+	if %History.visible and not _history.visible:
+		_hide_history()
 	%Room.visible = GameSession.state == "in_room" or reconnecting
 	%Card.custom_minimum_size.x = 550 if %Room.visible else 456
 	%Setup.visible = %Room.visible
@@ -285,6 +342,7 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	var players := GameSession.players
 	var shared := GameSession.mode != "classic"
 	var editable := not reconnecting and not _preparing and GameSession.phase == "lobby"
+	%RosterScroll.custom_minimum_size.y = clampi(players.size() * 46, 92, 368)
 	%Count.text = "Players  %d / %d" % [players.size(), GameSession.capacity]
 	if shared and players.size() > 1:
 		%Count.text += "   ·   " + ("Co-op" if car_count == 1 else "%d cars" % car_count)
@@ -303,6 +361,8 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 		_hint.text = "Race without catch-up assists."
 	if car_count == 1 and players.size() > 1:
 		_hint.text = "Co-op time trial. Adaptive needs a second car."
+	elif players.size() > Crew.MAX_CARS:
+		_hint.text = "Classic fits 10 drivers. Use Pairs or Trios for this group."
 	_car_button.disabled = not editable
 	var ready := players.all(func(p): return p.ready and p.online)
 	_start_button.disabled = not editable or not host or players.size() < 2 or not ready

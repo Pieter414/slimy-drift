@@ -2,6 +2,8 @@ extends SceneTree
 ## Deterministic 60 Hz client, 20 Hz server and delayed, ordered socket delivery.
 ## Run with --headless --path . --script res://tests/net_motion.gd.
 const Race := preload("res://client/driving/online_race.gd")
+const Local := preload("res://client/driving/local_race.gd")
+const Crew := preload("res://client/game/crew.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
 const DELAY := [3, 2, 5, 1, 3, 5, 4, 2, 4, 3, 6, 2, 3, 7, 1, 3]
@@ -66,8 +68,13 @@ func _car(id: int) -> Dictionary:
 
 
 func _packet(tick: int, local: Dictionary, remote: Dictionary) -> Dictionary:
-	return {"tick": tick + 180, "time_ms": tick * 1000 / 60, "remaining_ms": 120000 - tick * 1000 / 60,
-		"acks": [0, 0, local.seq, 0, 0, remote.seq, 0, 0],
+	var acks: Array[int] = []
+	acks.resize(Crew.MAX_PLAYERS)
+	acks[local.id - 1] = local.seq
+	acks[remote.id - 1] = remote.seq
+	var elapsed := tick * 1000 / 60
+	return {"tick": tick + Local.COUNTDOWN, "time_ms": elapsed,
+		"remaining_ms": Local.LAP_SECONDS * 1000 - elapsed if elapsed >= 0 else -elapsed, "acks": acks,
 		"phase": "racing", "cars": [local.duplicate(), remote.duplicate()]}
 
 
@@ -256,14 +263,14 @@ func _recovery() -> void:
 	for s in [local, remote]:
 		s.z = -90.0
 		s.vz = 0.0
-		s.penalty_ms = 2000
+		s.recoveries = 1
 	link.deliver(_packet(48, local, remote))
 	link.deliver(original)
 	race.step(Vector2.ZERO, false)
-	_check(driver.z == -90 and rival.z == -90 and driver.penalty_ms == 2000, "Stale packet undid reset")
+	_check(driver.z == -90 and rival.z == -90 and driver.recoveries == 1, "Stale packet undid reset")
 	for s in [local, remote]:
 		s.z = -120.0
-		s.penalty_ms += 2000
+		s.recoveries += 1
 	link.deliver(_packet(51, local, remote))
 	race.step(Vector2.ZERO, false)
 	_check(driver.z == -120 and rival.z == -120, "Interpolated through a checkpoint recovery")
@@ -279,7 +286,11 @@ func _recovery() -> void:
 	_check(driver.z == local.z and driver.steer == 0, "Resume carried stale prediction")
 	local.finish_ms = 5050
 	local.place = 2
-	var results := _packet(101, local, remote)
+	race._visual_offsets[remote.id] = Vector2(0, -1.4)
+	link.deliver(_packet(103, local, remote))
+	race.step(Vector2.DOWN, false)
+	_check(race._visual_offsets.is_empty() and rival.z == remote.z, "Spectator inherited a bumper offset")
+	var results := _packet(106, local, remote)
 	results.phase = "results"
 	results.remaining_ms = 0
 	link.deliver(results)

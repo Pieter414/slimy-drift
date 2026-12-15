@@ -10,6 +10,13 @@ const STRATA := {
 	"tide": ["68994a", "efb476", "ce896f", "b57368", "d49075", "925561"],
 	"mesa": ["d3964e", "bc513b", "fb994f", "be593e", "a23b30", "843532"],
 	"grove": ["2b6957", "594865", "756385", "483e65", "514873", "382e57"],
+	"neon": ["354179", "202859", "3d4781", "242653", "1b2453", "131c3a"],
+	"sakura": ["80b04c", "9c7458", "84626b", "735565", "6d596a", "554662"],
+	"paris": ["c1a289", "ac867b", "deae83", "b58168", "a67563", "885e58"],
+	"fuji": ["ebfcff", "addef4", "689bc9", "5277a9", "5a749e", "3a5785"],
+	"bali": ["89bc47", "977559", "725961", "574956", "614c50", "473047"],
+	"monaco": ["a5b6ca", "99858b", "dcc4ac", "a38575", "8a756d", "785861"],
+	"amalfi": ["d9bd94", "dfa680", "f1bc89", "ad7a69", "b97860", "8e6054"],
 }
 
 var bank := PackedVector3Array()
@@ -18,6 +25,10 @@ var _points := PackedVector3Array()
 var _plane := PackedVector2Array()
 var _sides := PackedByteArray()
 var _path: Path
+
+
+static func has_water(id: String) -> bool:
+	return id in ["tide", "neon", "paris", "bali", "monaco", "amalfi"]
 
 
 func build(scene: Scenery) -> void:
@@ -33,7 +44,7 @@ func build(scene: Scenery) -> void:
 			if _path.is_gap(i) or i in _path.landings:
 				# Use the valley floor below the far bank, not the raised ramp lip.
 				edge.y = _path.points[i + 1 if i in _path.ramps else i].y - 17.
-			if _path.id == "tide":
+			if _path.id == "tide" or _path.viaduct(i):
 				edge.y = WATER_Y - 2
 			_add(edge, side > 0)
 	var edge_count := _points.size()
@@ -48,7 +59,7 @@ func build(scene: Scenery) -> void:
 				continue
 			p.y = _elevation(p, nearest)
 			_add(p, (p - _path.points[nearest]).dot(_path.right[nearest]) > 0)
-			if _path.id != "tide" or p.y > WATER_Y + .5:
+			if not has_water(_path.id) or p.y > WATER_Y + .5:
 				bank.append(p)
 	for z in range(-290, 291, 13):
 		for x in range(-290, 291, 13):
@@ -58,7 +69,7 @@ func build(scene: Scenery) -> void:
 				continue
 			p.y = _elevation(p, i)
 			_add(p, (p - _path.points[i]).dot(_path.right[i]) > 0)
-			if (_path.id != "tide" or p.y > WATER_Y + .5) and _path.clearance(p, i) < 125:
+			if (not has_water(_path.id) or p.y > WATER_Y + .5) and _path.clearance(p, i) < 125:
 				outer.append(p)
 	_land(scene, edge_count)
 	_horizon(scene)
@@ -73,9 +84,12 @@ func _cliffs(scene: Scenery) -> void:
 		if _path.is_pier(i):
 			_pier(rock, i)
 			continue
-		if _path.is_gap(i - 1) or _path.is_pier(i - 1):
+		if _path.viaduct(i):
+			_viaduct(rock, i, tones)
+			continue
+		if _path.is_gap(i - 1) or _path.is_pier(i - 1) or _path.viaduct(i - 1):
 			_end_wall(rock, i, 1, tones)
-		if _path.is_gap(i + 1) or _path.is_pier(i + 1):
+		if _path.is_gap(i + 1) or _path.is_pier(i + 1) or _path.viaduct(i + 1):
 			_end_wall(rock, i + 1, -1, tones)
 		for side: int in [-1, 1]:
 			var edge := (_path.half_width + Path.SHOULDER) * side
@@ -93,6 +107,31 @@ func _cliffs(scene: Scenery) -> void:
 				a = c
 				b = d
 	rock.attach(scene.root, "Cliffs", false)
+
+
+## Suspended city streets. The cut ends expose the lower deck at every jump.
+func _viaduct(deck: Geometry, i: int, tones: Array) -> void:
+	var w := _path.half_width + Path.SHOULDER
+	var abutment := _path.is_gap(i - 1) or _path.is_gap(i + 1)
+	for side: int in [-1, 1]:
+		var edge := w * side
+		var a := _path.at(i, edge)
+		var b := _path.at(i + 1, edge)
+		deck.beam(a + Vector3.DOWN * .7, b + Vector3.DOWN * .7, .34, 1.38, Color(tones[0]))
+		var gird := w * .80 * side
+		deck.beam(_path.at(i, gird, -1.7), _path.at(i + 1, gird, -1.7), .84, 1.03, Color(tones[1]))
+	deck.quad(
+		_path.at(i, -w, -1.), _path.at(i, w, -1.),
+		_path.at(i + 1, w, -1.), _path.at(i + 1, -w, -1.), Color(tones[5])
+	)
+	if _path.id == "amalfi":
+		return # The coastal aqueduct has custom stone arches.
+	if i % 7 == 0 or abutment:
+		var center := _path.at(i, 0., -2.2)
+		var end := _path.right[i] * .96 * w
+		deck.beam(center - end, center + end, 2., 1.4, Color(tones[2]))
+		deck.column(Vector3(center.x, WATER_Y - 2., center.z), center.y - WATER_Y + 2.,
+			2.04, 1.48, Color(tones[1]), 8)
 
 
 func _pier(deck: Geometry, i: int) -> void:
@@ -157,8 +196,46 @@ func _elevation(p: Vector3, i: int) -> float:
 			return lerpf(coast, WATER_Y - 3, smoothstep(12, 27, d - relief * 5))
 		"mesa":
 			return road - 4.8 + minf(8, d * .23) * (relief + .23)
+		"neon":
+			if p.x < 33. or p.z > 105. or _path.is_gap(i, 2):
+				return WATER_Y - 2.
+			return -3.9 + .5 * relief
+		"sakura", "fuji":
+			var ridge := road + clampf((d - 9.) * .45, 0., 19.) * (.3 + relief) - 4.8
+			if _path.id == "sakura":
+				# Spread the temple ridge into a landscaped terrace.
+				var garden := Vector2(p.x - 36., p.z + 27.).length()
+				return lerpf(23. + relief * 2., ridge, smoothstep(14., 36., garden))
+			# Keep a window on the volcano from the first rise.
+			var low := smoothstep(-107., -36., p.x) * (1. - smoothstep(-115., -53., p.z))
+			return lerpf(ridge, 1.6 + relief * 9., low)
+		"paris":
+			if absf(p.x - river_center(p.z)) < 26.:
+				return WATER_Y - 2.
+			return -3.0 + minf(road * .72, 14.) + .82 * relief
+		"bali":
+			var coast := clampf((p.x - 4.) * .023, 0., 1.)
+			var hill := lerpf(-4.2, road - 6.5 + relief * minf(d, 16.), coast)
+			var beach := clampf(1. - (p.x + 8.) * .04 + (d - 45.) * .026, 0., 1.)
+			return lerpf(hill, WATER_Y - 3., beach)
+		"monaco":
+			if p.x < -6. + p.z * .09 or p.z > 210.:
+				return WATER_Y - 2.
+			return road - 6. + clampf(d - 17., 0., 52.) * (.4 + relief * .36)
+		"amalfi":
+			if p.x < 7. or p.z > 189.:
+				return WATER_Y - 2.
+			if _path.viaduct(i):
+				return -2. + 3. * relief
+			if p.z > 164. and p.x < 159.:
+				return 35. - (p.z - 164.) * .95 + 2. * relief
+			return road - 9. + minf(d, 46.) * (.14 + relief * .73)
 		_:
 			return road + clampf((d - 9) * .47, .65, 25) * (.35 + relief) - 4.5
+
+
+static func river_center(z: float) -> float:
+	return 61.0 + 10.0 * sin(z * .022)
 
 
 ## The gaps expose the valley between the banks. Connect the matching
@@ -178,7 +255,7 @@ func _canyon_floor(land: Geometry, lip: int, bank_index: int) -> void:
 func _land(scene: Scenery, edge_count: int) -> void:
 	var faces := Geometry2D.triangulate_delaunay(_plane)
 	var land := Geometry.new()
-	if _path.id != "tide":
+	if _path.id not in ["tide", "neon"]:
 		for k in _path.landings.size():
 			_canyon_floor(land, _path.ramps[k], _path.landings[k])
 	for i in range(0, faces.size(), 3):
@@ -193,17 +270,39 @@ func _land(scene: Scenery, edge_count: int) -> void:
 		var b := _points[faces[i + 1]]
 		var c := _points[faces[i + 2]]
 		var height := (a.y + b.y + c.y) / 3.0
+		if has_water(_path.id) and height < WATER_Y - .5:
+			continue
 		var tint: Color
 		match _path.id:
 			"tide":
-				if height < WATER_Y - .5:
-					continue
 				tint = Color("#e6ac78") if height < -3.4 else Color("#80be5a")
 			"mesa":
 				tint = Color("#df9355") if height < 8 else Color("#e49c60")
+			"neon":
+				tint = Color("#222044")
+			"sakura":
+				tint = Color("#75ac60") if height > 16 else Color("#64a878")
+			"paris":
+				tint = Color("#9cad58") if height > -5 else Color("#c7ab88")
+			"fuji":
+				tint = Color("#c9ddf2") if height > 0 else Color("#accbec")
+			"bali":
+				tint = Color("#ffce81") if height < 0 else Color("#69b055")
+			"monaco":
+				tint = Color("#e3bfa5") if height < 4 else Color("#79934f")
+			"amalfi":
+				tint = Color("#d99563") if height < 2 else Color("#a7aa59")
 			_:
 				tint = Color("#30736a") if height < 16 else Color("#4f867e")
 		tint = tint.darkened(scene.random.randf_range(0, .115))
+		if _path.id in ["monaco", "amalfi", "bali"]:
+			# The convex hull can join opposite ends of a coastal boundary
+			# into a long, thin wall stretching out over the sea.
+			var a2 := _plane[faces[i]]
+			var b2 := _plane[faces[i + 1]]
+			var c2 := _plane[faces[i + 2]]
+			if maxf(a2.distance_to(b2), maxf(b2.distance_to(c2), c2.distance_to(a2))) > 48.:
+				continue
 		if (c - a).cross(b - a).y > 0:
 			land.tri(a, b, c, tint)
 		else:
@@ -212,6 +311,8 @@ func _land(scene: Scenery, edge_count: int) -> void:
 
 
 func _horizon(scene: Scenery) -> void:
+	if _path.id in ["neon", "paris"]:
+		return # These two skylines have buildings in place of mountain ranges.
 	var peaks := Geometry.new()
 	var rng := scene.random
 	var distance := 290.0
@@ -225,6 +326,26 @@ func _horizon(scene: Scenery) -> void:
 		var height := rng.randf_range(65, 137)
 		var lean := Vector3(rng.randf_range(-18, 18), 0, rng.randf_range(-18, 18))
 		match _path.id:
+			"bali", "monaco", "amalfi":
+				if origin.x < 20. or origin.z > 185.:
+					continue
+				var coastal := Color("#458e79") if _path.id == "bali" else Color("#9a7792")
+				peaks.column(origin, height, radius * 1.45, radius * .26, coastal, 7, lean)
+				var tip := origin + lean + Vector3.UP * height
+				peaks.column(tip, 6, radius * .27, radius * .13, Color("#83a85f"), 7)
+			"sakura":
+				# These wide foothills must not reach the outside switchbacks.
+				radius = minf(radius, (_path.clearance(origin, _path.nearest(origin)) - 14.) / 1.97)
+				peaks.column(origin, height, radius * 1.97, radius * .5, Color("#64868a"), 8, lean)
+				var tip := origin + lean + Vector3.UP * height
+				peaks.column(tip, 17, radius * .51, radius * .16, Color("#9c9787"), 8)
+			"fuji":
+				if origin.x > -240. and origin.z < -180.:
+					continue
+				var cliff := height * .52
+				peaks.column(origin, cliff, radius * 1.5, radius * .57, Color("#7995ba"), 7, lean)
+				var cap := origin + lean + Vector3.UP * cliff
+				peaks.column(cap, height * .34, radius * .57, 0, Color("#d9efff"), 7, lean * .25)
 			"tide":
 				if i % 5 < 2:
 					continue

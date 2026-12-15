@@ -192,13 +192,7 @@ func _rear() -> void:
 		box(Vector3(0, h - 0.114, z + 0.094), Vector3(0.24, 0.017, 0.015), METAL)
 	if d.id == "comet":
 		plate.y -= 0.055
-	box(plate, Vector3(0.397, 0.178, 0.072), BLACK)
-	box(plate + Vector3.BACK * 0.039, Vector3(0.338, 0.125, 0.025), Color("#ffe390"))
-	# Embossed chevrons on the little licence plate.
-	for x: float in [-0.086, 0.0, 0.086]:
-		var dot := plate + Vector3(x, 0, 0.058)
-		beam(dot + Vector3(-0.025, 0.035, 0), dot + Vector3(0.026, 0, 0), 0.017, 0.022, TRIM)
-		beam(dot + Vector3(-0.025, -0.035, 0), dot + Vector3(0.026, 0, 0), 0.017, 0.022, TRIM)
+	_plate(plate)
 	for s: float in [-1.0, 1.0]:
 		var pos := Vector3(s * w * 0.789, h - 0.166, z + 0.062)
 		match d.id:
@@ -225,14 +219,40 @@ func _rear() -> void:
 				box(pos + Vector3(0, 0.027, 0.091), Vector3(0.165, 0.054, 0.023), AMBER)
 		if s < 0 or d.id in ["grt", "rocket", "comet"]:
 			var pipe := Vector3(s * w * 0.644, y + 0.072, z + 0.105)
-			oval(pipe - Vector3.BACK * 0.041, Vector3(0.101, 0.094, 0.135), TRIM, 10, 4)
-			ring(pipe + Vector3.BACK * 0.096, Vector3.RIGHT * 0.089, Vector3.UP * 0.082, 0.0, BLACK)
-			ring(
-				pipe + Vector3.BACK * 0.101, Vector3.RIGHT * 0.089, Vector3.UP * 0.082, 0.766, METAL
-			)
+			_exhaust(pipe)
 		if d.id == "grt":
 			for x: float in [0.091, 0.229, 0.358]:
 				box(Vector3(s * x, y + 0.017, z + 0.069), Vector3(0.044, 0.149, 0.197), TRIM)
+
+
+func _plate(plate: Vector3) -> void:
+	box(plate, Vector3(0.397, 0.178, 0.072), BLACK)
+	box(plate + Vector3.BACK * 0.039, Vector3(0.338, 0.125, 0.025), Color("#ffe390"))
+	# Embossed chevrons on the little licence plate.
+	for x: float in [-0.086, 0.0, 0.086]:
+		var dot := plate + Vector3(x, 0, 0.058)
+		beam(dot + Vector3(-0.025, 0.035, 0), dot + Vector3(0.026, 0, 0), 0.017, 0.022, TRIM)
+		beam(dot + Vector3(-0.025, -0.035, 0), dot + Vector3(0.026, 0, 0), 0.017, 0.022, TRIM)
+
+
+func _exhaust(pipe: Vector3, size := 1.0) -> void:
+	var x := Vector3.RIGHT * (0.089 * size)
+	var y := Vector3.UP * (0.082 * size)
+	oval(pipe - Vector3.BACK * 0.041, Vector3(0.101 * size, 0.094 * size, 0.135), TRIM, 10, 4)
+	ring(pipe + Vector3.BACK * 0.096, x, y, 0.0, BLACK)
+	ring(pipe + Vector3.BACK * 0.101, x, y, 0.766, METAL)
+
+
+func _lamp(center: Vector3, radius: float, color: Color, rim := METAL) -> void:
+	# A glass lens with a stepped, reflective surround.
+	var axis := Vector3.FORWARD if center.z < 0 else Vector3.BACK
+	var side := Vector3.RIGHT * axis.z * radius
+	var up := Vector3.UP * radius
+	oval(center, Vector3(radius, radius, radius * .42), rim, 12, 4)
+	var level := center + axis * radius * .38
+	ring(level, side * .84, up * .84, .0, BLACK)
+	ring(level + axis * .004, side * .72, up * .72, .0, color)
+	ring(level + axis * .008, side * .54, up * .54, .77, PALE)
 
 
 func _wing(z: float, height: float, width: float, depth: float) -> void:

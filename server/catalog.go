@@ -67,7 +67,7 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 	for i := range models {
 		m := &models[i]
 		if m.ID == "" || cars[m.ID] != nil || m.Accel <= 0 || m.Turn <= 0 || m.Speed <= 0 ||
-			m.Grip <= 0 || m.Mass <= 0 || m.Paint < 0 || m.Paint > 7 {
+			m.Grip <= 0 || m.Mass <= 0 || m.Paint < 0 || m.Paint > maxPaint {
 			panic(fmt.Sprintf("invalid or duplicate car %q", m.ID))
 		}
 		cars[m.ID] = m

@@ -17,14 +17,14 @@ const ALIGN_TICKS := 7
 const HISTORY_SIZE := 8
 const MOTION := ["vx", "vy", "vz", "steer", "drifting", "air", "fall", "yaw_rate", "spin"]
 const AUTHORITY := [
-	"seq", "hits", "drift", "lap", "gate", "checkpoint", "progress", "place", "penalty_ms", "finish_ms",
+	"seq", "hits", "drift", "lap", "gate", "checkpoint", "progress", "place", "recoveries", "finish_ms",
 	"throttle", "steering", "handbrake", "held", "assist", "crash", "stun", "protect",
 ]
 
 var players: Array[Dictionary] = []
 var track: Dictionary
 var laps: int
-var frame := {"phase": "countdown", "time_ms": -3000, "tick": 0, "cars": [], "remaining_ms": 3000}
+var frame := {"phase": "intro", "time_ms": -9000, "tick": 0, "cars": [], "remaining_ms": 9000}
 var _session: Session
 var _path: PackedVector2Array
 var _base_model: Dictionary
@@ -156,7 +156,7 @@ func _receive(message: Dictionary) -> void:
 			continue
 		var shown: Dictionary = _visible[id]
 		var snap: bool = (
-			restart or frame.phase != "racing" or shown.penalty_ms != car.penalty_ms or car.finish_ms != 0
+			restart or frame.phase != "racing" or shown.recoveries != car.recoveries or car.finish_ms != 0
 		)
 		if snap:
 			shown.merge(car, true)
@@ -176,7 +176,9 @@ func _receive(message: Dictionary) -> void:
 func _update_timer() -> void:
 	var elapsed := mini(_age, PREDICT_TICKS) * STEP * 1000.0
 	var time := int(_last_frame.time_ms + elapsed)
-	if frame.phase == "countdown":
+	if frame.phase == "intro":
+		time = mini(-3001, time)
+	elif frame.phase == "countdown":
 		time = mini(-1, time)
 	frame.time_ms = maxi(frame.time_ms, time)
 	frame.remaining_ms = mini(frame.remaining_ms, maxi(0, int(_last_frame.remaining_ms - elapsed)))
@@ -193,6 +195,9 @@ func _reconcile(server: Dictionary, shown: Dictionary, snap: bool, ack: int) -> 
 	_predicted = server.duplicate()
 	if snap:
 		_clear_prediction()
+		# Contact alignment belongs to the predicting driver. In spectator
+		# mode every visible car is already on the same delayed timeline.
+		_visual_offsets.clear()
 		_prediction_tick = frame.tick
 		return
 	var previous_seq := int(_held.get("seq", 0))
@@ -288,7 +293,7 @@ func _render_rivals() -> void:
 	for id in before.cars:
 		var shown: Dictionary = _visible[id]
 		var a: Dictionary = before.cars[id]
-		if shown.finish_ms != 0 or a.penalty_ms != shown.penalty_ms:
+		if shown.finish_ms != 0 or a.recoveries != shown.recoveries:
 			continue # Never interpolate across a checkpoint respawn.
 		var b: Dictionary = after.cars[id]
 		for key in ["x", "y", "z"]:
@@ -311,7 +316,8 @@ func _render_rivals() -> void:
 			if a.fall > 0.0:
 				shown.fall += coast
 				shown.pitch -= 5.5 * coast
-		_align_nearby(shown)
+		if _visible[_local_id].finish_ms == 0:
+			_align_nearby(shown)
 
 
 func _align_nearby(rival: Dictionary) -> void:
@@ -325,7 +331,7 @@ func _align_nearby(rival: Dictionary) -> void:
 	var weight := 1.0 - smoothstep(14.0, 36.0, gap.length())
 	var lead := clampf(_prediction_tick - _playhead, 0.0, ALIGN_TICKS)
 	var goal := Vector2(rival.vx, rival.vz) * (lead * STEP * weight)
-	if rival.fall > 0 or local.finish_ms != 0:
+	if rival.fall > 0:
 		goal = Vector2.ZERO
 	# Only align after a control acknowledgement has established our clock.
 	# During a stall, freeze the existing offset along with the playhead.

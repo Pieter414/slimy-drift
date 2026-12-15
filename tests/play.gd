@@ -34,6 +34,17 @@ func _run() -> void:
 	root.add_child(_game)
 	await process_frame
 	var menu: Control = _game.get_node("Menu")
+	_check(_game._tutorial != null and not _profile.tutorial_seen, "first launch guide")
+	var guide: Control = _game._tutorial
+	_check(not menu.get_node("Stage").is_visible_in_tree(), "no keyboard focus behind guide")
+	guide._next.pressed.emit()
+	guide._next.pressed.emit()
+	_check(guide._page == 2, "three short lessons")
+	guide._next.pressed.emit()
+	_check(_game._tutorial == null and _profile.tutorial_seen and menu.get_node("Stage").visible, "guide completed")
+	menu.find_child("Guide", true, false).pressed.emit()
+	_check(_game._tutorial != null, "reopen guide")
+	_game._back()
 	menu.garage()
 	menu._cycle(1)
 	menu._repaint(4)
@@ -73,6 +84,12 @@ func _run() -> void:
 	var hud := race.get_node("%HUD")
 	var mirror := race.get_node("Mirror") as SubViewport
 	var lens := mirror.get_node("Lens") as Camera3D
+	_check(race._flight.visible and race._flight._lens.current and not hud.visible, "solo map flyover")
+	for i in 129:
+		race._physics_process(1.0 / 60.0)
+	_check(race._flight._shot == 1 and race._driver.z == 5.0, "second drone shot, grid locked")
+	race._flight.skip_requested.emit()
+	_check(not race._flight.visible and race._sim.frame.time_ms == -3000, "skip to countdown")
 	_check(hud.show_mirror and hud.mirror == mirror.get_texture(), "default mirror")
 	_check(lens.get_cull_mask_value(1) and not lens.get_cull_mask_value(2), "mirror hides own car")
 	_check(lens.get_world_3d() == race.get_world_3d(), "shared mirror environment")
@@ -83,7 +100,7 @@ func _run() -> void:
 	_profile.mirror = true
 	_profile.update()
 	race._visuals(1.0 / 60.0)
-	_check(hud.show_mirror and mirror.render_target_update_mode == SubViewport.UPDATE_ONCE, "enable mirror")
+	_check(hud.show_mirror and mirror.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "full rate mirror")
 	var approach := {"segment": int(race._sim.track.ramps[0]) - 2, "t": 0.5, "tangent": Vector2.UP}
 	hud.approach(approach, Vector2.RIGHT * 25.0)
 	_check(hud._to_lip in [4, 5] and not hud._on_pace, "sideways speed cannot clear a gap")
@@ -95,7 +112,7 @@ func _run() -> void:
 	race._driver.mass = Data.cars.sprint.mass
 	_game._back()
 	race._physics_process(1.0 / 60)
-	_check(race._sim.frame.tick == 0, "pause stops the solo clock")
+	_check(race._sim.frame.tick == race._sim.INTRO, "pause stops the solo clock")
 	_game._back()
 	var controls: Control = race.get_node("%Controls")
 	controls._pointer(0, controls._areas.left.get_center(), true)
@@ -126,10 +143,10 @@ func _run() -> void:
 	_check(race._sim.frame.phase == "racing", "start")
 	controls._pointer(0, controls._areas.reset.get_center(), true)
 	race._recover()
-	_check(race._driver.penalty_ms == 0, "recover requires permission")
+	_check(race._driver.recoveries == 0, "recover requires permission")
 	controls.set_actions(Crew.ALL)
 	race._recover()
-	_check(race._driver.penalty_ms == 2000, "recover")
+	_check(race._driver.recoveries == 1, "recover")
 	var pilot := Pilot.new(1, 1, race._sim.track)
 	var car: Dictionary = Data.cars[_profile.model]
 	for i in race._sim.LAP_SECONDS * 60:
@@ -164,6 +181,7 @@ func _run() -> void:
 
 func _wipeout(race: Node) -> void:
 	race.set_physics_process(false)
+	race._skip_intro()
 	var fleet := race.get_node("Fleet")
 	var driver: Dictionary = race._driver
 	var car: Node3D = fleet.vehicles[driver.id]
@@ -180,9 +198,9 @@ func _wipeout(race: Node) -> void:
 			var surface: Dictionary = race.circuit.valley_surface(center)
 			_check(center.y >= surface.position.y, "tumble above terrain")
 			bounced = true
-		if driver.penalty_ms:
+		if driver.recoveries:
 			break
-	_check(bounced and driver.penalty_ms == 2000 and fleet._bounces.is_empty(), "bounce and recover")
+	_check(bounced and driver.recoveries == 1 and fleet._bounces.is_empty(), "bounce and recover")
 	var props = race.circuit.props
 	props.step(2.0)
 	var prop = props._cells.values().front().front()
@@ -196,7 +214,7 @@ func _replay() -> void:
 	var ghost := Ghost.new("tide", 1)
 	var file := "user://test-ghost-%d.bin" % OS.get_process_id()
 	ghost._filename = file
-	var s := {"x": 1.0, "z": 0.0, "yaw": PI - 0.1, "penalty_ms": 0, "finish_ms": 0,
+	var s := {"x": 1.0, "z": 0.0, "yaw": PI - 0.1, "recoveries": 0, "finish_ms": 0,
 		"y": 0.0, "pitch": 0.0, "air": 0.0, "fall": 0.0}
 	ghost.record(s, 0)
 	s.x = 5
@@ -204,7 +222,7 @@ func _replay() -> void:
 	s.air = 0.1
 	s.yaw = -PI + 0.1
 	ghost.record(s, 100)
-	s.penalty_ms = 2000
+	s.recoveries = 1
 	s.x = 50
 	ghost.record(s, 200)
 	ghost.write("grt")
@@ -212,7 +230,7 @@ func _replay() -> void:
 	var pose := ghost.at(50)
 	_check(is_equal_approx(pose.y, 0.5) and is_equal_approx(pose.air, 0.05), "airborne ghost")
 	_check(is_equal_approx(pose.x, 3) and absf(absf(pose.yaw) - PI) < 0.01, "pose interpolation")
-	_check(ghost.at(500).x == 5.0, "no interpolation across a teleport")
+	_check(ghost.at(150).x == 5.0 and ghost.at(200).x == 50.0, "teleport at the recovery time")
 	var broken := FileAccess.open(file, FileAccess.WRITE)
 	broken.store_string("incomplete ghost")
 	broken.close()

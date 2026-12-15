@@ -12,6 +12,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var profile := root.get_node("Profile")
 	profile.persistent = false
+	profile.tutorial_seen = true
 	profile.show_fps = true
 	profile.touch = 1
 	profile.quality = 2
@@ -45,6 +46,7 @@ func _run() -> void:
 		await process_frame
 	var race: Node = app._race
 	race.set_physics_process(false)
+	race._skip_intro()
 	var hud := race.get_node("%HUD")
 	var lens: Camera3D = race.get_node("Mirror/Lens")
 	var chase: Camera3D = race.get_node("Chase")
@@ -66,6 +68,10 @@ func _run() -> void:
 				_check(hud._speed.end.y < banks[1].position.y, "speed above right thumb")
 				_check(hud._rank.position.y >= safe.y and hud._rank.position.x >= safe.x, "safe HUD origin")
 				_check(hud._clock.end.x < hud._mirror_bounds.position.x, "clock and mirror")
+				_check(hud._cue.end.x < hud._mirror_bounds.position.x and
+					hud._cue.position.x > hud._map_bounds.end.x and hud._cue.end.y < banks[0].position.y,
+					"jump cue stays beside the racing line and away from the map")
+				_check(hud._notice_center().y > hud.size.y * .68, "notices clear the road ahead")
 				_check(hud._link.position.x > hud._mirror_bounds.end.x, "mirror and ping")
 				_check(race.get_node("%Tools").get_rect().end.x <= hud.size.x - safe.z, "camera buttons")
 	var rival: Node3D = race.get_node("Fleet").vehicles[2]
@@ -85,6 +91,7 @@ func _run() -> void:
 	for part in rival.find_children("*", "VisualInstance3D", true, false):
 		_check(part.layers == 4, "rival camera layer")
 	_instruments(hud, driver, other)
+	await _projection(race, chase, rival)
 	profile.mirror = false
 	profile.quality = 0
 	profile.apply_graphics()
@@ -110,21 +117,66 @@ func _instruments(hud: Node, driver: Dictionary, other: Dictionary) -> void:
 	_check(dot.position.is_equal_approx(Vector2(other.x, other.z) * map._zoom), "mapped opponent")
 	driver.gate = (gate + 1) % 8
 	other.finish_ms = 120000
-	hud.tags.clear()
-	hud.tags.append({"id": other.id, "text": "Mochi", "pos": Vector2(400, 335)})
 	hud._process(0.0)
-	var label: Node2D = hud._labels[other.id]
-	_check(label.visible and label.title == "Mochi", "rival name tag")
 	_check(map._target.position != start and not dot.visible, "next checkpoint and finished rival")
 	driver.gate = gate
 	other.finish_ms = 0
-	hud.tags[0].text = "Offline"
 	hud._process(0.0)
 	_check(map._dots[other.id] == dot and dot.visible, "reuse the same marker")
-	_check(label.title == "Offline", "repaint the name on disconnect")
-	hud.tags.clear()
-	hud._process(0.0)
-	_check(not label.visible, "hide names outside the camera")
+	_check(map.get_child_count() == 3, "minimap only contains the next ring, arrow and rival marker")
+	_check(hud._order.visible and hud._order._order.size() == 2, "running order remains visible")
+	var compact: Node = load("res://client/ui/race_order.gd").new()
+	compact.layout(Rect2(0, 0, 320, 48), {1: "WatermelonWest", 2: "WatermelonEast"}, {})
+	_check(compact._names[1] != compact._names[2], "clipped names in the rank list stay distinct")
+	compact.free()
+
+
+func _projection(race: Node, camera: Camera3D, car: Node3D) -> void:
+	var hud := race.get_node("%HUD")
+	var label: Node2D = hud._labels[2]
+	var player: Dictionary = race._roster[2]
+	var start := car.global_transform
+	# The camera settles at this transform as the previous frame interpolates.
+	var pose := camera.global_transform
+	for distance in [10.0, 35.0, 80.0, 180.0]:
+		await physics_frame
+		var above := pose * Vector3(-0.12 * distance, 0, -distance)
+		car.global_transform = Transform3D(Basis.IDENTITY, above - Vector3.UP * (car.tag_height() + 0.12))
+		car.reset_physics_interpolation()
+		await process_frame
+		race._process(0)
+		_check(label.visible and label.title == player.name, "tag visible over a car at %d m" % distance)
+		var pin := camera.unproject_position(above)
+		_check(label.position.distance_to(pin) <= .02, "center of tag follows the car")
+		var fixed := label.position
+		player.online = false
+		hud.notify("SPLAT!")
+		hud.driver.place = 2
+		race._process(0)
+		_check(label.position == fixed and label.title == player.name and not label.connected,
+			"neither a rank change, a notice nor a disconnect displaces a label")
+		player.online = true
+		hud.driver.place = 1
+		hud.notify("", 0.0)
+	# An online menu leaves the camera and all cars moving underneath it.
+	race._paused = true
+	await physics_frame
+	var moved := pose * Vector3(4.0, 1.0, -18.0)
+	car.global_position = moved - Vector3.UP * (car.tag_height() + 0.12)
+	car.reset_physics_interpolation()
+	await process_frame
+	race._process(0)
+	_check(label.position.distance_to(camera.unproject_position(moved)) <= .02,
+		"tag keeps up behind an open race menu")
+	race._paused = false
+	await physics_frame
+	car.global_position = pose * Vector3(0, 0, 8)
+	car.reset_physics_interpolation()
+	await process_frame
+	race._process(0)
+	_check(not label.visible, "no mirrored labels behind camera")
+	car.global_transform = start
+	car.reset_physics_interpolation()
 
 
 func _check(ok: bool, message: String) -> void:

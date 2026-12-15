@@ -9,6 +9,7 @@ uniform vec3 asphalt : source_color;
 uniform vec3 curb : source_color;
 uniform bool desert;
 uniform bool night;
+uniform bool expressway;
 varying vec2 ground_position;
 
 float grain(vec2 id) {
@@ -78,9 +79,17 @@ void fragment() {
 	if (night) {
 		float side = UV.x > 0.0 ? 0.0 : 11.2;
 		float along = mod(UV.y + side + 11.2, 22.4) - 11.2;
-		paint += vec3(.45, .19, .01) * (1.0 - smoothstep(0., 5., length(vec2(along, edge))));
+		vec3 lamp = vec3(.45, .19, .01);
+		if (expressway) {
+			lamp = mix(vec3(.92, .08, .38), vec3(.05, .66, .90), step(0., UV.x));
+			if (!launch && !landing) {
+				float lit = .13 + .06 * sin(UV.y * .3 + sin(UV.x * 6.) * 3.);
+				paint += lamp * lit * (1. - smoothstep(.6, 4.5, edge));
+			}
+		}
+		paint += lamp * (1.0 - smoothstep(0., 5., length(vec2(along, edge))));
 	}
-	if (!launch && !landing && UV.y > 4.0 && UV.y < lap_length - 24.0 && mod(UV.y, 8.0) < 3.25) {
+	if (!launch && !landing && UV.y > 4.0 && UV.y < lap_length - 31.0 && mod(UV.y, 8.0) < 3.25) {
 		float x = desert ? abs(abs(UV.x) - .19) : abs(UV.x);
 		vec3 center = desert ? vec3(1., .76, .15) : vec3(.88, .88, .91);
 		paint = mix(paint, center, 1.0 - smoothstep(.115 - pixel, .115 + pixel, x));
@@ -92,5 +101,6 @@ void fragment() {
 	paint += ((fine - .5) * .031 + (coarse - .5) * .012) * fade;
 	ALBEDO = paint;
 	EMISSION = (launch || landing) ? paint * .26 : vec3(0.);
+	if (expressway) EMISSION += paint * .16;
 	ROUGHNESS = 1.0;
 }

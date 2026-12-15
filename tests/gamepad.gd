@@ -64,6 +64,7 @@ func _focus() -> String:
 func _run() -> void:
 	_profile = root.get_node("Profile")
 	_profile.persistent = false
+	_profile.tutorial_seen = true
 	_profile.touch = 1
 	_profile.rivals = 0
 	_profile.driver_name = ""
@@ -173,6 +174,8 @@ func _race() -> void:
 	while _game._opening:
 		await process_frame
 	var race: Node = _game._race
+	await _press([A])
+	_check(race._sim.frame.phase == "countdown", "skip the offline flyover")
 	var controls := race.get_node("%Controls")
 	controls.honk.connect(func(): _horns += 1)
 	controls.recover.connect(func(): _recoveries += 1)

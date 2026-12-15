@@ -47,7 +47,7 @@ func _run() -> void:
 	race.cars[0].finish_ms = -1
 	Balance.update(race.cars)
 	_check(race.cars[2].assist == 0, "DNFs leave the field")
-	for i in 180 + 480:
+	for i in LocalRace.COUNTDOWN + 480:
 		trial.step(Vector2.DOWN, false)
 		fixed.step(Vector2.ZERO, false)
 	_check(trial.cars[0].assist == 0 and fixed.cars[0].assist == 0, "fixed handling")

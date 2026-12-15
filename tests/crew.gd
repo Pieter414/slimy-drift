@@ -35,7 +35,9 @@ func _run() -> void:
 
 func _groups() -> void:
 	for mode in Crew.MODES:
-		for count in range(1, 9):
+		var limit := 10 if mode == "classic" else 20
+		_check(Crew.capacity(mode) == limit and Crew.sizes(mode, limit + 1).is_empty(), mode + " capacity")
+		for count in range(1, limit + 1):
 			var seats := []
 			for size in Crew.sizes(mode, count):
 				var captain := seats.size() + 1
@@ -44,6 +46,8 @@ func _groups() -> void:
 			_check(seats.size() == count and Crew.valid(mode, seats), "%s with %d seats" % [mode, count])
 	_check(Crew.sizes("pairs", 6) == [2, 2, 2] and Crew.sizes("trios", 6) == [3, 3], "Six seats")
 	_check(Crew.sizes("pairs", 8) == [2, 2, 2, 2] and Crew.sizes("trios", 8) == [2, 3, 3], "Eight seats")
+	_check(Crew.sizes("pairs", 19) == [2, 2, 2, 2, 2, 2, 2, 2, 3], "Odd pairs use a final trio")
+	_check(Crew.sizes("trios", 20) == [2, 3, 3, 3, 3, 3, 3], "Twenty seats in trios")
 	var pair := [{"id": 2, "team": 6, "controls": 38}, {"id": 6, "team": 6, "controls": 25}]
 	_check(Crew.valid("pairs", pair) and not Crew.valid("classic", pair), "Sparse pair")
 	for split in [[38, 38], [1, 62], [0, 63], [37, 24]]:
@@ -66,6 +70,19 @@ func _roles() -> void:
 	var cars := Crew.cars(seats)
 	_check(cars.size() == 1 and cars[0].members == [1, 5, 8], "One car, stable seat order")
 	_check(cars[0].id == 8 and cars[0].name == "A + B + C" and cars[0].online, "Car identity")
+	_check(Crew.display_names(cars, true)[8] == "A+B+C", "Show all three drivers above a shared car")
+	var labels := Crew.display_names(Crew.cars([
+		{"id": 2, "team": 2, "online": true, "name": "Cherrypie"},
+		{"id": 7, "team": 2, "online": true, "name": "Oliver"},
+		{"id": 19, "team": 19, "online": true, "name": "Cherrybomb"},
+		{"id": 20, "team": 19, "online": false, "name": "Olive"},
+		{"id": 4, "team": 4, "online": true, "name": "A + B"},
+	]), true)
+	_check(labels[2] == "#2 Cherr+Olive" and labels[19] == "#19 Cherr+Olive", "Stable short crew names")
+	_check(labels[4] == "A + B", "Keep a driver's own plus sign")
+	var literal := Crew.distinct_names({1: "Pip", 2: "Pip", 3: "#1 Pip"})
+	_check(literal[1] == "#1 Pip" and literal[2] == "#2 Pip" and literal[3] == "#3 #1 Pip",
+		"An entered name cannot imitate the seat prefix")
 	_check(cars[0].car == "comet" and cars[0].paint == 5 and not seats[0].online, "Captain cosmetics")
 	_check(Crew.effective(seats, 8) == 0 and Crew.effective(seats, 1) == 19, "First missing bit")
 	_check(Crew.effective(seats, 5) == 44, "Second missing bit")
@@ -136,8 +153,13 @@ func _packet(tick: int, ack: int) -> Dictionary:
 	car.id = 6
 	car.seq = 111
 	car.merge({"throttle": 0.75, "steering": 0.5, "handbrake": true, "assist": 0.6, "held": 25})
+	var acks := []
+	acks.resize(Crew.MAX_PLAYERS)
+	acks.fill(0)
+	acks[1] = ack
+	acks[5] = car.seq
 	return {"v": Session.Protocol.VERSION, "type": "race", "phase": "racing", "tick": tick,
-		"cars": [car], "acks": [0, ack, 0, 0, 0, 111, 0, 0], "remaining_ms": 60000, "time_ms": 1000}
+		"cars": [car], "acks": acks, "remaining_ms": 60000, "time_ms": 1000}
 
 
 func _prediction() -> void:

@@ -4,11 +4,12 @@ const Drive := preload("res://client/driving/drive_model.gd")
 var _yaw := 0.0
 var _shake := 0.0
 var _started := false
+var _target_id := -1
 var _rear := false
 var _falling := false
 var _focus := Vector3.ZERO
 var _ledge_view := Vector3.ZERO
-var _penalty := 0
+var _recoveries := 0
 var _grade := 0.0
 var _traffic := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -25,6 +26,10 @@ func hit(power: float) -> void:
 
 
 func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool, cars: Array) -> void:
+	if _target_id != s.id:
+		_target_id = s.id
+		_started = false
+		_shake = 0.0
 	if s.fall > 0.0 and _started:
 		# Glide to the spot where the wheels left the ground. A stationary
 		# chase camera can lose the entire tumble behind the verge.
@@ -48,9 +53,9 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool,
 		var slip := absf(angle_difference(angle, motion_angle))
 		var follow_motion := 0.76 * (1.0 - smoothstep(1.9, 3.1, slip))
 		angle = lerp_angle(angle, motion_angle, follow_motion * smoothstep(5.0, 10.0, speed))
-	var snap: bool = not _started or rear != _rear or _falling or _penalty != s.penalty_ms
+	var snap: bool = not _started or rear != _rear or _falling or _recoveries != s.recoveries
 	_falling = false
-	_penalty = s.penalty_ms
+	_recoveries = s.recoveries
 	_yaw = angle if snap else lerp_angle(_yaw, angle, 1.0 - exp(-8.8 * delta))
 	_rear = rear
 	_started = true

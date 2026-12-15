@@ -9,7 +9,7 @@ var _horns: Array[int] = []
 
 
 func _initialize() -> void:
-	create_timer(40.0).timeout.connect(func(): _fail("global timeout"))
+	create_timer(55.0).timeout.connect(func(): _fail("global timeout"))
 	_run.call_deferred()
 
 
@@ -21,6 +21,7 @@ func _run() -> void:
 	_host.horn_received.connect(_horns.append)
 	var profile := root.get_node("Profile")
 	profile.persistent = false
+	profile.tutorial_seen = true
 	profile.show_fps = true
 	profile.touch = 1
 	profile.mobile_control = 0
@@ -85,6 +86,8 @@ func _run() -> void:
 	if not hud.shared or not hud.online or hud.actions != 44 or controls.actions != 44:
 		_fail("crew role HUD")
 		return
+	if not await _until("countdown", func(): return _host.phase == "countdown" and _partner.phase == "countdown"):
+		return
 	_partner.honk()
 	if not await _until("team horn and ping", func(): return _horns == [2] and hud.ping_ms >= 0):
 		return
@@ -127,7 +130,7 @@ func _run() -> void:
 
 
 func _until(step: String, predicate: Callable) -> bool:
-	var deadline := Time.get_ticks_msec() + 7000
+	var deadline := Time.get_ticks_msec() + 12000
 	while _errors.is_empty() and not predicate.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	if not _errors.is_empty() or not predicate.call():

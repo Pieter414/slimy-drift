@@ -12,7 +12,7 @@ services:
       TRUST_PROXY: "${TRUST_PROXY:-false}"
       MAX_CONNECTIONS: "${MAX_CONNECTIONS:-512}"
       MAX_ROOMS: "${MAX_ROOMS:-128}"
-      ROOM_CAPACITY: "${ROOM_CAPACITY:-8}"
+      ROOM_CAPACITY: "${ROOM_CAPACITY:-20}"
       GOMEMLIMIT: 192MiB
     read_only: true
     cap_drop: [ALL]

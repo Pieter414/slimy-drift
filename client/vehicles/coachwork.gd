@@ -1,5 +1,5 @@
 extends "res://client/vehicles/mesh_builder.gd"
-## Lofted shell, window frames, cockpit and door trim shared by the six models.
+## Lofted shell, window frames, cockpit and door trim shared across the fleet.
 
 const Spec := preload("res://client/vehicles/car_spec.gd")
 const PAINT := Color(1, 1, 1, 2)
@@ -39,8 +39,13 @@ func shell() -> void:
 		_end_cap(d.tail, s, Vector3.BACK)
 		_arch(d.wheel_z.x, s)
 		_arch(d.wheel_z.y, s)
-		_door(s)
-		_side_details(s)
+		if d.id not in ["skiff", "derby", "winch"]:
+			_door(s)
+		if d.id != "skiff":
+			_side_details(s)
+	if d.id == "skiff":
+		box(Vector3(0, 0.373, 0.133), Vector3(1.24, 0.357, 3.44), BLACK)
+		return
 	var floor_height := 0.332 if d.id != "bison" else 0.48
 	box(
 		Vector3(0, d.floor_y + floor_height * 0.5, 0),
@@ -58,9 +63,17 @@ func _station(z: float, s: float) -> PackedVector3Array:
 	var r := d.radius + 0.046
 	if distance <= r + 0.00001:
 		floor_height = d.radius + sqrt(maxf(r * r - distance * distance, 0.0))
-	var bulge := 0.0
-	if d.id == "rocket":
-		bulge = 0.12 * (1.0 - smoothstep(0.28, 0.95, distance))
+	if d.id == "skiff":
+		var bow := smoothstep(1.68, 2.35, -z)
+		floor_height += bow * .478
+		var keel := w * (1. - bow * .693)
+		return PackedVector3Array([
+			Vector3(0, h, z), Vector3(w * .82, h - .011, z),
+			Vector3(w * 1.053, h + .018, z), Vector3(w * 1.038, h - .077, z),
+			Vector3(w, maxf(h - .162, floor_height + .03), z),
+			Vector3(keel, floor_height, z), Vector3(keel * .707, floor_height - .026, z),
+		])
+	var bulge := d.fender * (1.0 - smoothstep(0.28, 0.95, distance))
 	var shoulder := maxf(h - 0.14 + bulge, floor_height + 0.037)
 	return PackedVector3Array(
 		[
@@ -85,6 +98,9 @@ func _join(a: PackedVector3Array, b: PackedVector3Array, s: float) -> void:
 			normal = Vector3.DOWN
 		elif i < 2 and d.id == "tofu" and b[0].z < -0.82:
 			color = TRIM
+		elif d.id == "skiff" and i in [2, 3]:
+			color = Color("#065087") if i == 2 else Color("#00d0bb")
+			normal = side
 		elif i == 4:
 			color = PAINT.darkened(0.062)
 		quad(a[i], a[i + 1], b[i + 1], b[i], normal, color)
@@ -93,15 +109,19 @@ func _join(a: PackedVector3Array, b: PackedVector3Array, s: float) -> void:
 func _end_cap(z: float, s: float, normal: Vector3) -> void:
 	var row := _station(z, s)
 	row.remove_at(6)
-	row.append(Vector3(0, d.floor_y, z))
-	face(row, normal, PAINT)
+	row.append(Vector3(0, row[-1].y, z))
+	# A rising gunwale or fender can reverse the first triangle, so use an
+	# interior point and orient each face independently on these caps.
+	var center := (row[0] + row[5]) * .5
+	for i in row.size():
+		face([center, row[i], row[(i + 1) % row.size()]], normal, PAINT)
 
 
 func _arch(axle: float, s: float) -> void:
 	var a: Vector3
 	var b: Vector3
 	var c: Vector3
-	var wide := d.id in ["sprint", "bison", "tofu"]
+	var wide := d.id in ["sprint", "bison", "tofu", "pip", "winch"]
 	for i in 11:
 		var radial := Vector3(0, sin(PI * i / 10.0), -cos(PI * i / 10.0))
 		var start := Vector3(0, d.radius, axle) + radial * (d.radius + 0.04)
@@ -186,6 +206,8 @@ func _handle(s: float, z: float, height: float) -> void:
 func _side_details(s: float) -> void:
 	# Marker lamps wrap around the tapered corners.
 	for rear: bool in [false, true]:
+		if d.id == "papaya" and not rear:
+			continue
 		var start := d.tail - 0.102 if rear else d.nose + 0.092
 		var end := start - 0.123 if rear else start + 0.123
 		var height := d.at(start).z * 0.584
@@ -225,8 +247,7 @@ func cabin() -> void:
 	var belt := minf(d.at(z.x).z, d.at(z.w).z) - 0.034
 	var width := d.roof_width + 0.133
 	var top := d.roof_y
-	var black_roof := d.id == "sprint"
-	var roof := TRIM if black_roof else PAINT
+	var roof := _roof_color()
 	_glass_end(z.x, z.y, belt, width, Vector3.FORWARD)
 	if d.id == "comet":
 		_roadster()
@@ -251,11 +272,21 @@ func cabin() -> void:
 			var dd := front.lerp(back, 0.051) + inset
 			quad(aa, bb, cc, dd, outside, BLACK)
 			var divide := 0.61 if d.id == "sprint" else 0.706
-			if d.id == "bison":
+			if d.id in ["bison", "winch", "papaya", "zed"]:
 				divide = 0.984
 			_side_glass(aa, bb, cc, dd, 0.012, divide - 0.009, outside)
 			if divide < 0.92:
 				_side_glass(aa, bb, cc, dd, divide + 0.037, 0.969, outside)
+			if d.id == "derby":
+				# The safety net is part of the same single-surface mesh.
+				for i in range(1, 7):
+					var u := 0.7 * i / 7.
+					beam(aa.lerp(bb, u) + inset, dd.lerp(cc, u) + inset, .016, .023, EDGE)
+				for i in range(1, 3):
+					var v := i / 3.
+					var low := aa.lerp(dd, v) + inset
+					var high := bb.lerp(cc, v) + inset
+					beam(low, low.lerp(high, .70), .019, .021, EDGE)
 			beam(aa, bb, 0.03, 0.032, TRIM)
 			var peak := Vector3(s * d.roof_width * 0.812, top + 0.044, center)
 			var start := Vector3(s * d.roof_width * 0.846, top + 0.028, z.y)
@@ -268,6 +299,14 @@ func cabin() -> void:
 		oval(pos, Vector3(0.132, 0.083, 0.088), PAINT, 8, 4)
 		oval(pos + Vector3(0, 0, 0.054), Vector3(0.11, 0.064, 0.042), TRIM, 8, 4)
 		oval(pos + Vector3(0, 0, 0.077), Vector3(0.084, 0.046, 0.026), METAL, 8, 4)
+
+
+func _roof_color() -> Color:
+	if d.id in ["sprint", "papaya", "sting"]:
+		return TRIM
+	if d.id == "pip":
+		return Color("#fff3cf")
+	return PAINT
 
 
 func _side_glass(
@@ -307,7 +346,7 @@ func _glass_end(bottom: float, top: float, y: float, w: float, out: Vector3) -> 
 	)
 	beam(a, p, 0.064, 0.066, PAINT)
 	beam(b, c, 0.064, 0.066, PAINT)
-	beam(c, p, 0.077, 0.066, TRIM if d.id == "sprint" else PAINT)
+	beam(c, p, 0.077, 0.066, _roof_color())
 	if out == Vector3.FORWARD:
 		beam(
 			left.lerp(right, 0.11), left.lerp(right, 0.53) + Vector3.UP * 0.012, 0.033, 0.022, TRIM

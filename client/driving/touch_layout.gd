@@ -6,6 +6,10 @@ const WIDTH := 264.0
 const STICK_TRAVEL := 0.67
 const SLIDE_TRAVEL := 0.71
 const WHEEL_LOCK := PI * 0.5
+# Leave the top instruments, five rows of standings and the minimap
+# above the thumb zones even with a tall landscape home indicator.
+const LEFT_HUD := 254.0
+const RIGHT_HUD := 323.0
 
 
 static func touch_bounds(view_size: Vector2, safe: Vector4, mode: int, inset: int) -> Array[Rect2]:
@@ -14,12 +18,13 @@ static func touch_bounds(view_size: Vector2, safe: Vector4, mode: int, inset: in
 	var gap := clampf(view_size.x - 760, 24, 360)
 	var amount := clampi(inset, 0, 100)
 	var side := minf(1.04 * amount, maxf(0, (width - gap - 420) * 0.5))
-	var lift := minf(0.84 * amount, maxf(0, height - 306))
-	var scale := clampf(minf((width - gap - 2 * side) / (WIDTH * 2), (height - lift) / 306), 0, 1)
+	var lift := clampf(height - LEFT_HUD - 306, 0, 84) * amount / 100.0
+	var vertical := minf((height - lift - LEFT_HUD) / 306, (height - lift - RIGHT_HUD) / 224)
+	var scale := clampf(minf((width - gap - 2 * side) / (WIDTH * 2), vertical), 0, 1)
 	var bottom := view_size.y - safe.w - lift
 	var large := mode in [Mode.JOYSTICK, Mode.WHEEL, Mode.GYRO]
 	var left := Vector2(WIDTH, 306 if large else 212) * scale
-	var right := Vector2(WIDTH, 166) * scale
+	var right := Vector2(WIDTH, 224) * scale
 	return [
 		Rect2(Vector2(safe.x + side, bottom - left.y), left),
 		Rect2(Vector2(view_size.x - safe.z - side, bottom) - right, right),
@@ -33,8 +38,9 @@ static func areas(bounds: Array[Rect2], mode: int) -> Dictionary:
 	var buttons := {
 		"reset": Rect2(left, Vector2(136, 72) * scale),
 		"horn": Rect2(left + Vector2(152, 0) * scale, Vector2(112, 72) * scale),
-		"gas": Rect2(right + Vector2(140, 0) * scale, Vector2(124, 166) * scale),
-		"brake": Rect2(right + Vector2(0, 34) * scale, Vector2(124, 132) * scale),
+		"drift": Rect2(right, Vector2(124, 78) * scale),
+		"gas": Rect2(right + Vector2(140, 58) * scale, Vector2(124, 166) * scale),
+		"brake": Rect2(right + Vector2(0, 92) * scale, Vector2(124, 132) * scale),
 	}
 	match mode:
 		Mode.JOYSTICK, Mode.WHEEL:

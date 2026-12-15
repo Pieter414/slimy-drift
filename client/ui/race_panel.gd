@@ -6,7 +6,7 @@ signal leave
 signal options
 
 const UI := preload("res://client/ui/widgets.gd")
-const Data := preload("res://client/game/catalog.gd")
+const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 var _card: PanelContainer
 var _column: VBoxContainer
@@ -14,6 +14,10 @@ var _rematch: Button
 var _waiting: Label
 var _results := false
 var _crew: VBoxContainer
+var _actions: HBoxContainer
+var _confirm: HBoxContainer
+var _exit: Button
+var _stay: Button
 
 
 func _ready() -> void:
@@ -31,7 +35,7 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	var width := 616 if _results else 435
+	var width := 912 if _results else 435
 	_card.custom_minimum_size.x = minf(size.x - 40, width)
 
 
@@ -84,7 +88,7 @@ func _room_changed() -> void:
 func results(frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool, record: bool) -> void:
 	_results = true
 	var count: int = frame.cars.size()
-	var title := "Finish line!"
+	var title := "Final standings"
 	if me.finish_ms < 0:
 		title = "Time’s up!"
 	elif record:
@@ -96,53 +100,54 @@ func results(frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool
 	var bumps := "1 bump" if me.hits == 1 else "%d bumps" % me.hits
 	var points := "1 drift point" if me.drift == 1 else "%d drift points" % me.drift
 	var summary := bumps + "   ·   " + points
-	if me.penalty_ms:
-		summary += "   ·   +%ds penalty" % roundi(me.penalty_ms / 1000.0)
+	if me.recoveries:
+		summary += "   ·   %d %s" % [me.recoveries, "recovery" if me.recoveries == 1 else "recoveries"]
 	_heading(title, summary)
-	var ranked: Array = frame.cars.duplicate()
-	ranked.sort_custom(func(a, b): return a.place < b.place)
-	for s in ranked:
-		var player: Dictionary = roster[s.id]
-		_standing(player, s, s.id == me.id)
-	var actions := UI.row()
-	_column.add_child(actions)
-	var exit_button := UI.button("Leave room" if online else "Race setup", leave.emit, "Quiet")
-	actions.add_child(UI.expand(exit_button))
-	_rematch = UI.button("To lobby" if online else "Race again", retry.emit, "Primary")
+	var board := Board.new()
+	_column.add_child(board)
+	board.display(Board.capture(frame, roster, me.id))
+	_actions = UI.row()
+	_column.add_child(_actions)
+	_exit = UI.button("Leave room" if online else "Race setup", _ask_leave if online else leave.emit, "Quiet")
+	_actions.add_child(UI.expand(_exit))
+	_rematch = UI.button("Back to room" if online else "Race again", retry.emit, "Primary")
 	_rematch.name = "Retry"
-	actions.add_child(UI.expand(_rematch))
-	_waiting = UI.centered(UI.label("Waiting for the host to return to the lobby", 17, false, UI.SUBTLE))
+	_actions.add_child(UI.expand(_rematch))
+	_confirm = UI.row()
+	_confirm.hide()
+	_column.add_child(_confirm)
+	_confirm.add_child(UI.label("Leave this room?", 20, true))
+	_stay = UI.button("Stay", stay, "Primary")
+	_confirm.add_child(UI.expand(_stay))
+	_confirm.add_child(UI.expand(UI.button("Leave", leave.emit, "Quiet")))
+	_waiting = UI.centered(UI.label("You’re still in the room. The host can set up the next race.", 17, false, UI.SUBTLE))
 	_column.add_child(_waiting)
 	_waiting.hide()
 	if online:
 		_update_host()
-	UI.focus(_rematch if _rematch.visible else exit_button)
+	UI.focus(_rematch if _rematch.visible else _exit)
 
 
-func _standing(player: Dictionary, s: Dictionary, mine: bool) -> void:
-	var bar := PanelContainer.new()
-	var fill := UI.HONEY if mine else UI.SOFT
-	bar.add_theme_stylebox_override("panel", UI.shape(fill, 12, 0, 7))
-	_column.add_child(bar)
-	var line := UI.row()
-	bar.add_child(line)
-	var rank := UI.centered(UI.label(str(int(s.place)), 20, true))
-	rank.custom_minimum_size.x = 32
-	line.add_child(rank)
-	var paint := Panel.new()
-	paint.custom_minimum_size = Vector2(21, 21)
-	paint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	paint.add_theme_stylebox_override("panel", UI.shape(Data.PAINTS[player.paint], 11, 2))
-	line.add_child(paint)
-	var driver := UI.label(player.name + ("  ·  You" if mine and player.name != "You" else ""), 19, mine)
-	driver.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	driver.clip_text = true
-	line.add_child(UI.expand(driver))
-	line.add_child(UI.label(Data.format_time(int(s.finish_ms)) + "  ", 19, true))
+func _ask_leave() -> void:
+	# A guest waiting for the host has only one focused action. A held
+	# controller button on the finish line must not disconnect their seat.
+	_actions.hide()
+	_confirm.show()
+	_stay.grab_focus()
+
+
+func stay() -> void:
+	if _results and _confirm.visible:
+		_confirm.hide()
+		_actions.show()
+		(_rematch if _rematch.visible else _exit).grab_focus()
 
 
 func _update_host() -> void:
 	if not _results or not visible or not is_instance_valid(_rematch):
 		return
+	var was_host := _rematch.visible
 	_rematch.visible = GameSession.state == "in_room" and GameSession.is_host()
 	_waiting.visible = not _rematch.visible
+	if not was_host and _rematch.is_visible_in_tree():
+		_rematch.grab_focus()

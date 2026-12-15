@@ -16,12 +16,28 @@ func _run() -> void:
 	_check(not Catalog.cars.is_empty(), "Empty car catalog")
 	var car := Vehicle.new()
 	root.add_child(car)
+	var silhouettes := {}
+	var co_drivers := {}
 	for model: String in Catalog.cars:
 		var paint: Color = Catalog.PAINTS[int(Catalog.cars[model].paint)]
 		car.setup(model, paint, true)
 		car.animate(0.016, 0, 0, 0, 0, false)
 		_check(car._spec.id == model, model + " selected a fallback mesh")
-		_check(car._body.mesh.get_surface_count() > 0, model + " missing chassis")
+		var body := car._body.mesh
+		_check(body.get_surface_count() == 1, model + " chassis must batch trim with paint")
+		var arrays := body.surface_get_arrays(0)
+		silhouettes[hash(arrays[Mesh.ARRAY_VERTEX])] = true
+		co_drivers[hash(car._jelly.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])] = true
+		var parts := {}
+		for uv: Vector2 in arrays[Mesh.ARRAY_TEX_UV]:
+			parts[roundi(uv.x)] = true
+		for id in [2, 3, 4, 5]:
+			_check(id in parts, "%s missing paint, glass, lights or brakes" % model)
+		var moving := model in ["skiff", "winch"]
+		_check(parts.has(8) == moving, model + " missing attachment")
+		var height := car.tag_height()
+		var crown := car._spec.mount.y + car._jelly.mesh.get_aabb().end.y
+		_check(height >= crown + .09 and height <= crown + .11, model + " label clearance")
 		_check(car._wheels.instance_count == 4, model + " missing wheels")
 		_check(not is_instance_valid(car._effects), model + " preview has race effects")
 
@@ -29,6 +45,10 @@ func _run() -> void:
 		car.setup(model, paint)
 		car.crash(0.2)
 		car.animate(1.0 / 60.0, 16, 0.8, -0.7, 0.2, true)
+		_check(car._body.mesh == body, model + " failed to reuse preview geometry")
+		if moving:
+			var angle: float = car._paint.get_shader_parameter("attachment_angle")
+			_check(absf(angle) > .0001, model + " stationary attachment")
 		_check(car._spin != 0 and car._steering < 0, model + " wheel movement")
 		_check(not car._jelly._flying, model + " ejected on a minor bump")
 		_jump(car, model)
@@ -36,6 +56,9 @@ func _run() -> void:
 		var low := _impact(car, model, 30)
 		var high := _impact(car, model, 120)
 		_check(absf(high - low) < 0.08, model + " frame-rate-dependent ejection")
+		_check(car.tag_height() == height, model + " unstable tag height")
+	_check(silhouettes.size() == Catalog.cars.size(), "Duplicate chassis")
+	_check(co_drivers.size() == Catalog.cars.size(), "Duplicate co-driver accessories")
 	car.free()
 	if not _failed:
 		print("Vehicle checks passed for %d cars" % Catalog.cars.size())

@@ -13,6 +13,8 @@ const OnlineRace := preload("res://client/driving/online_race.gd")
 const Ghost := preload("res://client/driving/ghost.gd")
 const Circuit := preload("res://client/world/circuit.gd")
 const UI := preload("res://client/ui/widgets.gd")
+const FlightCard := preload("res://client/ui/flight_card.gd")
+const WatchBar := preload("res://client/ui/watch_bar.gd")
 const STEP := 1.0 / 60.0
 
 var online := false
@@ -21,13 +23,17 @@ var _sim: RefCounted
 var _roster := {}
 var _id := 1
 var _driver: Dictionary
+var _view: Dictionary
+var _flight := FlightCard.new()
+var _watch := WatchBar.new()
+var _last_targets: Array[int] = []
 var _ghost: Ghost
 var _paused := false
 var _results := false
 var _finished := false
 var _record := false
 var _lap := 1
-var _penalty := 0
+var _recoveries := 0
 var _hits := 0
 var _gate := 0
 var _air := false
@@ -55,6 +61,16 @@ func _ready() -> void:
 	for s in _sim.frame.cars:
 		if s.id == _id:
 			_driver = s
+	_view = _driver
+	$Canvas.add_child(_flight)
+	$Canvas.add_child(_watch)
+	$Canvas.move_child(%Panel, -1)
+	_flight.setup(self, _sim.track, _sim.laps, online)
+	_flight.skip_requested.connect(_skip_intro)
+	_flight.pause_requested.connect(toggle_pause)
+	_watch.cycle_requested.connect(_switch_target)
+	_watch.fast_requested.connect(_toggle_fast)
+	_watch.get_viewport().size_changed.connect(_refresh_watch)
 	var cold := circuit == null
 	if cold:
 		circuit = Circuit.new()
@@ -71,6 +87,7 @@ func _ready() -> void:
 		if Profile.persistent and _roster.size() == 1 and _ghost.read():
 			$Fleet.add_ghost(_ghost.model)
 	%HUD.setup(_sim.track, _sim.laps, _sim.players)
+	%HUD.local_id = _id
 	%HUD.driver = _driver
 	%HUD.frame = _sim.frame
 	%HUD.mirror = $Mirror.get_texture()
@@ -95,8 +112,117 @@ func _ready() -> void:
 	%Panel.options.connect(settings_requested.emit)
 	Profile.changed.connect(_quality)
 	Sound.begin_race(_sim.track.id, _roster[_id].car)
+	sync_input()
 	_visuals(STEP)
 	reset_physics_interpolation()
+
+
+func sync_input() -> void:
+	var on_grid: bool = _sim.frame.phase != "intro" and not _results
+	%Controls.enable(on_grid and not _paused and not _finished)
+	%Tools.visible = on_grid and not _paused
+	%HUD.visible = on_grid
+	_watch.visible = on_grid and not _paused and _view.id != _id
+
+
+func _input(event: InputEvent) -> void:
+	if _paused or _results or not is_physics_processing() or not event.is_pressed() or event.is_echo():
+		return
+	if _sim.frame.phase == "intro":
+		var pad_skip: bool = event is InputEventJoypadButton and event.button_index == JOY_BUTTON_A
+		if not online and (event.is_action_pressed("ui_accept") or pad_skip):
+			get_viewport().set_input_as_handled()
+			_skip_intro()
+		return
+	if _view.id == _id:
+		return
+	var direction := 0
+	if event is InputEventKey:
+		if event.keycode in [KEY_LEFT, Profile.keys.left]:
+			direction = -1
+		elif event.keycode in [KEY_RIGHT, Profile.keys.right]:
+			direction = 1
+		elif event.keycode == Profile.keys.camera:
+			_cycle()
+		elif event.keycode == KEY_SPACE and not online:
+			_toggle_fast()
+	if event is InputEventJoypadButton:
+		if event.button_index in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER]:
+			direction = -1
+		elif event.button_index in [JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER]:
+			direction = 1
+		elif event.button_index == JOY_BUTTON_A and not online:
+			_toggle_fast()
+		elif event.button_index == JOY_BUTTON_X:
+			_cycle()
+	if direction:
+		get_viewport().set_input_as_handled()
+		_switch_target(direction)
+
+
+func _skip_intro() -> void:
+	if online or _paused or _sim.frame.phase != "intro":
+		return
+	_sim.skip_intro()
+	_visuals(STEP)
+
+
+func _toggle_fast() -> void:
+	if not online and _finished and not _results:
+		_sim.fast_finish = not _sim.fast_finish
+		_refresh_watch()
+
+
+func _refresh_watch() -> void:
+	if _results or _view.is_empty() or _view.id == _id:
+		return
+	_watch.follow(_driver, %HUD.display_name(_view.id), _last_targets.size(), online, not online and _sim.fast_finish)
+	_watch.visible = not _paused
+
+
+func _switch_target(direction := 0) -> void:
+	if not _finished or _results or _sim.frame.phase != "racing":
+		return
+	var targets: Array[int] = []
+	var next_car: Dictionary
+	for car in _sim.frame.cars:
+		if car.finish_ms != 0 or not _roster[car.id].online:
+			continue
+		targets.append(car.id)
+		if next_car.is_empty() or car.place < next_car.place:
+			next_car = car
+	if targets.is_empty():
+		# The room can wait for reconnects. Never leave a disconnected
+		# driver's name, engine or camera selected during that interval.
+		if _view.id != _id:
+			_last_targets.clear()
+			_view = _driver
+			%HUD.driver = _driver
+			%HUD.spectating = false
+			_watch.hide()
+			circuit.set_next_gate(-1)
+			Sound.silence_car()
+		return
+	var current := targets.find(_view.id)
+	if current >= 0:
+		if not direction and _last_targets == targets:
+			return
+		var target := targets[posmod(current + direction, targets.size())]
+		for car in _sim.frame.cars:
+			if car.id == target:
+				next_car = car
+				break
+	_last_targets = targets
+	if _view.id != next_car.id:
+		_view = next_car
+		%HUD.driver = _view
+		%HUD.spectating = true
+		%HUD.notify("", 0)
+		_wrong_time = 0
+		_gate = _view.gate
+		circuit.set_next_gate(_gate)
+		Sound.follow_car(_roster[_view.id].car)
+	_refresh_watch()
 
 
 func _quality() -> void:
@@ -123,7 +249,7 @@ func _recover() -> void:
 
 func _honk() -> void:
 	var now := Time.get_ticks_msec()
-	if _paused or _finished or _results or now < _next_horn_ms:
+	if _paused or _finished or _results or _sim.frame.phase == "intro" or now < _next_horn_ms:
 		return
 	_next_horn_ms = now + 1000
 	Sound.horn(_roster[_id].car)
@@ -133,14 +259,14 @@ func _honk() -> void:
 
 func _rival_horn(seat: int) -> void:
 	var id := GameSession.team_id(seat)
-	if _paused or _finished or _results or id not in _roster:
+	if _paused or _results or id not in _roster:
 		return
-	if id == _id:
+	if id == _view.id:
 		Sound.horn(_roster[id].car)
 		return
-	var local: Node3D = $Fleet.vehicles[_id]
+	var local: Node3D = $Fleet.vehicles[_view.id]
 	var rival: Node3D = $Fleet.vehicles[id]
-	Sound.horn(_roster[id].car, rival.global_position - local.global_position, $Chase.global_basis.x)
+	Sound.horn(_roster[id].car, rival.global_position - local.global_position, $Chase.global_basis.x, id)
 
 
 func _cycle() -> void:
@@ -156,6 +282,7 @@ func pause_on_focus_loss() -> void:
 
 func toggle_pause() -> void:
 	if _results:
+		%Panel.stay()
 		return
 	_paused = not _paused
 	if _paused:
@@ -163,8 +290,7 @@ func toggle_pause() -> void:
 		%Panel.pause(online, _sim.track.name)
 	else:
 		%Panel.hide()
-	%Tools.visible = not _paused
-	%Controls.enable(not _paused and not _finished)
+	sync_input()
 	Sound.pause_mix(_paused)
 
 
@@ -177,6 +303,8 @@ func _physics_process(dt: float) -> void:
 		return
 	%Controls.poll()
 	_sim.step(%Controls.axes, %Controls.drifting)
+	if _finished:
+		_switch_target()
 	_visuals(dt)
 	_events()
 	if _sim.frame.phase == "results":
@@ -185,92 +313,85 @@ func _physics_process(dt: float) -> void:
 
 func _visuals(dt: float) -> void:
 	for s in _sim.frame.cars:
-		$Fleet.move_car(s, dt, s.id == _id)
+		$Fleet.move_car(s, dt, s.id == _view.id)
 	circuit.props.step(dt)
-	var local: Node3D = $Fleet.vehicles[_id]
-	var surface: Dictionary = $Fleet.road[_id]
-	var velocity := Vector2(_driver.vx, _driver.vz)
+	if _sim.frame.phase == "intro":
+		_flight.travel(_sim.frame.time_ms)
+		return
+	if _flight.visible:
+		_flight.finish($Chase)
+		sync_input()
+	var local: Node3D = $Fleet.vehicles[_view.id]
+	var surface: Dictionary = $Fleet.road[_view.id]
+	var velocity := Vector2(_view.vx, _view.vz)
 	var speed := velocity.length()
-	var forward := Vector2(-sin(_driver.yaw), -cos(_driver.yaw))
-	var gear := Sound.gear_for(speed, _roster[_id].car)
+	var forward := Vector2(-sin(_view.yaw), -cos(_view.yaw))
+	var gear := Sound.gear_for(speed, _roster[_view.id].car)
 	var focus := local.global_position
-	if _driver.fall > 0:
+	if _view.fall > 0:
 		focus += local.global_basis.y * $Fleet.CENTER_HEIGHT
-	$Chase.follow(_driver, focus, surface.grade, dt, %Controls.rear, _sim.frame.cars)
+	$Chase.follow(_view, focus, surface.grade, dt, %Controls.rear, _sim.frame.cars)
 	$Chase.limit_to_road(_sim.track, surface.segment)
-	%HUD.show_mirror = Profile.mirror and not %Controls.rear and not _paused and not _finished
+	%HUD.show_mirror = Profile.mirror and not %Controls.rear and not _paused and _view.finish_ms == 0
 	if %HUD.show_mirror:
-		$Mirror.follow(_driver, focus, surface.grade, dt)
+		$Mirror.follow(_view, focus, surface.grade, dt, $Fleet.layers[_view.id])
 	else:
 		$Mirror.stop()
-	if _driver.penalty_ms != _penalty:
-		$Chase.reset_physics_interpolation()
 	if _ghost and not _finished:
 		var ms: int = _sim.frame.time_ms
 		if _driver.finish_ms > 0:
-			ms = int(_driver.finish_ms - _driver.penalty_ms)
+			ms = int(_driver.finish_ms)
 		_ghost.record(_driver, ms)
 		if _roster.size() == 1:
-			$Fleet.move_ghost(_ghost.at(ms + int(_driver.penalty_ms)), _driver)
+			$Fleet.move_ghost(_ghost.at(ms), _driver)
 	_wrong_time = _wrong_time + dt if velocity.dot(surface.tangent) < -3.0 else 0.0
 	%HUD.wrong = _wrong_time > 0.42
 	%HUD.reconnecting = online and GameSession.state == "reconnecting"
 	%HUD.speed = roundi(speed * 3.6)
 	%HUD.approach(surface, velocity)
 	var path: PackedVector2Array = _sim.track.path
-	var next := path[int(_driver.gate) * (path.size() / 8)]
-	%HUD.distance = roundi(Vector2(_driver.x, _driver.z).distance_to(next))
+	var next := path[int(_view.gate) * (path.size() / 8)]
+	%HUD.distance = roundi(Vector2(_view.x, _view.z).distance_to(next))
 	%HUD.gear = -1 if velocity.dot(forward) < -0.6 else gear
-	_tags(local)
-	if not _paused and not _finished:
+	if not _paused and _view.finish_ms == 0:
 		var pedal: float = %Controls.axes.y
-		if %HUD.shared:
-			pedal = _driver.get("throttle", 0.0)
-		Sound.driving(dt, speed, pedal, _driver.drifting, gear)
-		Sound.rivals(dt, _driver, _sim.frame.cars, _roster, $Chase.global_basis.x)
+		if %HUD.shared or _finished:
+			pedal = _view.get("throttle", 0.0)
+		Sound.driving(dt, speed, pedal, _view.drifting, gear)
+		Sound.rivals(dt, _view, _sim.frame.cars, _roster, $Chase.global_basis.x, -$Chase.global_basis.z)
 
 
-func _tags(local: Node3D) -> void:
-	%HUD.tags.clear()
-	for id in _roster:
-		if id == _id:
-			continue
-		var rival: Node3D = $Fleet.vehicles[id]
-		var above := rival.global_position + Vector3.UP * 2.95
-		# Only hide the name tag. A car closing from behind must stay
-		# visible to both cameras throughout the entire contact.
-		var away := rival.global_position - local.global_position
-		if not rival.visible or away.dot($Chase.global_basis.z) > 1.7:
-			continue
-		if away.length_squared() > 56.0 * 56.0 or not $Chase.is_position_in_frustum(above):
-			continue
-		var screen: Vector2 = $Chase.unproject_position(above)
-		if screen.y < 98 or screen.y > %HUD.size.y - 90 or absf(screen.x - %HUD.size.x * 0.5) > %HUD.size.x * 0.5 - 45:
-			continue
-		var text: String = _roster[id].name if _roster[id].online else "Offline"
-		if text.length() > 24:
-			text = text.left(23) + "…"
-		%HUD.tags.append({"id": id, "text": text, "pos": screen})
+func _process(_dt: float) -> void:
+	# The view continues moving behind online menus.
+	if %HUD.visible:
+		%HUD.project_tags($Chase, $Fleet.vehicles, _roster)
 
 
 func _impact(id: int, power: float) -> void:
-	if id == _id:
+	if id == _view.id:
 		$Chase.hit(power)
 		Sound.effect("crash", 0.35 + power * 0.64, 1.2 - power * 0.45)
 		if power >= 0.45:
 			Sound.effect("splat", 0.78, 1.05 + power * 0.35)
-	elif $Fleet.vehicles[_id].position.distance_squared_to($Fleet.vehicles[id].position) < 24.0 * 24.0:
+	elif $Fleet.vehicles[_view.id].position.distance_squared_to($Fleet.vehicles[id].position) < 24.0 * 24.0:
 		Sound.effect("crash", power * 0.42, 0.93)
 
 
 func _landed(id: int, power: float) -> void:
-	if id == _id:
+	if id == _view.id:
 		$Chase.hit(power * 0.48)
 		Sound.effect("landing", power * 0.82)
 
 
 func _events() -> void:
 	var frame: Dictionary = _sim.frame
+	if frame.phase == "intro":
+		return
+	if _finished:
+		if _view.id != _id and _view.gate != _gate:
+			_gate = _view.gate
+			circuit.set_next_gate(_gate)
+		return
 	var number := maxi(1, ceili(-frame.time_ms / 1000.0)) if frame.phase == "countdown" else 0
 	if number != _count:
 		if number > 0 or frame.time_ms < 850:
@@ -294,23 +415,27 @@ func _events() -> void:
 	if _driver.hits > _hits:
 		_hits = _driver.hits
 		%HUD.notify("SPLAT!", 0.82)
-	if _driver.penalty_ms != _penalty:
-		_penalty = _driver.penalty_ms
-		%HUD.notify("Back to checkpoint   +2s", 1.35)
+	if _driver.recoveries != _recoveries:
+		_recoveries = _driver.recoveries
+		%HUD.notify("Back to checkpoint", 1.0)
 	if _driver.finish_ms != 0 and not _finished:
 		_finished = true
 		circuit.set_next_gate(-1)
 		%Controls.enable(false)
-		Sound.pause_mix(true)
+		Sound.silence_car()
 		Sound.effect("finish")
 		if not online:
 			_record = Profile.record_result(_sim.track.id, _sim.laps, _driver.finish_ms, _sim.adaptive)
 			if _record and _ghost and Profile.persistent:
 				_ghost.write(_roster[_id].car)
+		_switch_target()
 
 
 func _show_results() -> void:
 	_results = true
+	_watch.hide()
+	_flight.finish($Chase)
+	Sound.pause_mix(true)
 	$Mirror.stop()
 	results_started.emit()
 	%HUD.hide()

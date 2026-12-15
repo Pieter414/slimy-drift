@@ -3,7 +3,7 @@ extends RefCounted
 ## Replays contain only numbers and a known model id. They never join a grid.
 const Data := preload("res://client/game/catalog.gd")
 const MAGIC := "SDG2"
-const MAX_SAMPLES := 12100 # Five four-minute laps at 10 Hz plus recoveries.
+const MAX_SAMPLES := 18100 # Five six-minute laps at 10 Hz plus the finish.
 const BYTES_PER_POSE := 32
 var model := ""
 var _filename: String
@@ -56,12 +56,11 @@ func read() -> bool:
 func record(s: Dictionary, time_ms: int) -> void:
 	if time_ms < 0 or _recording.size() == MAX_SAMPLES:
 		return
-	var adjusted: int = time_ms + s.penalty_ms
 	if not _recording.is_empty():
-		var elapsed := adjusted - _recording[-1].w
+		var elapsed := time_ms - _recording[-1].w
 		if elapsed <= 0.0 or (elapsed < 99.0 and s.finish_ms <= 0):
 			return
-	_recording.append(Vector4(s.x, s.z, s.yaw, adjusted))
+	_recording.append(Vector4(s.x, s.z, s.yaw, time_ms))
 	_recorded_flight.append(Vector4(s.y, s.pitch, s.air, s.fall))
 
 
@@ -92,8 +91,11 @@ func at(time_ms: int) -> Dictionary:
 	var a := _replay[_cursor]
 	var b := _replay[_cursor + 1]
 	var span := b.w - a.w
-	# Hold still across a recovery penalty instead of driving through the wall.
-	var t := clampf((time_ms - a.w) / span, 0.0, 1.0) if span < 200.0 else 0.0
+	# A checkpoint respawn can move the car hundreds of meters within a sample.
+	var teleported := Vector2(a.x, a.y).distance_squared_to(Vector2(b.x, b.y)) > 64.0
+	var t := clampf((time_ms - a.w) / span, 0.0, 1.0)
+	if (teleported or span >= 200.0) and time_ms < b.w:
+		t = 0.0
 	var first := _flight[_cursor]
 	var second := _flight[_cursor + 1]
 	var pose := first.lerp(second, t)
