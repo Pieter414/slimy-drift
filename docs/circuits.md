@@ -6,7 +6,8 @@
 
 https://github.com/user-attachments/assets/fbfa59d2-875c-4135-abab-a8399d910e4c
 
-[Download the ten-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Soundtrack-v0.4.0.m4a)
+[Download the full circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Circuit-Tour-v0.4.1.mp4) ·
+[Download the ten-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Soundtrack-v0.4.1.m4a)
 · [Player guide](play.md)
 
 **First time on ice?** Start with Tidepool Bay. For a group that likes

@@ -38,21 +38,22 @@ cars fly over the same gap in Bali.
 | 4:30 | Spectate, compare results and run it back |
 
 [Watch individual chapters in higher resolution](docs/trailer.md) ·
+[Download the 900p trailer (MP4, 366 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Trailer-v0.4.1.mp4) ·
 [See all 10 routes](docs/circuits.md)
 
 ## Start playing
 
 [**Get the latest release**](https://github.com/slimmy-drift/slimy-drift/releases/latest)
-or pick a **v0.4.0** build below. Solo works offline. Online rooms use a
+or pick a **v0.4.1** build below. Solo works offline. Online rooms use a
 matching, self-hosted server. No public server is bundled with the game.
 
 | Platform | Download | Getting started |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
-| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
-| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-macos.zip) | This build is unsigned. |
-| Android | [Test APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-android-debug.apk) | Each build has a fresh test key. Uninstalling an older version clears local saves. |
-| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
+| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/SlimmyDrift-v0.4.1-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
+| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/SlimmyDrift-v0.4.1-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
+| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/SlimmyDrift-v0.4.1-macos.zip) | This build is unsigned. |
+| Android | [Test APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/SlimmyDrift-v0.4.1-android-debug.apk) | Each build has a fresh test key. Uninstalling an older version clears local saves. |
+| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/SlimmyDrift-v0.4.1-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
 **First race?** Open **How to play**, then try a lap of Tidepool Bay with
@@ -139,7 +140,7 @@ https://github.com/user-attachments/assets/fbfa59d2-875c-4135-abab-a8399d910e4c
 
 </details>
 
-[Download the soundtrack sampler](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Soundtrack-v0.4.0.m4a)
+[Download the soundtrack sampler](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Soundtrack-v0.4.1.m4a)
 · [Route stats and full tracks](docs/circuits.md)
 
 Each circuit gets its own music, from the koto and drums on **Sakura Ridge**
@@ -187,9 +188,9 @@ go -C server run .
 Open two clients, choose **Play online**, enter `localhost` and share the
 room code. To host elsewhere, use the [deployment guide](docs/deployment.md)
 and the matching Linux server for
-[x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-server-linux-x86_64.tar.gz)
-or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-server-linux-arm64.tar.gz).
-Version 0.4.0 uses [protocol v4](docs/protocol.md).
+[x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/SlimmyDrift-v0.4.1-server-linux-x86_64.tar.gz)
+or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/SlimmyDrift-v0.4.1-server-linux-arm64.tar.gz).
+Version 0.4.1 uses [protocol v4](docs/protocol.md).
 
 - Read the [player guide](docs/play.md) for racing tips, controls and rematches.
 - Run `python tools/project.py check` or see the [build guide](docs/builds.md)

@@ -57,4 +57,5 @@ Put on headphones and turn on the sound to follow each car as it passes.
 
 https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
 
+[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Stereo-v0.4.1.mp4) ·
 [Race rules](play.md#race-rules) · [Watch the trailer](../README.md#watch-the-trailer)
