@@ -55,7 +55,7 @@ func _prompt() -> void:
 	var lines := UI.column(15)
 	card.add_child(lines)
 	lines.add_child(UI.centered(UI.label("Update available", 35, true)))
-	var version := UI.centered(UI.label("v%s    →    %s" % [feed.current.trim_prefix("v"), _pending], 24, true, UI.PURPLE))
+	var version := UI.centered(UI.label("v%s    to    %s" % [feed.current.trim_prefix("v"), _pending], 24, true, UI.PURPLE))
 	version.add_theme_stylebox_override("normal", UI.shape(UI.SOFT, 15, 0, 9))
 	lines.add_child(version)
 	_message = UI.centered(UI.label("Playing online? Make sure your friends and the room server use the same version.", 20))

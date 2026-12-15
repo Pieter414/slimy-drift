@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 
 func _test() -> void:
+	_jump_clearance()
 	var track := Data.route("tide", true)
 	var circuit = load("res://client/world/circuit.gd").new()
 	var fleet = load("res://client/driving/fleet.gd").new()
@@ -95,6 +96,40 @@ func _test() -> void:
 	if not _failed:
 		print("Independent split views, controls, HUDs, checkpoint gates, spectating and replay teardown passed")
 	quit(1 if _failed else 0)
+
+
+func _jump_clearance() -> void:
+	# On Monaco two cars launch 9 m apart. When the leader lands, the
+	# following co-driver can still be at the height of the chase lens.
+	var camera: Camera3D = load("res://client/driving/chase_camera.gd").new()
+	root.add_child(camera)
+	var leader := Drive.spawn(Vector2.ZERO, 0)
+	var following := Drive.spawn(Vector2(0, 9.3), 0)
+	leader.id = 1
+	following.id = 2
+	leader.vz = -25.0
+	following.vz = -25.0
+	var traffic := [leader, following]
+	camera.follow(leader, Vector3.ZERO, 0, 1.0 / 60, false, traffic)
+	var grounded := camera.position.y
+	camera.reset_follow()
+	var clearance := INF
+	var fastest_step := 0.0
+	for tick in 120:
+		var t := tick / 60.0
+		leader.y = maxf(0.0, 6.0 - 10.0 * t * t)
+		following.y = maxf(0.0, 6.0 - 10.0 * (t - 0.36) ** 2)
+		leader.air = t + 0.6 if leader.y > 0 else 0.0
+		following.air = t + 0.24 if following.y > 0 else 0.0
+		var before := camera.position.y
+		camera.follow(leader, Vector3.UP * leader.y, 0, 1.0 / 60, false, traffic)
+		if tick:
+			fastest_step = maxf(fastest_step, absf(camera.position.y - before))
+		clearance = minf(clearance, camera.position.y - following.y)
+	_check(clearance > 4.0, "Chase lens clears the jumping rival")
+	_check(fastest_step < 0.35, "No camera snap on either landing")
+	_check(absf(camera.position.y - grounded) < 0.01, "Return to the same grounded framing")
+	camera.free()
 
 
 func _check(ok: bool, message: String) -> void:

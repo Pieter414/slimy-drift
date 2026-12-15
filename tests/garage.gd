@@ -139,19 +139,33 @@ func _results() -> void:
 	_check(copy.totals.wins == 0 and copy.totals.laps == 0 and copy.history.is_empty(), "recover bad config")
 
 
+func _check_first_pose(stage: Control) -> void:
+	var slime: MeshInstance3D = stage._car._jelly
+	_check(not slime.is_physics_interpolated_and_enabled(), "render-only turntable")
+	var eye: Vector3 = stage._camera.global_position - slime.global_position
+	var face := slime.global_basis.z
+	_check(
+		Vector2(eye.x, eye.z).normalized().dot(Vector2(face.x, face.z).normalized()) > .995,
+		"slime faces the camera before the first frame"
+	)
+
+
 func _preview() -> void:
 	root.size = Vector2i(1152, 720)
 	var menu: Control = load("res://client/ui/menu.tscn").instantiate()
 	root.add_child(menu)
 	menu._begin("book")
 	var stage: Control = menu.get_node("%Car")
+	_check_first_pose(stage)
 	var book: Control = load("res://client/ui/driver_book.gd").new()
 	menu.get_node("%Page").add_child(book)
 	book.open(stage, 0)
 	book._step("number", -1)
 	book._step("decal", 1)
 	book.gamepad_cycle(1)
+	stage._pivot.rotation.y = 1.34
 	book._step("hat", -1)
+	_check_first_pose(stage)
 	_check(book._save.disabled and Style.read(stage._car._style, "hat") == 7, "locked preview")
 	book._apply()
 	_check(_profile.style == 0, "locked rewards cannot be equipped")
@@ -163,6 +177,7 @@ func _preview() -> void:
 	book._step("smoke", 2)
 	book._step("skid", 1)
 	book._step("horn", 3)
+	_check_first_pose(stage)
 	await process_frame
 	_check(stage._burnout != null and not book._save.disabled, "tire preview")
 	book._apply()

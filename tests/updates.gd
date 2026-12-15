@@ -70,10 +70,13 @@ func _errors() -> void:
 		oversized, "{".to_utf8_buffer(), "[]".to_utf8_buffer(), '{"tag_name":"v9.0.0"}'.to_utf8_buffer(),
 		'{"tag_name":"v9.0.0","draft":true,"prerelease":false}'.to_utf8_buffer(),
 		'{"tag_name":"v9.0.0","draft":false,"prerelease":true}'.to_utf8_buffer(),
+		'{"tag_name":"v9.0.0","draft":"false","prerelease":false}'.to_utf8_buffer(),
+		'{"tag_name":"v9.0.0","draft":false,"prerelease":0}'.to_utf8_buffer(),
 		_fixture("v9.0.0?bad"), _fixture("v9.0.0-beta"),
 	]:
+		feed._busy = true
 		feed._receive(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), invalid)
-		_check(feed._last_tag.is_empty() and feed._last_status == feed.UNAVAILABLE, "bad response")
+		_check(not feed._busy and feed._last_tag.is_empty() and feed._last_status == feed.UNAVAILABLE, "bad response")
 	for code in [403, 429, 500, 302]:
 		feed._receive(HTTPRequest.RESULT_SUCCESS, code, PackedStringArray(), _fixture(_tag))
 		_check(feed._last_tag.is_empty(), "HTTP %d" % code)
@@ -83,6 +86,27 @@ func _errors() -> void:
 	_check(feed._last_tag.is_empty() and feed._last_status == feed.CURRENT, "already current")
 	_check(not feed.open_release("v0.9.9") and _opened.is_empty(), "block arbitrary links")
 	feed.free()
+
+
+func _first_launch() -> void:
+	_profile.check_updates = true
+	_profile.tutorial_seen = false
+	var main: Node = load("res://client/main.tscn").instantiate()
+	var notice: Control = main._update
+	notice.feed.current = "0.9.9"
+	notice.feed.transport = _fake
+	notice.feed.opener = _open
+	root.add_child(main)
+	for i in 2:
+		await process_frame
+	_check(main._tutorial != null and not notice.visible, "tutorial takes priority at startup")
+	main._tutorial.close()
+	for i in 2:
+		await process_frame
+	_check(notice.visible and main._controller_screen() == notice, "pending update on return home")
+	main._back()
+	_check(not notice.visible and main._controller_screen() == main.get_node("Menu"), "return to home")
+	main.free()
 
 
 func _run() -> void:
@@ -145,6 +169,7 @@ func _run() -> void:
 	panel.free()
 	home.free()
 	await process_frame
+	await _first_launch()
 	if not _failed:
 		print("Stable update checks, offline errors, home prompt, skip, focus and Settings passed")
 	quit(1 if _failed else 0)

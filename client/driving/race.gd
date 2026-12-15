@@ -29,6 +29,7 @@ const Library := preload("res://client/replay/library.gd")
 const STEP := 1.0 / 60.0
 
 var online := false
+var online_rewards := PackedStringArray()
 var series: Series
 var couch: Couch
 var replay: Tape
@@ -659,7 +660,8 @@ func _impact(id: int, power: float) -> void:
 
 
 func _landed(id: int, power: float) -> void:
-	if id == _view.id:
+	var focus_id: int = _director.focus_id() if watching_replay() else _view.id
+	if id == focus_id and (not watching_replay() or not _director.paused):
 		$Chase.hit(power * 0.48)
 		Sound.effect("landing", power * 0.82)
 
@@ -731,10 +733,10 @@ func _show_results() -> void:
 	var next_course := ""
 	if not online and series.has_next():
 		next_course = Data.tracks[series.course_ids[series.current + 1]].name
-	var unlocked := PackedStringArray()
-	if _id:
+	var unlocked := online_rewards
+	if not online:
 		unlocked = Profile.log_race(_sim.track.id, _sim.laps, _driver, _roster[_id],
-			_roster.size(), online, _mode_label(cup))
+			_roster.size(), false, _mode_label(cup))
 	var highlight := _tape.highlight_ms >= 0 and _tape.frames >= 2
 	var extras := {
 		"awards": Awards.tally(_sim.frame.cars, _roster), "cup": cup,
@@ -756,10 +758,8 @@ func _mode_label(cup: Dictionary) -> String:
 		return "Grand Prix %d/%d" % [cup.round, cup.rounds]
 	if _split:
 		return "Split screen"
-	if couch or %HUD.shared:
+	if couch:
 		return "Shared car"
 	if _sim.mods:
 		return "Custom race"
-	if online:
-		return "Online"
 	return "Time trial" if _roster.size() == 1 else "Solo"

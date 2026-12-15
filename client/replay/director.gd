@@ -57,6 +57,10 @@ func start(
 	seek(_start)
 
 
+func focus_id() -> int:
+	return _last_car
+
+
 func _select_car(direction: int) -> void:
 	if _roster.size() <= 1:
 		return

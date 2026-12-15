@@ -76,11 +76,11 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool,
 	var height: float = [3.35, 2.55, 4.6][mode]
 	# Give a closing rival room to enter the shot before the bump. Pull up
 	# smoothly and recover more slowly to avoid bobbing through a tight pack.
-	var close := _approach(s, direction, cars)
-	var rate := 9.0 if close > _traffic else 2.8
-	_traffic = close if snap else lerpf(_traffic, close, 1.0 - exp(-rate * delta))
+	var clearance := _approach(s, direction, cars)
+	var rate := 9.0 if clearance.x > _traffic else 2.8
+	_traffic = clearance.x if snap else lerpf(_traffic, clearance.x, 1.0 - exp(-rate * delta))
 	distance = lerpf(distance, 9.4, _traffic)
-	height = lerpf(height, 5.8, _traffic)
+	height = lerpf(height, 5.8, _traffic) + clearance.y
 	var pace := clampf(speed / 31.7, 0.0, 1.0)
 	var goal := clampf(grade, -0.4, 0.4) * (-1.0 if rear else 1.0)
 	_grade = goal if snap else lerpf(_grade, goal, 1.0 - exp(-8.0 * delta))
@@ -103,8 +103,11 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool,
 	fov = lerpf(fov, 62 + pace * 10, 1.0 - exp(-4 * delta)) if not snap else 62.0
 
 
-static func _approach(s: Dictionary, direction: Vector3, cars: Array) -> float:
+## X is the pullback factor for traffic. Y keeps the camera high until a
+## following car lands, using the same vertical smoothing as the driver.
+static func _approach(s: Dictionary, direction: Vector3, cars: Array) -> Vector2:
 	var closest := 0.0
+	var lift := 0.0
 	var facing := Vector2(direction.x, direction.z)
 	for other in cars:
 		if other.id == s.id or other.finish_ms != 0 or other.fall > 0.0:
@@ -116,7 +119,10 @@ static func _approach(s: Dictionary, direction: Vector3, cars: Array) -> float:
 		var lane := 1.0 - smoothstep(1.5, 4.2, absf(facing.cross(offset)))
 		var rear := smoothstep(0.0, 2.6, depth) * (1.0 - smoothstep(6.0, 18.0, depth))
 		closest = maxf(closest, lane * rear)
-	return closest
+		if other.air > 0.0:
+			var behind := smoothstep(1.5, 4.0, depth) * (1.0 - smoothstep(9.5, 13.0, depth))
+			lift = maxf(lift, lane * behind * clampf(other.y - s.y, 0.0, 4.0))
+	return Vector2(closest, lift)
 
 
 func limit_to_road(track: Dictionary, hint: int) -> void:

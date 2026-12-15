@@ -7,7 +7,8 @@ const Session := preload("res://client/network/game_session.gd")
 const Layout := preload("res://client/driving/touch_layout.gd")
 const WORDS := ["left", "go", "brake", "right"]
 const TITLES := ["Left!", "Go!", "Brake!", "Right!"]
-const STICK := ["←", "↑", "↓", "→"]
+const ARROW := preload("res://client/ui/art/arrow.svg")
+const STICK_ANGLES := [180.0, -90.0, 90.0, 0.0]
 const SHORTCUTS := [
 	KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_I, KEY_J, KEY_K, KEY_L,
 ]
@@ -45,6 +46,13 @@ func _ready() -> void:
 		button.add_theme_stylebox_override("pressed", UI.shape(UI.INK, 14))
 		button.add_theme_color_override("font_hover_color", Color.WHITE)
 		button.add_theme_color_override("font_pressed_color", Color.WHITE)
+		# Web has no system font fallback for the four direction glyphs.
+		var arrow := Sprite2D.new()
+		arrow.name = "Direction"
+		arrow.texture = ARROW
+		arrow.scale = Vector2.ONE * 0.73
+		arrow.rotation_degrees = STICK_ANGLES[i]
+		button.add_child(arrow)
 		button.hide()
 		add_child(button)
 		_buttons.append(button)
@@ -142,10 +150,19 @@ func _layout() -> void:
 func _style_buttons() -> void:
 	for i in _buttons.size():
 		var button := _buttons[i]
-		var key := OS.get_keycode_string(_keys[i])
-		var prefix: String = "RS " + STICK[i] if _on_pad else key
-		button.text = ("" if _touch else prefix + "   ") + TITLES[i]
 		var active := _called == i
+		var arrow: Sprite2D = button.get_node("Direction")
+		arrow.visible = _on_pad and not _touch
+		if arrow.visible:
+			button.text = "RS      " + TITLES[i]
+			var font := button.get_theme_font("font")
+			var pixels := button.get_theme_font_size("font_size")
+			var rs := font.get_string_size("RS", HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+			var title := font.get_string_size(TITLES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+			arrow.position = ((button.size + Vector2(rs - title, 0)) * 0.5).round()
+			arrow.modulate = UI.INK if active else TINTS[i]
+		else:
+			button.text = ("" if _touch else OS.get_keycode_string(_keys[i]) + "   ") + TITLES[i]
 		button.add_theme_stylebox_override("normal", UI.shape(TINTS[i] if active else DARK, 14))
 		button.add_theme_color_override("font_color", UI.INK if active else TINTS[i])
 

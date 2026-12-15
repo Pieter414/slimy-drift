@@ -28,6 +28,10 @@ func _ready() -> void:
 	window.msaa_3d = Viewport.MSAA_2X
 	add_child(window)
 	_world = Node3D.new()
+	# The turntable, camera and wheel instances all move on render frames.
+	# Interpolating them against physics ticks also exposes a new car's
+	# default pose for one frame when swapping outfits.
+	_world.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	window.add_child(_world)
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
@@ -87,6 +91,7 @@ func display(turn := false, car: Dictionary = {}) -> void:
 	_spinning = turn
 	_replace_car(car)
 	_car.scale = Vector3.ONE * 0.88
+	_pose_preview(0.)
 	_car.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(
 		_car, "scale", Vector3.ONE, 0.32
 	)
@@ -112,7 +117,6 @@ func preview(style: int, tab: int) -> void:
 		_drag_speed = 0
 		_dragging = false
 		_pivot.rotation.y = [.74, .13, 1.73][tab]
-		_pivot.reset_physics_interpolation()
 	_editing = tab
 	_replace_car({"car": Profile.model, "paint": Profile.paint, "style": style})
 	_plinth.scale = Vector3.ONE * (.35 if tab == 1 else 1.)
@@ -129,7 +133,7 @@ func preview(style: int, tab: int) -> void:
 		_close_up()
 	elif tab == 2:
 		_preview_tyres(style)
-	_camera.reset_physics_interpolation()
+	_pose_preview(0.)
 
 
 func _close_up() -> void:
@@ -169,9 +173,6 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_time += delta
-	_car.animate(delta, 9.0 if _burnout else 0., sin(_time * 1.3) * 0.15, 0.0, 0.0, false)
-	if _burnout:
-		_burnout.animate(delta, 9., .53, false, Vector4.ZERO, false)
 	if not _dragging:
 		_pivot.rotation.y += _drag_speed * delta
 		_drag_speed = move_toward(_drag_speed, 0.0, 5.0 * delta)
@@ -180,5 +181,14 @@ func _process(delta: float) -> void:
 				_pivot.rotation.y += delta * 0.30
 			else:
 				_pivot.rotation.y = lerp_angle(_pivot.rotation.y, sin(_time * 0.76) * 0.16, 1 - exp(-2 * delta))
+	_pose_preview(delta)
 	if _editing == 1:
 		_close_up()
+
+
+## Aim a newly mounted slime at the camera immediately, including when a
+## button swaps the model after the turntable has processed this frame.
+func _pose_preview(delta: float) -> void:
+	_car.animate(delta, 9.0 if _burnout else 0., sin(_time * 1.3) * 0.15, 0.0, 0.0, false)
+	if _burnout:
+		_burnout.animate(delta, 9., .53, false, Vector4.ZERO, false)

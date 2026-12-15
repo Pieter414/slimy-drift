@@ -20,6 +20,8 @@ var _series: Series
 var _library: ReplayLibrary
 var _replay: Tape
 var _challenge := 0
+var _recorded_online := false
+var _online_rewards := PackedStringArray()
 var _lobby: Control
 var _race: Node
 var _options: Control
@@ -271,6 +273,9 @@ func _close_settings() -> void:
 
 
 func _connection() -> void:
+	if GameSession.state == "idle" or GameSession.phase == "lobby":
+		_recorded_online = false
+		_online_rewards = PackedStringArray()
 	if _stage and _lobby and not _opening:
 		# A different crew can repaint its car without invalidating our
 		# completed preparation. The server decides whose Ready still holds.
@@ -303,8 +308,34 @@ func _connection() -> void:
 func _on_frame(_snapshot: Dictionary) -> void:
 	if _lobby and _snapshot.phase == "results":
 		_lobby.remember_results(_snapshot)
+		if not _recorded_online and not GameSession.spectating:
+			_credit_online(_snapshot)
 	if not _race and not _opening and _lobby:
 		_begin(true)
+
+
+func _credit_online(snapshot: Dictionary) -> void:
+	# A final frame and a host rematch can arrive in the same socket poll,
+	# before the next race tick. Score the authoritative snapshot once.
+	var id := GameSession.team_id()
+	var cars := GameSession.cars()
+	var slot := cars.find_custom(func(car): return car.id == id)
+	var index: int = snapshot.cars.find_custom(func(car): return car.id == id)
+	if slot < 0 or index < 0:
+		return
+	_recorded_online = true
+	var cup := GameSession.cup
+	var label := "Online"
+	if cup.rounds > 1:
+		label = "Grand Prix %d/%d" % [cup.round, cup.rounds]
+	elif GameSession.mode != "classic":
+		label = "Shared car"
+	elif GameSession.options.mods:
+		label = "Custom race"
+	_online_rewards = Profile.log_race(GameSession.track_id, GameSession.laps, snapshot.cars[index],
+		cars[slot], cars.size(), true, label)
+	if _online and _race:
+		_race.online_rewards = _online_rewards
 
 
 func _error(message: String) -> void:
@@ -358,6 +389,7 @@ func _enter_race() -> void:
 		return
 	_race = Race.instantiate()
 	_race.online = _online
+	_race.online_rewards = _online_rewards
 	_race.series = _series
 	_race.replay = _replay
 	_race.challenge = _challenge

@@ -28,15 +28,17 @@ within a 96 MiB total budget. When it is full, export or delete old entries
 before saving another. Import requires the same installed circuit layout,
 direction and car definitions. The decoder resolves IDs only against the
 built-in catalog and checks the recorded layout fingerprint. It rejects
-unknown versions, truncation, invalid metadata and impossible row sizes
-before exposing any imported race. No Godot objects, resource paths or
+unknown versions, truncation, invalid metadata and impossible row sizes.
+It checks grounded poses against the installed road, bounds airborne
+travel, and validates motion, recovery jumps and timestamps. Integer
+fields exclude nonfinite numbers. No Godot objects, resource paths or
 executable content are deserialized.
 
 ## SDR1 format
 
 All multibyte integers are little-endian. The body is uncompressed with a
 hard 8 MiB file limit, 1–10 cars and 1–5 laps. A race lasts up to 360 seconds
-per lap. The row limit is 18,002. A complete 30-minute race with ten cars
+per lap. Playable files contain 2–18,002 rows. A complete 30-minute race with ten cars
 fits in the limit.
 
 | Header offset | Bytes | Meaning |

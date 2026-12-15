@@ -14,6 +14,11 @@ const HEADER := 20
 const DIGEST := 32
 const ROW := 6
 const CAR := 44
+const CELL := 200 # Four metres at 50 position units per metre.
+const SIDE := 328 # Covers the entire range of a signed 16-bit coordinate.
+static var _corridor_id := ""
+static var _corridor := PackedByteArray()
+static var _flight_bounds := Rect2()
 const CONTINUOUS := [
 	"x", "y", "z", "vx", "vy", "vz", "pitch", "air", "fall", "steer", "drifting",
 	"progress", "throttle", "protect",
@@ -287,7 +292,7 @@ static func _checksum(bytes: PackedByteArray) -> PackedByteArray:
 
 
 func encode() -> PackedByteArray:
-	if frames < 1 or players.is_empty():
+	if frames < 2 or players.is_empty():
 		return PackedByteArray()
 	var bytes := PackedByteArray()
 	bytes.resize(HEADER)
@@ -334,7 +339,7 @@ func decode(bytes: PackedByteArray) -> bool:
 	var size := bytes[14]
 	var focus := bytes[15]
 	var marker := bytes.decode_s32(16)
-	if rows < 1 or rows > MAX_FRAMES or count < 1 or count > 5 or size < 1 or size > 10:
+	if rows < 2 or rows > MAX_FRAMES or count < 1 or count > 5 or size < 1 or size > 10:
 		return false
 	var stride := ROW + CAR * size
 	var payload := limit - stride * rows
@@ -373,6 +378,7 @@ func decode(bytes: PackedByteArray) -> bool:
 		offset = end
 	if payload != offset or (focus == 0) != (marker == -1) or (focus != 0 and focus not in seen):
 		return false
+	_build_corridor(route)
 	if not _valid_rows(bytes, payload, rows, stride, size, count, marker):
 		return false
 	# Commit only after the complete payload has passed validation.
@@ -389,17 +395,46 @@ func decode(bytes: PackedByteArray) -> bool:
 	return true
 
 
+static func _build_corridor(route: Dictionary) -> void:
+	# Reject sustained off-map playback before it can force a full road
+	# search for each wheel every frame. Cache only the last trusted layout.
+	if _corridor_id == route.record_id:
+		return
+	_corridor_id = route.record_id
+	_corridor.resize(SIDE * SIDE)
+	_corridor.fill(0)
+	_flight_bounds = Rect2(route.path[0], Vector2.ZERO)
+	for point: Vector2 in route.path:
+		_flight_bounds = _flight_bounds.expand(point)
+		var center := point * 50.0 + Vector2(32768, 32768)
+		var x := int(center.x) / CELL
+		var z := int(center.y) / CELL
+		for j in range(maxi(z - 3, 0), mini(z + 4, SIDE)):
+			for i in range(maxi(x - 3, 0), mini(x + 4, SIDE)):
+				# The widest road, shoulder and half-cell diagonal fit in
+				# 11.5 m along with the spacing between centerline samples.
+				var cell := Vector2(i + 0.5, j + 0.5) * CELL
+				if cell.distance_squared_to(center) <= 575 * 575:
+					_corridor[j * SIDE + i] = 1
+	# Allow a high-speed low-gravity launch followed by the full fall timer.
+	_flight_bounds = _flight_bounds.grow(230.0)
+
+
 static func _valid_rows(
 	bytes: PackedByteArray, start: int, rows: int, stride: int, size: int, count: int, marker: int
 ) -> bool:
 	var previous := -1
 	var found := marker == -1
+	var last_reset := PackedInt32Array()
+	last_reset.resize(size)
+	last_reset.fill(-1000)
 	for i in rows:
 		var offset := start + i * stride
 		var ms := bytes.decode_u32(offset)
 		if ms <= previous or ms > count * 360000 or bytes.decode_u16(offset + 4) >= (1 << size):
 			return false
-		if i > 0 and ms - previous < 99 and i < rows - 1:
+		var elapsed := ms - previous
+		if i > 0 and elapsed < (15 if i == rows - 1 else 99):
 			return false
 		previous = ms
 		if ms == marker:
@@ -409,15 +444,58 @@ static func _valid_rows(
 			var p := offset + ROW + j * CAR
 			var place := bytes[p + 27]
 			var finish := bytes.decode_s32(p + 30)
+			var air := bytes.decode_u16(p + 16)
+			var fall := bytes.decode_u16(p + 18)
+			var resets := bytes.decode_u16(p + 28)
+			var x := bytes.decode_s16(p)
+			var y := bytes.decode_s16(p + 2)
+			var z := bytes.decode_s16(p + 4)
+			var vx := bytes.decode_s16(p + 6)
+			var vz := bytes.decode_s16(p + 10)
+			var cell := ((z + 32768) / CELL) * SIDE + (x + 32768) / CELL
 			if (
 				place < 1 or place > size or places & (1 << place)
 				or bytes[p + 21] == 128 or bytes[p + 42] == 128 or bytes[p + 23] > 7
+				or bytes[p + 43] > 125 or absi(y) > 10000
+				or vx * vx + vz * vz > 25600 * 25600
+				or absi(bytes.decode_s16(p + 12)) > 31416 or absi(bytes.decode_s16(p + 14)) > 31416
 				or bytes[p + 24] < 1 or bytes[p + 24] > count
 				or bytes[p + 25] >= 8 or bytes[p + 26] >= 8
 				or bytes.decode_u16(p + 40) > count * 10000
+				or resets > 1 + ms / 1000 or bytes.decode_u16(p + 34) > 1 + ms / 450
+				or bytes.decode_u32(p + 36) > 3000000
 				or finish < -1 or finish > ms + 1
-				or bytes.decode_u16(p + 16) > 10000 or bytes.decode_u16(p + 18) > 1500
+				or air > 10000 or air > ms + 20 or fall > 1500 or air < fall
 			):
 				return false
+			if not _corridor[cell] and (air == 0 or not _flight_bounds.has_point(Vector2(x, z) * 0.02)):
+				return false
 			places |= 1 << place
+			if i == 0:
+				continue
+			var prior := p - stride
+			var was_done := bytes.decode_s32(prior + 30)
+			var recovered := resets - bytes.decode_u16(prior + 28)
+			if was_done != 0 and (finish != was_done or recovered != 0):
+				return false
+			if recovered != 0:
+				if recovered < 0 or recovered > 1 + elapsed / 1000 or ms - last_reset[j] < 750:
+					return false
+				# A recovery during a gap may predate the received frame.
+				last_reset[j] = ms - elapsed
+				continue
+			if not _corridor[cell] and not finish and elapsed <= 350:
+				var old_air := bytes.decode_u16(prior + 16)
+				if old_air and absi(air - old_air - elapsed) > 3:
+					return false
+			# Allow for bumper separation as well as travel. The unlimited
+			# case is an actual checkpoint recovery, which playback cuts.
+			var dx := x - bytes.decode_s16(prior)
+			var dy := y - bytes.decode_s16(prior + 2)
+			var dz := z - bytes.decode_s16(prior + 4)
+			var limit := elapsed * 5 + 250 # 100 m/s plus 5 m of contact correction.
+			if dx * dx + dz * dz > limit * limit or absi(dy) > elapsed * 7 + 300:
+				return false
+			if was_done and (dx != 0 or dy != 0 or dz != 0):
+				return false
 	return found

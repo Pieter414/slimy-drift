@@ -112,6 +112,13 @@ func _run() -> void:
 	):
 		_fail("final standings including DNF")
 		return
+	if profile.career.totals.races != 1:
+		_fail("one result per real player")
+		return
+	game._on_frame(_host.snapshot)
+	if profile.career.totals.races != 1:
+		_fail("duplicate final frame granted duplicate career progress")
+		return
 	panel._rematch.pressed.emit()
 	if not await _until("rematch", func(): return sessions.all(func(s): return s.phase == "lobby")):
 		return

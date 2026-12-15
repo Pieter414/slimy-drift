@@ -88,7 +88,7 @@ func _erase() -> void:
 
 
 func _refresh() -> void:
-	_preview.text = ("…" if _value.length() > 22 else "") + _value.right(22) + "▏"
+	_preview.text = ("…" if _value.length() > 22 else "") + _value.right(22) + "|"
 
 
 func _save() -> void:

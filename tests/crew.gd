@@ -137,6 +137,8 @@ func _commands() -> void:
 
 
 func _radio() -> void:
+	var profile := root.get_node("Profile")
+	profile.touch = 2
 	var session := Link.new()
 	session._receive({"v": Session.Protocol.VERSION, "type": "welcome", "id": 2, "token": "test"})
 	session._receive(_room())
@@ -162,10 +164,13 @@ func _radio() -> void:
 	session._next_call_ms = 0
 	root.push_input(stick, true)
 	_check(session.sent.size() == 2 and session.sent.back().cue == "left", "One call per stick flick")
-	var profile := root.get_node("Profile")
+	var direction: Sprite2D = radio.get_node("Go/Direction")
+	_check(direction.is_visible_in_tree() and direction.texture and is_equal_approx(direction.rotation, -PI / 2),
+		"Right stick prompt uses a bundled arrow on Web")
 	profile.touch = 1
 	profile.keys.gas = KEY_2
 	radio._layout()
+	_check(not direction.visible, "Touch controls hide the stick prompt")
 	root.push_input(key, true)
 	_check(session.sent.size() == 2, "Skip rebound keyboard controls")
 	var finger := InputEventScreenTouch.new()

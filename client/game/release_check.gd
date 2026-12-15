@@ -74,11 +74,14 @@ func _receive(result: int, code: int, _headers: PackedStringArray, body: PackedB
 		_done("", UNAVAILABLE)
 		return
 	var payload: Variant = json.data
-	if payload is not Dictionary or payload.get("tag_name") is not String:
+	if (
+		payload is not Dictionary or payload.get("tag_name") is not String
+		or payload.get("draft") is not bool or payload.get("prerelease") is not bool
+	):
 		_done("", UNAVAILABLE)
 		return
 	var tag: String = payload.tag_name
-	if not _stable_tag(tag) or payload.get("draft") != false or payload.get("prerelease") != false:
+	if not _stable_tag(tag) or payload.draft or payload.prerelease:
 		_done("", UNAVAILABLE)
 		return
 	if newer(tag, current):

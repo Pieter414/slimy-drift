@@ -79,10 +79,10 @@ func _home() -> void:
 	other.add_child(UI.expand(_icon_button("Settings", "settings", open_settings.emit, "Quiet", 55)))
 	%Page.add_child(other)
 	var party := UI.row(12)
-	var couch := UI.button("Local play", _couch, "Quiet", 51)
+	var couch := _icon_button("Local play", "gamepad", _couch, "Quiet", 55)
 	couch.name = "Local"
 	party.add_child(UI.expand(couch))
-	var replay := UI.button("Replays", open_replays.emit, "Quiet", 51)
+	var replay := _icon_button("Replays", "replay", open_replays.emit, "Quiet", 55)
 	replay.name = "Replays"
 	party.add_child(UI.expand(replay))
 	%Page.add_child(party)
