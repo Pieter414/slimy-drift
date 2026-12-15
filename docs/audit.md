@@ -33,6 +33,7 @@ local group when the room switches to a shared-car mode.
 | --- | --- |
 | Blind navigator pushes a pedal, shifts, steers or tries to recover | The server gives the navigator zero driving actions. The navigator can still call a turn, react or honk. |
 | Blind captain disconnects | Release input. Keep the wheel reserved while they reconnect. A permanent departure retires the car. |
+| A navigator or a waiting relay driver opens the race menu | Connected seats show their roles. A relay handoff updates all three screens, including the teammate waiting for the next turn. |
 | Ordinary crew member disconnects | The remaining players cover missing actions. Returning players get their original share. |
 | Relay or Hot Swap changes drivers | Clear the departing driver's held input and tuning. Relay changes every two gates. Hot Swap announces a change at a lap boundary. |
 | One seat loses its controller | Offline play pauses for reconnection. Online, that seat stops driving while the others continue. |
