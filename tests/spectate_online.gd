@@ -122,6 +122,12 @@ func _run() -> void:
 	):
 		_fail("same room and roster")
 		return
+	if (
+		sound._track != "menu" or not sound._music.playing or sound._racing
+		or sound._motor.playing or sound._rubber.playing or sound._horn.playing or not sound._sources.is_empty()
+	):
+		_fail("menu music replaces spectator audio")
+		return
 	lobby.garage_requested.emit()
 	var menu := game.get_node("Menu")
 	menu._cycle(1)
@@ -142,8 +148,15 @@ func _run() -> void:
 		session.leave_room()
 	if not await _until("leave", func(): return sessions.all(func(s): return not s._socket)):
 		return
+	# Last race plays a pitch-varied click. The Dummy mixer can still own
+	# a playback after its player stops, so wait for the actual release.
+	var playbacks: Array[WeakRef] = []
+	for voice: AudioStreamPlayer in sound.find_children("*", "AudioStreamPlayer", true, false):
+		if voice.has_stream_playback():
+			playbacks.append(weakref(voice.get_stream_playback()))
 	sound._music.stop()
-	await create_timer(0.5).timeout
+	if not await _until("mixer release", func(): return playbacks.all(func(p): return p.get_ref() == null)):
+		return
 	print("Spectator, engine and horns, DNF, final board and same-room rematch passed.")
 	quit(0)
 
