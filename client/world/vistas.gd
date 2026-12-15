@@ -145,6 +145,17 @@ const FLIGHTS := {
 }
 
 
+static func configure_lens(camera: Camera3D) -> void:
+	camera.fov = 65
+	camera.far = 1600
+	camera.near = 0.3
+
+
+static func aim(camera: Camera3D, shot: Array, t := 0.0) -> void:
+	camera.position = shot[0].lerp(shot[1], t)
+	camera.look_at(shot[2].lerp(shot[3], t))
+
+
 static func shots(id: String, reverse := false, track := {}) -> Array:
 	if not FLIGHTS.has(id) and track.has("points"):
 		return _custom_flight(track.points)

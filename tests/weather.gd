@@ -117,6 +117,51 @@ func _run() -> void:
 			emitter.multimesh.instance_count, id + " dense")
 	canvas.free()
 	circuit.free()
+	await _warmup()
 	if not _failed:
 		print("Weather phases, shared camera effects and circuit restoration passed")
 	quit(1 if _failed else 0)
+
+
+func _warmup() -> void:
+	var preparation := load("res://client/driving/preparation.gd")
+	var rules := load("res://client/game/rules.gd")
+	var profile := root.get_node("Profile")
+	profile.particles = 3
+	for cancel in [true, false]:
+		var stage: Node3D = preparation.new()
+		root.add_child(stage)
+		stage.mods = rules.WEATHER
+		stage.prepare("dino", "grt", 0, true)
+		var original: Material
+		var overview := false
+		var rain := false
+		while not stage.complete:
+			await process_frame
+			var camera := root.get_camera_3d()
+			if not camera or not stage.is_ancestor_of(camera):
+				continue
+			if not original:
+				original = stage._circuit.get_node("Scenery/Surface").get_active_material(0)
+			if camera.far == 1600. and camera.fov == 65.:
+				overview = true
+			var storm: MultiMeshInstance3D = stage._circuit.get_node_or_null("Storm")
+			if storm and storm.is_visible_in_tree():
+				rain = true
+				if cancel:
+					break
+		_check(overview and rain, "overview and rain drew behind the loader")
+		if cancel:
+			_check(not stage.complete, "cancellation before Ready")
+			var emitter: WeakRef = weakref(stage._circuit.get_node("Storm"))
+			stage.queue_free()
+			await process_frame
+			_check(not emitter.get_ref(), "cancel frees the temporary emitter")
+		else:
+			var course: Node3D = stage.take_track()
+			_check(not course.has_node("Storm"), "no leftover emitter when Ready")
+			var surface: MeshInstance3D = course.get_node("Scenery/Surface")
+			_check(original != null and surface.get_active_material(0) == original,
+				"staged asphalt restored before Ready")
+			course.free()
+			stage.free()

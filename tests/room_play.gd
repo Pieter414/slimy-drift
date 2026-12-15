@@ -24,8 +24,17 @@ func _run() -> void:
 	var lobby: Control = _game._lobby
 	var loading: Control = _game.get_node("%Loading")
 	var ready: Button = lobby.get_node("%Ready")
-	lobby.get_node("%PlayerName").text = "Host"
+	var name_field: LineEdit = lobby.get_node("%PlayerName")
+	name_field.text = "Host"
+	var profile := root.get_node("Profile")
+	profile.handheld = true
+	name_field.grab_focus()
+	name_field.text_submitted.emit(name_field.text)
+	if name_field.has_focus() or _host.state != "idle":
+		_fail("finishing a mobile name created an unwanted room")
+		return
 	lobby.get_node("%Create").pressed.emit()
+	profile.handheld = false
 	if not await _until("create", func(): return _host.is_host()):
 		return
 	_friend.join_room("Guest", _host.room_code, "bison", 3)

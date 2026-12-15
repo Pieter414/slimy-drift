@@ -256,6 +256,10 @@ with friends alongside the room code. A six-character code works only on
 the server that issued it. Native clients take the hostname in **Play
 online**. Browser players use the site hosting the game.
 
+On a phone, tap **Done** after typing your name to close the keyboard.
+If an invitation already filled in the code, **Done** joins that room.
+With an empty code, you can **Create room**, **Find a room** or type a code.
+
 To try an online room on one computer, run this from the repository root
 with Go 1.26 or later. Open two clients or add a bot for a practice race.
 
@@ -278,7 +282,8 @@ go -C server run .
    spin their car, then try **Rev engine** or **Try horn**. Select
    **License** to see a driver’s card if they shared it.
 5. Ask everyone, including the host, to press **Ready**. Each client loads
-   its course and cars. Look for **Loading** in the player list while a
+   its course, cars, flyover views and the selected weather effects.
+   Look for **Loading** in the player list while a
    friend prepares the track. Once every row says **Ready**, the host can
    start. If the setup changes, check your row and ready up again.
 

@@ -430,10 +430,13 @@ func _format_code(text: String) -> void:
 
 
 func _submit_name(_text: String) -> void:
-	if %InviteCode.text.is_empty():
-		_create()
-	else:
+	if not %InviteCode.text.strip_edges().is_empty():
 		_join()
+	elif Profile.handheld:
+		# Done closes the mobile keyboard. Leave room creation to the button.
+		%PlayerName.release_focus()
+	else:
+		_create()
 
 
 func _create() -> void:

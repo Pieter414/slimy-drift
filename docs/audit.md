@@ -83,6 +83,10 @@ current phase. The [weather guide](mechanics.md#what-everyone-sees) covers
 the cycle.
 
 - **Loading and reconnects.** A slow first draw can interrupt a heartbeat.
+  The loader draws the aerial camera cuts and selected weather behind
+  the loading card before Ready. Cancelling the preview frees its effects.
+  On success the original road material and environment return before
+  the live race clock takes control. See [the weather tests](../tests/weather.gd).
   The roster distinguishes **Loading** from **Ready**. The server allows
   up to 45 seconds for a pong during a declared lobby load. Race heartbeats
   retain their eight-second limit. Each local seat reports its own state.

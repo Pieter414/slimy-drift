@@ -54,9 +54,7 @@ func setup(world: Node3D, track: Dictionary, laps: int, online: bool) -> void:
 		track.distance / 1000.0, Data.jump_count(track), laps, "lap" if laps == 1 else "laps"]
 	_lens = Camera3D.new()
 	_lens.name = "Drone"
-	_lens.fov = 65
-	_lens.far = 1600
-	_lens.near = 0.3
+	Vistas.configure_lens(_lens)
 	world.add_child(_lens)
 	_pause = UI.button("", pause_requested.emit, "Quiet", 58)
 	_pause.icon = preload("res://client/ui/art/pause.svg")
@@ -103,8 +101,7 @@ func travel(time_ms: int) -> void:
 	var t := _elapsed * _shots.size() - index
 	# Keep the camera moving through the cut, easing only the first/last frames.
 	t = lerpf(t, smoothstep(0, 1, t), 0.22)
-	_lens.position = shot[0].lerp(shot[1], t)
-	_lens.look_at(shot[2].lerp(shot[3], t))
+	Vistas.aim(_lens, shot, t)
 	if _shot != index:
 		_shot = index
 		_lens.reset_physics_interpolation()

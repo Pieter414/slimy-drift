@@ -5,6 +5,9 @@ const Circuit := preload("res://client/world/circuit.gd")
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Data := preload("res://client/game/catalog.gd")
 const GridCache := preload("res://client/driving/grid_cache.gd")
+const Vistas := preload("res://client/world/vistas.gd")
+const Weather := preload("res://client/world/weather.gd")
+const Rules := preload("res://client/game/rules.gd")
 const MESH_BUDGET_US := 5000
 
 signal loaded
@@ -14,6 +17,7 @@ var track_id := ""
 var complete := false
 var reverse := false
 var two_way := false
+var mods := 0
 var cache: GridCache
 var _circuit: Circuit
 
@@ -91,6 +95,7 @@ func prepare(id: String, model: String, paint: int, backwards := false, style :=
 	progress.emit("Drawing the starting grid", 0.86)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	await _warm_flyover(camera, track)
 	camera.free()
 	vehicle.free()
 	hide()
@@ -98,6 +103,30 @@ func prepare(id: String, model: String, paint: int, backwards := false, style :=
 	if OS.is_debug_build():
 		print("Grid loaded in %d ms (track %d ms)" % [Time.get_ticks_msec() - started, built - started])
 	loaded.emit()
+
+
+func _warm_flyover(camera: Camera3D, track: Dictionary) -> void:
+	# The grid camera culls most of the level. The first aerial draw and
+	# weather shaders can otherwise stall a cold phone after it sends Ready.
+	progress.emit("Checking the flyover", 0.90)
+	Vistas.configure_lens(camera)
+	for shot in Vistas.shots(track.id, reverse, track):
+		Vistas.aim(camera, shot)
+		camera.reset_physics_interpolation()
+		await get_tree().process_frame
+	if mods & (Rules.WEATHER | Rules.FOG):
+		progress.emit("Checking the forecast", 0.93)
+		var preview := Weather.new()
+		add_child(preview)
+		preview.setup(_circuit, mods)
+		# Exercise both the clear sky and the first visible precipitation.
+		await get_tree().process_frame
+		if mods & Rules.WEATHER:
+			preview.tick(1, 0.0)
+			await get_tree().process_frame
+		preview.free()
+		# Let the temporary emitter leave the tree before the race adds its own.
+		await get_tree().process_frame
 
 
 func _group_scenery() -> Array:

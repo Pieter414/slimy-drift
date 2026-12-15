@@ -253,11 +253,15 @@ func _two_way() -> bool:
 	return Events.two_way(options.get("event", ""), options.mods)
 
 
-func _backwards() -> bool:
+func _modifiers() -> int:
 	if _replay:
-		return bool(_replay.mods & Rules.REVERSE)
+		return _replay.mods
 	var options: Dictionary = _series.config if _series else GameSession.options
-	return bool(options.mods & Rules.REVERSE)
+	return options.mods
+
+
+func _backwards() -> bool:
+	return bool(_modifiers() & Rules.REVERSE)
 
 
 func _preview_grid() -> String:
@@ -279,6 +283,7 @@ func _build_stage(track_id: String, laps: int) -> void:
 	%Loading.begin(track_id, laps, selection.car, not (_online and _opening))
 	_stage = Preparation.new()
 	_stage.cache = _grid_cache
+	_stage.mods = _modifiers()
 	add_child(_stage)
 	_stage.progress.connect(%Loading.advance)
 	_stage.loaded.connect(_loaded, CONNECT_ONE_SHOT)
