@@ -116,9 +116,10 @@ def check_server(race):
         raise RuntimeError(f"Run gofmt on\n{pending}")
     run("go", "-C", "server", "mod", "verify")
     run("go", "-C", "server", "vet", "./...")
-    flags = ["-race"] if race else []
-    run("go", "-C", "server", "test", "-count=1", "-cover", *flags, "./...", timeout=540)
-
+    # Combining -race and -cover instruments every hot-loop counter with
+    # atomic writes. CI gets coverage from the separate bot-matrix pass.
+    flag = "-race" if race else "-cover"
+    run("go", "-C", "server", "test", "-count=1", flag, "./...", timeout=540)
 
 
 def check(race, group="all"):

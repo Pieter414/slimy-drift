@@ -64,9 +64,9 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: python3 tools/project.py check --group "$SUITE" --race
-      - name: Check every bot and circuit in both directions
+      - name: Measure coverage and check every bot on both route directions
         if: matrix.suite == 'server'
-        run: SLIMMY_BOT_MATRIX=1 go -C server test -count=1 -run '^TestBotMatrix$' ./...
+        run: SLIMMY_BOT_MATRIX=1 go -C server test -count=1 -cover ./...
 
   templates:
     name: Verify and split Godot export templates

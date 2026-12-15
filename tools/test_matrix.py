@@ -8,6 +8,18 @@ from tools import project
 
 
 class MatrixTest(unittest.TestCase):
+    def test_server_instrumentation_stays_separate(self):
+        # Combining race detection with atomic coverage counters made the
+        # physics simulations exceed the nine-minute process timeout on CI.
+        for race in (True, False):
+            with self.subTest(race=race), patch.object(project, "run") as run:
+                run.return_value.stdout = ""
+                project.check_server(race)
+                tests = [call.args for call in run.call_args_list if "test" in call.args]
+                self.assertEqual(len(tests), 1)
+                self.assertEqual("-race" in tests[0], race)
+                self.assertEqual("-cover" in tests[0], not race)
+
     def test_every_godot_test_has_one_owner(self):
         # The parity fixture runs under the Go test harness.
         expected = {path.stem for path in (project.ROOT / "tests").glob("*.gd")} - {"drive_parity"}
