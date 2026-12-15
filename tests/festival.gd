@@ -284,6 +284,12 @@ func _replay() -> void:
 	race = await _loaded()
 	_check(race.challenge == 2 and race._sim.cars.size() == 1 and not race._eligible(), "noncolliding friend ghost")
 	_check(not race._guest_ghost.is_empty() and race._guest_ghost.time == 2502, "target time")
+	var hud := race.get_node("%HUD")
+	_check(hud._ghost_time == Data.format_time(2502) and hud._ghost_label.begins_with("Chase "),
+		"challenge target occupies the empty standings slot")
+	hud.set_ghost_target("W".repeat(26), 60000)
+	_check(hud._ghost_label.ends_with("…") and not hud._ghost_bounds.intersects(hud._mirror_bounds),
+		"long ghost target fits below mirror")
 	_app._quit_race()
 	_app._back()
 	_check(_menu._page == "home" and not _app._library, "return home from library")

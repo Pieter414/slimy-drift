@@ -226,7 +226,7 @@ func _setup_challenge() -> void:
 		for state in ending.cars:
 			if state.id == challenge:
 				_guest_ghost = {"name": player.name, "time": int(state.finish_ms)}
-				%HUD.ghost_target = "Chase %s   ·   %s" % [player.name.left(26), Data.format_time(state.finish_ms)]
+				%HUD.set_ghost_target(player.name, state.finish_ms)
 				$Fleet.add_ghost(player.car)
 				return
 

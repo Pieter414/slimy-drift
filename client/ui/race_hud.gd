@@ -115,7 +115,9 @@ var _link: Rect2
 var _roles: Rect2
 var mods := 0
 var local_roles: Array = []
-var ghost_target := ""
+var _ghost_label := ""
+var _ghost_time := ""
+var _ghost_bounds := Rect2()
 var _pace: Rect2
 var _cue: Rect2
 var _rank: Rect2
@@ -125,6 +127,17 @@ var _compact := false
 
 func set_ping(ms: int) -> void:
 	ping_ms = ms
+
+
+func set_ghost_target(driver_name: String, time_ms: int) -> void:
+	# A challenge has one live driver. Use the empty standings slot for the
+	# whole run so the time stays clear of the mirror, touch controls and cues.
+	var font := UI.STYLE.get_font("font", "Heading")
+	_ghost_label = "Chase " + driver_name.left(26)
+	while font.get_string_size(_ghost_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x > 190:
+		_ghost_label = _ghost_label.left(-2) + "…"
+	_ghost_time = Data.format_time(time_ms)
+	_dials.queue_redraw()
 
 
 func _ready() -> void:
@@ -230,6 +243,7 @@ func _layout() -> void:
 	_speed = Rect2(right - 192, speed_bottom - 106, 192, 106)
 	_map.layout(_map_bounds, _path, _jumps)
 	var order_y := tools.offset_bottom + 12.0
+	_ghost_bounds = Rect2(right - 214, maxf(order_y, _mirror_bounds.end.y + 12), 214, 68)
 	_order.layout(Rect2(right - 320, order_y, 320, _speed.position.y - order_y - 10), _names, _colors)
 	_dials.queue_redraw()
 
@@ -331,6 +345,13 @@ func _draw_dials() -> void:
 		_dials.draw_colored_polygon(_glass, Color.WHITE, _uv, mirror)
 	if online:
 		_dials.draw_style_box(_plate, _link)
+	if not _ghost_time.is_empty():
+		_dials.draw_style_box(_plate, _ghost_bounds)
+		var font := UI.STYLE.get_font("font", "Heading")
+		_dials.draw_string(font, _ghost_bounds.position + Vector2(0, 26), _ghost_label,
+			HORIZONTAL_ALIGNMENT_CENTER, _ghost_bounds.size.x, 17, UI.MINT)
+		_dials.draw_string(font, _ghost_bounds.position + Vector2(0, 55), _ghost_time,
+			HORIZONTAL_ALIGNMENT_CENTER, _ghost_bounds.size.x, 23, LIGHT)
 	if Profile.show_fps:
 		_dials.draw_style_box(_plate, Rect2(_rank.position.x, _rank.end.y + 8, 100, 34))
 
@@ -503,9 +524,6 @@ func _draw_speed(box: Rect2) -> void:
 
 
 func _draw_hints() -> void:
-	if not ghost_target.is_empty():
-		_text(ghost_target, _roles.get_center(), 22, UI.MINT, 6)
-		return
 	if Profile.has_touch_controls() or shared or spectating or not local_roles.is_empty():
 		return
 	var text := "Arrows to drive     %s to drift     %s to recover" % [
