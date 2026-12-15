@@ -454,6 +454,10 @@ func preparing(active: bool) -> void:
 	_refresh()
 
 
+func is_preparing() -> bool:
+	return _preparing
+
+
 func _directory() -> void:
 	if not _select_server():
 		return

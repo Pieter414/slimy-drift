@@ -225,6 +225,7 @@ func _online_menu() -> void:
 
 func _prepare() -> void:
 	if not _stage:
+		GameSession.begin_loading()
 		_build_stage(GameSession.track_id, GameSession.laps)
 	elif _stage.complete:
 		_loaded()
@@ -287,6 +288,8 @@ func _build_stage(track_id: String, laps: int) -> void:
 func _loaded() -> void:
 	if _opening:
 		_enter_race()
+	elif _lobby and GameSession.state == "reconnecting":
+		%Loading.advance("Rejoining the room", 0.95)
 	elif _lobby and GameSession.state == "in_room" and GameSession.phase == "lobby":
 		%Loading.hide()
 		_lobby.preparing(false)
@@ -357,6 +360,10 @@ func _connection() -> void:
 		_recorded_online = false
 		_online_rewards = PackedStringArray()
 	if _stage and _lobby and not _opening:
+		# A cold renderer can block polling long enough to miss a heartbeat.
+		# Keep an unfinished Ready request until we can validate the new roster.
+		if GameSession.state == "reconnecting" and _lobby.is_preparing():
+			return
 		# A different crew can repaint its car without invalidating our
 		# completed preparation. The server decides whose Ready still holds.
 		var still_ready: bool = _stage.complete and GameSession.players.any(
@@ -371,6 +378,8 @@ func _connection() -> void:
 			%Loading.hide()
 		elif still_ready:
 			_loading_revision = GameSession.revision
+		elif _stage.complete and _lobby.is_preparing() and GameSession.phase == "lobby":
+			_loaded()
 	if GameSession.state == "in_room":
 		if is_instance_valid(_lobby) and _lobby.visible:
 			var display_name: String = _lobby.get_node("%PlayerName").text.strip_edges()
@@ -620,11 +629,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _cancel_preparation() -> void:
-	if not _stage or _stage.complete:
+	if not _stage or (_stage.complete and not (_lobby and _lobby.is_preparing())):
 		return
 	if _opening and not _online:
 		_quit_race()
 	elif not _opening:
+		if _lobby and _lobby.is_preparing():
+			GameSession.set_ready(false)
 		_clear_stage()
 		%Loading.hide()
 

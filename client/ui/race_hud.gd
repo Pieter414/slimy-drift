@@ -221,7 +221,9 @@ func approach(surface: Dictionary, velocity: Vector2) -> void:
 
 
 func _layout() -> void:
-	if _path.is_empty():
+	# The menu can emit Profile.changed after this HUD leaves the viewport
+	# but before queue_free runs. Mobile safe areas need a live canvas.
+	if not is_inside_tree() or _path.is_empty():
 		return
 	_blindfold.layout(size)
 	var touch := Profile.has_touch_controls() and not spectating

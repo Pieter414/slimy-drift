@@ -175,7 +175,11 @@ func _run() -> void:
 		await process_frame
 	_check(_game._race and _game._race._sim.frame.tick <= 3, "retry")
 	_wipeout(_game._race)
+	var old_hud: Control = _game._race.get_node("%HUD")
 	_game._race.quit_race.emit()
+	old_hud._rank = Rect2()
+	_profile.changed.emit()
+	_check(not old_hud.is_inside_tree() and old_hud._rank == Rect2(), "ignore layout after quitting")
 	_check(not _game._race and menu.visible, "quit")
 	_game._back()
 	_game._online_menu()

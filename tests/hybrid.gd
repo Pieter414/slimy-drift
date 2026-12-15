@@ -121,6 +121,15 @@ func _run() -> void:
 	_primary.set_options({"bots": 0, "rounds": 1, "level": 1, "mods": Rules.DEATH, "swap": false})
 	if not await _until("race setup", func(): return _away.options.mods == Rules.DEATH and _primary.options.mods == Rules.DEATH and _party.pending().is_empty()):
 		return
+	_primary.begin_loading()
+	if not await _until("two seats loading", func(): return _away.players.filter(func(p): return p.get("loading", false)).size() == 2):
+		return
+	var connected := _party.available
+	_party.available = func(): return [Couch.WASD]
+	_primary.set_ready(true)
+	_party.available = connected
+	if not await _until("missing device cancels both loads", func(): return _away.players.all(func(p): return not p.get("loading", false) and not p.ready)):
+		return
 	_away.set_ready(true)
 	lobby.get_node("%Ready").pressed.emit()
 	if not await _until("warmup and ready all", func(): return not lobby._start_button.disabled and _party.all_ready()):

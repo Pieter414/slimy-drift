@@ -132,7 +132,7 @@ func _roles() -> void:
 
 
 func _layout() -> void:
-	if _buttons.is_empty():
+	if not is_inside_tree() or _buttons.is_empty():
 		return
 	_keys.clear()
 	for key in SHORTCUTS:

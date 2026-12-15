@@ -11,6 +11,57 @@ import (
 	"github.com/coder/websocket"
 )
 
+func TestLoadingIsVisibleButCannotStartARace(t *testing.T) {
+	l, r, peers := lobbyPlayers(t, 2)
+	host, guest := peers[0], peers[1]
+	service := &service{lobby: l}
+	readyAll(r)
+	drainPeers(peers...)
+	wire := fmt.Sprintf(`{"v":7,"type":"ready","ready":false,"track":%q,"laps":%d,"revision":%d}`, r.track, r.laps, r.revision)
+	begin, code := decode([]byte(wire))
+	if code != "" || r.action(guest.seat, begin) != "" {
+		t.Fatal("loading announcement rejected", code)
+	}
+	room := readQueued(t, host)
+	if len(room.Players) != 2 || !room.Players[1].Loading || room.Players[1].Ready || r.start() != "not_ready" {
+		t.Fatal("loading should be visible but must block Start")
+	}
+	if service.heartbeatTimeout(guest) != 45*time.Second || service.heartbeatTimeout(host) != 8*time.Second {
+		t.Fatal("only a loading seat needs a longer pong deadline")
+	}
+	if r.action(guest.seat, begin) != "" || len(host.out) != 0 {
+		t.Fatal("duplicate loading message rebroadcast")
+	}
+	stop := false
+	if r.action(guest.seat, command{Type: "ready", Ready: &stop}) != "" || guest.seat.loading || guest.seat.ready || service.heartbeatTimeout(guest) != 8*time.Second {
+		t.Fatal("cancel did not restore a waiting seat")
+	}
+	r.action(guest.seat, begin)
+	r.action(host.seat, command{Type: "settings", Track: r.track, Laps: r.laps%5 + 1})
+	if guest.seat.loading || r.action(guest.seat, begin) != "settings_changed" || guest.seat.loading {
+		t.Fatal("host edit retained a stale load")
+	}
+	begin.Laps = r.laps
+	r.action(guest.seat, begin)
+	l.detach(guest, time.Now())
+	if guest.seat.loading || service.heartbeatTimeout(guest) != 8*time.Second {
+		t.Fatal("detached seat retained a loading allowance")
+	}
+	other := newPeer()
+	if err := l.handle(other, command{Type: "resume", Token: guest.seat.token}, time.Now()); err != "" {
+		t.Fatal(err)
+	}
+	r.action(other.seat, begin)
+	if service.heartbeatTimeout(other) != 45*time.Second || service.heartbeatTimeout(guest) != 8*time.Second {
+		t.Fatal("stale socket inherited loading grace")
+	}
+	finished := true
+	begin.Ready = &finished
+	if r.action(other.seat, begin) != "" || other.seat.loading || !other.seat.ready || service.heartbeatTimeout(other) != 8*time.Second {
+		t.Fatal("readiness must restore the standard heartbeat")
+	}
+}
+
 func TestPaddockLinksExpirePerConnection(t *testing.T) {
 	l, r, peers := lobbyPlayers(t, 5)
 	now := time.Now()

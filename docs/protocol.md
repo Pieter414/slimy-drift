@@ -175,7 +175,7 @@ grid and reservations, must fit `capacity`.
 
 A minimal race needs two ready seats or one ready seat and a bot. After
 configuring the room, wait for the latest snapshot and warm the circuit
-and car meshes before sending `ready`. Every human, including the host,
+and car meshes before sending `ready:true`. Every human, including the host,
 confirms the same `track`, `laps` and `revision`. The host then sends `start`.
 The following examples are independent commands.
 
@@ -191,7 +191,8 @@ The following examples are independent commands.
 | `{"v":7,"type":"vote","track":"random"}` | A player sets their ballot to a built-in circuit ID or `random`. Use an empty string to withdraw. |
 | `{"v":7,"type":"tally","revision":0}` | The host applies the winning ballot and clears the votes. |
 | `{"v":7,"type":"restart","revision":0}` | In the lobby, the host resets the current championship and ballots. |
-| `{"v":7,"type":"ready","ready":true,"track":"tide","laps":3,"revision":0}` | Everyone, including the host, acknowledges the exact circuit, lap count and revision on screen. Send `ready:false` to withdraw, with no settings required. |
+| `{"v":7,"type":"ready","ready":false,"track":"tide","laps":3,"revision":0}` | Announce loading by including all three current settings. This seat stays unready and appears as `loading:true` in the lobby. Omission of `loading` means false. |
+| `{"v":7,"type":"ready","ready":true,"track":"tide","laps":3,"revision":0}` | Everyone, including the host, acknowledges the exact circuit, lap count and revision on screen. Send `ready:false` without settings to cancel loading or withdraw. |
 | `{"v":7,"type":"start"}` | The host starts when everyone on the grid is online and ready. Require at least two humans or a human and a bot, plus the [event and mode requirements](#events). |
 | `{"v":7,"type":"practice"}` | Enter free drive in the lobby with an independent car. This clears your ready flag. |
 | `{"v":7,"type":"pit"}` | Exit free drive and keep the same lobby seat. |
@@ -448,13 +449,16 @@ to the captain. The server applies the whole roster or sends `invalid_crew`.
 
 `rules`, `crew`, `options`, `preset`, `roll`, `tally` and `restart`
 require the current `revision`, an integer from 0 through 2147483647.
-Include it in a positive `ready` too. Only `ready` can omit it at revision
-zero. Track and lap changes are checked independently. Changing rules,
+Include it in a loading announcement and a positive `ready` too. Only a
+positive `ready` can omit it at revision zero. Track and lap changes are checked independently. Changing rules,
 options, assignments or shared lobby membership increments `revision` and
 clears everyone's readiness. Successful preset, roll, tally and restart
 actions do the same. A mode or shared membership change rebuilds the default
 crews. A captain changing model, paint or style in a shared lobby increments
-the revision and clears that crew's readiness.
+the revision and clears that crew's readiness. A change of route, laps or
+revision cancels all loading announcements. A client that resumes an
+unfinished load may announce it again after verifying those three settings.
+A seat in practice, offline or already ready cannot also be loading.
 
 ### Blind crews and handoffs
 
@@ -1172,8 +1176,8 @@ stay in the roster even while offline. The clock keeps running.
 
 Send `resume` on a new socket using the last welcome token. A valid
 token also permits takeover while the old socket still appears live. The old socket receives close code 4001.
-In the lobby both disconnect and takeover clear the driver's readiness
-and remove their practice car. The driver must confirm the latest settings
+In the lobby both disconnect and takeover clear the driver's readiness and
+loading status and remove their practice car. The driver must confirm the latest settings
 again. A resumed socket also needs a new voice subscription and heartbeat
 sample.
 
@@ -1339,7 +1343,7 @@ without a JSON error. Never auto-resume a replaced session.
 | Incoming speech | Exactly 322 bytes per packet. Each sender may send 26 packets per second. The relay drops speech above a burst of 8, and ingress above a burst of 32 closes the connection. |
 | Outgoing text | Each client has a 64-message queue and a five-second write deadline. Keep polling while connected. |
 | Outgoing speech | Each listener has a six-packet queue, a 75-packet per second limit with a burst of 9 and a two-second write deadline. The server drops excess speech and prioritizes queued gameplay data. |
-| Heartbeat | The server allows eight seconds for each WebSocket pong. See [connection quality](#connection-quality) for timing. The application `ping` is optional. |
+| Heartbeat | The server allows eight seconds for each WebSocket pong, or 45 seconds for a ping sent while the seat is loading in the lobby. Samples of eight seconds or longer are discarded. See [connection quality](#connection-quality) for timing. The application `ping` is optional. |
 
 Each Godot race session bounds its inbound WebSocket buffer to 1 MiB and 256 packets.
 When several consecutive race or practice snapshots accumulate between

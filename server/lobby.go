@@ -49,7 +49,7 @@ type seat struct {
 	style          int
 	vote           string
 	team, controls int
-	ready          bool
+	ready, loading bool
 	owner          *peer
 	expires        time.Time
 }
@@ -135,7 +135,7 @@ func (s *seat) watching() bool {
 func (s *seat) info() playerInfo {
 	player := playerInfo{
 		assignment: assignment{ID: s.id, Team: s.team, Controls: s.controls},
-		Name:       s.name, Ready: s.ready, Online: s.owner != nil, Style: s.style,
+		Name:       s.name, Ready: s.ready, Loading: s.loading, Online: s.owner != nil, Style: s.style,
 		Car: s.car.ID, Paint: s.paint, Vote: s.vote, Card: s.card, Practice: s.practicing(),
 	}
 	if active := s.room.race; active != nil && !s.watching() {
@@ -281,7 +281,7 @@ func (l *lobby) enter(p *peer, cmd command, now time.Time) string {
 			}
 		} else {
 			// A live takeover can precede the old socket's detach.
-			s.ready = false
+			s.ready, s.loading = false, false
 		}
 		s.room.pit(s)
 		p.seat = s
@@ -395,7 +395,13 @@ func selection(cmd command) (*carSpec, int, bool) {
 
 func (r *room) unready(team int) {
 	for _, s := range r.seats {
-		if s != nil && (team == 0 || s.team == team) {
+		if s == nil {
+			continue
+		}
+		// Pending loads are tied to the old setup. Already prepared cars
+		// outside a changed crew can keep their place on the grid.
+		s.loading = false
+		if team == 0 || s.team == team {
 			s.ready = false
 		}
 	}
@@ -470,15 +476,16 @@ func (r *room) action(s *seat, cmd command) string {
 		if s.practicing() {
 			return "wrong_phase"
 		}
-		// Acknowledge the settings the driver actually saw. A host change
-		// can overtake a ready command in transit on another connection.
-		if *cmd.Ready && (cmd.Track != r.track || cmd.Laps != r.laps || revision != r.revision) {
+		// An unready seat can announce the exact grid it is loading.
+		// A plain withdrawal always works, even after a host edit.
+		loading := !*cmd.Ready && cmd.Track != "" && cmd.Laps > 0 && cmd.Revision != nil
+		if (*cmd.Ready || loading) && (cmd.Track != r.track || cmd.Laps != r.laps || revision != r.revision) {
 			return "settings_changed"
 		}
-		if s.ready == *cmd.Ready {
+		if s.ready == *cmd.Ready && s.loading == loading {
 			return ""
 		}
-		s.ready = *cmd.Ready
+		s.ready, s.loading = *cmd.Ready, loading
 	case "car":
 		if s.practicing() {
 			return "wrong_phase"
@@ -499,7 +506,8 @@ func (r *room) action(s *seat, cmd command) string {
 			}
 			break
 		}
-		s.car, s.paint, s.style, s.ready = car, paint, style, false
+		s.car, s.paint, s.style = car, paint, style
+		s.ready, s.loading = false, false
 		if r.mode != classic && s.team == s.id {
 			r.revision++
 			r.unready(s.team)
@@ -575,7 +583,7 @@ func (l *lobby) detach(p *peer, now time.Time) {
 		s.room.pit(s)
 		s.owner = nil
 		if s.room.race == nil {
-			s.ready = false
+			s.ready, s.loading = false, false
 		}
 		s.expires = now.Add(reconnectGrace)
 		s.room.snapshot()

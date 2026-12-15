@@ -169,6 +169,7 @@ func pending() -> String:
 		if guest.state != "in_room":
 			return ("Reconnecting P%d…" if guest.state == "reconnecting" else "Joining P%d…") % (i + 2)
 		if (guest.phase != "lobby" or guest.revision != primary.revision or guest.mode != primary.mode
+			or guest.track_id != primary.track_id or guest.laps != primary.laps
 			or guest.room_code != primary.room_code or not guest._pending_car.is_empty()
 			or not primary.players.any(func(p): return p.id == guest.player_id and p.online)):
 			return "Syncing P%d…" % (i + 2)

@@ -81,6 +81,14 @@ graphics settings can draw fewer flakes or drops. Reconnecting uses the
 current phase. The [weather guide](mechanics.md#what-everyone-sees) covers
 the cycle.
 
+- **Loading and reconnects.** A slow first draw can interrupt a heartbeat.
+  The roster distinguishes **Loading** from **Ready**. The server allows
+  up to 45 seconds for a pong during a declared lobby load. Race heartbeats
+  retain their eight-second limit. Each local seat reports its own state.
+  If the socket drops during loading, the client keeps preparing the grid
+  and waits for the room to confirm the same track, lap count and rules.
+  Cancel still works. Changing the setup invalidates the request. See the
+  [room scene tests](../tests/room_play.gd).
 - **Pings** belong to individual seats. A disconnected player loses their
   reading. The room browser shows the round trip to that server.
 - **Gaps** count recent skipped snapshot intervals. Replaced snapshots,
@@ -124,6 +132,12 @@ full grids. The separate server bot suite exercises reverse routes and
 modifiers. The [road checks](../tests/road_clearance.gd) cover both
 directions. For manual testing, try the last jump on Dino Stampede with
 Rock & Roller and the reverse descent on Himalayan Divorce.
+
+For Android emulator checks use hardware graphics. On an Android 15
+x86_64 emulator with SwiftShader 4.0.0.1, the engine failed to link
+both canvas and scene shaders before the menu loaded. Reducing the light
+budget did not resolve it. See [Godot issue #109550](https://github.com/godotengine/godot/issues/109550).
+The same Android system image ran races with host GPU acceleration.
 
 Before publishing a build, use real devices to check vibration strength,
 controller hotplug, iOS signing and installation, landscape cutouts,

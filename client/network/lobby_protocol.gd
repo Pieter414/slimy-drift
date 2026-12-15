@@ -226,11 +226,15 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 	for player in message.players + watchers:
 		if (
 			not _valid_driver(player, 1, highest_id) or player.id in occupied
-			or player.get("practice", false) is not bool
+			or player.get("practice", false) is not bool or player.get("loading", false) is not bool
 			or player.get("ready") is not bool or player.get("online") is not bool
 			or not valid_id(player.get("team"))
 			or not _whole(player.get("controls"), 0, Crew.ALL)
 			or not valid_vote(player.get("vote", ""))
+		):
+			return false
+		if player.get("loading", false) and (
+			message.phase != "lobby" or player.ready or not player.online or player.get("practice", false)
 		):
 			return false
 		if player.get("practice", false):

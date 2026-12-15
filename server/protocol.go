@@ -96,6 +96,7 @@ type RoomRules struct {
 // Keep the public player fields separate from server-only session data.
 type playerInfo struct {
 	Practice bool `json:"practice,omitempty"`
+	Loading  bool `json:"loading,omitempty"`
 	assignment
 	Name   string       `json:"name"`
 	Ready  bool         `json:"ready"`

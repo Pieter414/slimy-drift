@@ -282,6 +282,19 @@ func (s *service) write(conn *websocket.Conn, p *peer) {
 	}
 }
 
+const heartbeatLimit = 8 * time.Second
+
+// A cold graphics driver can block the first draw for tens of seconds.
+// Only an attached, unready lobby seat preparing its grid gets more time.
+func (s *service) heartbeatTimeout(p *peer) time.Duration {
+	s.lobby.mu.Lock()
+	defer s.lobby.mu.Unlock()
+	if seat := p.seat; seat != nil && seat.owner == p && seat.loading && seat.room.race == nil {
+		return 45 * time.Second
+	}
+	return heartbeatLimit
+}
+
 // Ping waits for a pong. Keep that round trip off the event writer so a
 // high-latency mobile connection can still receive updates immediately.
 func (s *service) heartbeat(conn *websocket.Conn, p *peer, done <-chan struct{}) {
@@ -292,8 +305,9 @@ func (s *service) heartbeat(conn *websocket.Conn, p *peer, done <-chan struct{})
 		case <-done:
 			return
 		case <-ping.C:
+			timeout := s.heartbeatTimeout(p)
 			sent := time.Now()
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			err := conn.Ping(ctx)
 			cancel()
 			if err != nil {
@@ -304,6 +318,10 @@ func (s *service) heartbeat(conn *websocket.Conn, p *peer, done <-chan struct{})
 			s.lobby.mu.Lock()
 			p.latencyMS = int(now.Sub(sent).Round(time.Millisecond).Milliseconds())
 			p.measured = now
+			if now.Sub(sent) >= heartbeatLimit {
+				// Treat a suspended render loop as a missing latency sample.
+				p.measured = time.Time{}
+			}
 			s.lobby.mu.Unlock()
 			ping.Reset(2 * time.Second)
 		}

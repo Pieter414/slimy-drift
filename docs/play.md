@@ -278,8 +278,9 @@ go -C server run .
    spin their car, then try **Rev engine** or **Try horn**. Select
    **License** to see a driver’s card if they shared it.
 5. Ask everyone, including the host, to press **Ready**. Each client loads
-   its course and cars. The host can start once all drivers have finished
-   loading. If the setup changes, check your row and ready up again.
+   its course and cars. Look for **Loading** in the player list while a
+   friend prepares the track. Once every row says **Ready**, the host can
+   start. If the setup changes, check your row and ready up again.
 
 Check the **bars and milliseconds** under each person's status before
 starting. Each row measures one player's round trip to the room server.

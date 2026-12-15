@@ -65,6 +65,7 @@ var _snapshot_deadline := 0
 var _resume_deadline := 0
 var _retry_at := 0
 var _retry_delay := 0
+var _loading_grid := {}
 var _ping_seq := 0
 var _ping_sent_ms := -1
 var _next_ping_ms := 0
@@ -269,16 +270,30 @@ func reset_car() -> void:
 		_send({"type": "reset"})
 
 
+func _grid_status(ready: bool) -> Dictionary:
+	return {"type": "ready", "ready": ready, "track": track_id, "laps": laps, "revision": revision}
+
+
+func begin_loading() -> void:
+	if state != "in_room" or phase != "lobby":
+		return
+	# A split screen warms one stage, but each seat has its own heartbeat.
+	for seat in local_voters():
+		if seat.state == "in_room" and seat.phase == "lobby":
+			seat._loading_grid = _grid_status(false)
+			seat._send(seat._loading_grid.duplicate())
+
+
 func set_ready(is_ready: bool) -> void:
+	if is_ready and (state != "in_room" or phase != "lobby"):
+		return
+	_loading_grid = {}
+	if local_party and not local_party.ready_guests(is_ready):
+		# A pad or guest dropped out during loading. Withdraw the whole party.
+		local_party.ready_guests(false)
+		is_ready = false
 	if state == "in_room" and phase == "lobby":
-		if local_party and not local_party.ready_guests(is_ready):
-			return
-		var message := {"type": "ready", "ready": is_ready}
-		if is_ready:
-			message.track = track_id
-			message.laps = laps
-			message.revision = revision
-		_send(message)
+		_send(_grid_status(true) if is_ready else {"type": "ready", "ready": false})
 
 
 func set_listing(enabled: bool) -> void:
@@ -642,6 +657,11 @@ func _receive(message: Variant) -> void:
 			var resumed := state == "reconnecting"
 			state = "in_room"
 			_sync_car(resumed)
+			if not _loading_grid.is_empty():
+				if phase != "lobby" or _loading_grid != _grid_status(false):
+					_loading_grid = {}
+				elif resumed and state == "in_room":
+					_send(_loading_grid.duplicate())
 			if state == "in_room":
 				state_changed.emit()
 		"practice", "race":
@@ -774,6 +794,7 @@ func _fail(code: String) -> void:
 
 
 func _reset() -> void:
+	_loading_grid = {}
 	court = {}
 	listed = false
 	_next_reaction_ms = 0

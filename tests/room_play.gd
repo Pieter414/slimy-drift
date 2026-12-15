@@ -8,7 +8,7 @@ var _errors: Array[String] = []
 
 
 func _initialize() -> void:
-	create_timer(35).timeout.connect(func(): _fail("global timeout"))
+	create_timer(55).timeout.connect(func(): _fail("global timeout"))
 	_run.call_deferred()
 
 
@@ -31,18 +31,29 @@ func _run() -> void:
 	_friend.join_room("Guest", _host.room_code, "bison", 3)
 	if not await _until("join", func(): return _friend.players.size() == 2 and _host.players.size() == 2):
 		return
+	_friend.begin_loading()
+	if not await _until("loading on peer's row", func(): return lobby._rows[2].get_node("%Presence").text == "Loading"):
+		return
+	_friend._disconnected()
+	if not await _until("loading seat disconnected", func(): return not _host.players[1].online):
+		return
+	if not await _until("loading continues after resume", func(): return _host.players[1].get("loading", false)):
+		return
+	_friend.set_ready(false)
+	if not await _until("cancel on peer's row", func(): return lobby._rows[2].get_node("%Presence").text == "Waiting"):
+		return
 	ready.pressed.emit()
 	if not loading.get_node("Cancel").is_visible_in_tree() or not ready.disabled or _host.players[0].ready:
 		_fail("load before signalling ready")
 		return
 	_game._back()
-	if loading.visible or _game._stage or ready.disabled:
+	if loading.visible or _game._stage or ready.disabled or not _host._loading_grid.is_empty():
 		_fail("cancel preparation")
 		return
 	ready.pressed.emit()
 	if not await _until("ready", func(): return _host.players[0].ready):
 		return
-	if not _game._stage.complete or loading.visible:
+	if not _game._stage.complete or loading.visible or _host.players[0].get("loading", false):
 		_fail("ready without warm circuit")
 		return
 	_host.set_circuit("mesa", 2)
@@ -97,10 +108,63 @@ func _run() -> void:
 	_friend.leave_room()
 	if not await _until("clean disconnect", func(): return not _host._socket and not _friend._socket):
 		return
+	if not await _loading_reconnect(lobby, loading, ready):
+		return
 	_game._back()
 	await process_frame
 	print("Online scene, loading, cancellation and reconnect checks passed")
 	quit(0)
+
+
+# Delay the resume handshake until the grid has finished loading. A slow
+# first draw can outlast the server heartbeat, even on a local connection.
+func _loading_reconnect(lobby: Control, loading: Control, ready: Button) -> bool:
+	_friend.create_room("Guide")
+	if not await _until("second lobby", func(): return _friend.is_host()):
+		return false
+	_host.join_room("Pilot", _friend.room_code)
+	if not await _until("return as guest", func(): return _host.players.size() == 2 and _friend.players.size() == 2):
+		return false
+	for scenario in ["cancel", "laps", "rules", "continue"]:
+		ready.pressed.emit()
+		var stage: Node = _game._stage
+		_host._disconnected()
+		_host._retry_at = Time.get_ticks_msec() + 20000
+		if not await _until("finish loading offline", func(): return is_instance_valid(stage) and stage.complete):
+			return false
+		if not loading.visible or not lobby.is_preparing() or not ready.disabled:
+			_fail("lost pending Ready")
+			return false
+		if scenario == "cancel":
+			_game._back()
+		elif scenario == "laps":
+			var laps := _friend.laps
+			_friend.set_circuit(_friend.track_id, laps + 1 if laps < 5 else 1)
+			if not await _until("host edits laps", func(): return _friend.laps != laps):
+				return false
+		elif scenario == "rules":
+			var revision := _friend.revision
+			_friend.set_rules("classic", not _friend.adaptive)
+			if not await _until("host edits rules", func(): return _friend.revision != revision):
+				return false
+		_host._retry_at = 0
+		if not await _until("rejoin lobby", func(): return _host.state == "in_room" and _friend.players[1].online):
+			return false
+		if loading.visible or lobby.is_preparing() or ready.disabled:
+			_fail("loader did not close after rejoining")
+			return false
+		if scenario == "continue":
+			if not await _until("confirm unchanged grid", func(): return _friend.players[1].ready and _host.players[1].ready):
+				return false
+			if _game._stage != stage:
+				_fail("rebuilt the same circuit")
+				return false
+		elif _game._stage or _friend.players[1].ready or _host.players[1].ready:
+			_fail("accepted cancelled or stale grid")
+			return false
+	_host.leave_room()
+	_friend.leave_room()
+	return await _until("second disconnect", func(): return not _host._socket and not _friend._socket)
 
 
 func _until(step: String, condition: Callable) -> bool:

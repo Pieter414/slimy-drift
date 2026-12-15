@@ -88,6 +88,17 @@ func _test_messages() -> void:
 	room.players[0].online = true
 	room.players[1].ready = "true"
 	_check(not Protocol.valid_room(room, 1), "Invalid ready value")
+	room.players[1].ready = false
+	room.players[1].loading = "false"
+	_check(not Protocol.valid_room(room, 1), "Malformed loading status")
+	room.players[1].loading = true
+	_check(Protocol.valid_room(room, 1), "Unready seat warming a circuit")
+	for field in ["ready", "practice", "online"]:
+		room.players[1][field] = field != "online"
+		_check(not Protocol.valid_room(room, 1), "Seat combining loading with " + field)
+		room.players[1][field] = field == "online"
+	room.phase = "intro"
+	_check(not Protocol.valid_room(room, 1), "Loading status after the race starts")
 	for phase in ["intro", "countdown", "racing", "results"]:
 		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v7 snapshot for " + phase)
 	for field in ["mode", "revision", "adaptive", "bots", "round", "rounds", "mods", "swap"]:

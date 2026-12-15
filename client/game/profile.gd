@@ -271,7 +271,9 @@ func has_touch_controls() -> bool:
 ## where a notch moves from left to right without resizing the window.
 func safe_insets(control: Control) -> Vector4:
 	var base := Vector4(28, 22, 28, 22)
-	if not OS.has_feature("mobile"):
+	# A scene can receive one last profile or room signal between removal
+	# and deferred deletion. It no longer has a viewport to measure.
+	if not OS.has_feature("mobile") or not control.is_inside_tree():
 		return base
 	var display := DisplayServer.screen_get_size()
 	var safe := DisplayServer.get_display_safe_area()

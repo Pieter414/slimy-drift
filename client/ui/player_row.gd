@@ -33,6 +33,8 @@ func display(player: Dictionary, car: Dictionary, number: int, host: bool) -> vo
 	%Presence.text = "Practice" if player.get("practice", false) else ("Ready" if player.ready else "Waiting")
 	if not player.online:
 		%Presence.text = "Retrying…"
+	elif player.get("loading", false):
+		%Presence.text = "Loading"
 	if player.online and player.ready:
 		%Presence.add_theme_color_override("font_color", Color("#097553"))
 	else:

@@ -23,7 +23,7 @@ func (r *room) freeDrive(s *seat) string {
 	if len(run.order) >= maxCars {
 		return "practice_full"
 	}
-	s.ready = false
+	s.ready, s.loading = false, false
 	// Protect rolling traffic when someone drops into an occupied grid box.
 	d := run.addCar(s, len(run.order)+1)
 	d.protect = 1.25
