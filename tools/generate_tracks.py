@@ -301,6 +301,13 @@ def elevation(plan: Plan, distance: float) -> float:
     return plan.hills[-1][1]
 
 
+def coordinate(value: float) -> float:
+    # At the start line, tiny differences between math libraries can round
+    # to either sign of zero. Write one representation on every host.
+    rounded = round(value, 3)
+    return abs(rounded) if rounded == 0 else rounded
+
+
 def build(plan: Plan) -> dict:
     runs = sections(plan)
     length = sum(run.length for run in runs)
@@ -342,7 +349,7 @@ def build(plan: Plan) -> dict:
             raise ValueError(f"Bad landing at {landing} on {plan.id}")
 
     points = [
-        [round(p.real, 3), round(y, 3), round(p.imag, 3)]
+        [coordinate(p.real), coordinate(y), coordinate(p.imag)]
         for p, y in zip(horizontal, heights)
     ]
     for i, p in enumerate(horizontal):
