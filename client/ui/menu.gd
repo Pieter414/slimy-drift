@@ -1,6 +1,7 @@
 extends Control
 signal play_solo
 signal play_online
+signal open_replays
 signal open_settings
 signal open_guide
 signal garage_closed
@@ -9,8 +10,19 @@ const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Courses := preload("res://client/ui/course_picker.gd")
+const RulePicker := preload("res://client/ui/rule_picker.gd")
+const Rules := preload("res://client/game/rules.gd")
+const CouchSetup := preload("res://client/ui/couch_setup.gd")
+const DriverBook := preload("res://client/ui/driver_book.gd")
 const DIFFICULTY := ["Chill", "Quick", "Wild"]
+var picker := RulePicker.new()
 var _page := "home"
+var _local := false
+var _seats := {}
+var _options := Rules.DEFAULT.duplicate()
+var _local_options := Rules.DEFAULT.duplicate()
+var _rules: Button
+var _local_rivals := -1
 var _from_room := false
 var _course: Courses
 var _best: Label
@@ -23,6 +35,9 @@ var _paint_name: Label
 
 
 func _ready() -> void:
+	add_child(picker)
+	picker.saved.connect(_save_rules)
+	picker.canceled.connect(_close_rules)
 	resized.connect(_layout)
 	_home()
 
@@ -46,6 +61,7 @@ func _begin(id: String) -> void:
 
 
 func _home() -> void:
+	_local = false
 	_begin("home")
 	%Car.display()
 	%Page.add_child(UI.centered(UI.label("Let’s race!", 39, true)))
@@ -62,6 +78,14 @@ func _home() -> void:
 	other.add_child(UI.expand(_icon_button("Garage", "garage", garage, "Quiet", 55)))
 	other.add_child(UI.expand(_icon_button("Settings", "settings", open_settings.emit, "Quiet", 55)))
 	%Page.add_child(other)
+	var party := UI.row(12)
+	var couch := UI.button("Local play", _couch, "Quiet", 51)
+	couch.name = "Local"
+	party.add_child(UI.expand(couch))
+	var replay := UI.button("Replays", open_replays.emit, "Quiet", 51)
+	replay.name = "Replays"
+	party.add_child(UI.expand(replay))
+	%Page.add_child(party)
 	var guide := UI.button("How to play", open_guide.emit, "Quiet", 49)
 	guide.name = "Guide"
 	guide.add_theme_font_size_override("font_size", 19)
@@ -86,13 +110,36 @@ func _header(title: String) -> void:
 	%Page.add_child(h)
 
 
-func _solo() -> void:
+func _couch() -> void:
+	_begin("seats")
+	_header("Local play")
+	var setup := CouchSetup.new()
+	%Page.add_child(setup)
+	setup.open(%Car, _seats)
+	setup.configured.connect(func(seats):
+		_seats = seats
+		_solo(true)
+	)
+
+
+func _solo(local := false) -> void:
+	_local = local
 	_begin("solo")
-	%Car.display()
-	_header("Solo race")
+	%Page.add_theme_constant_override("separation", 8)
+	if local:
+		%Car.display(false, _seats.drivers[0])
+		_local_rivals = mini(Profile.rivals if _local_rivals < 0 else _local_rivals, _max_rivals())
+	else:
+		%Car.display()
+	_header("Local play" if local else "Solo race")
 	_course = Courses.new()
 	%Page.add_child(_course)
 	_course.selected.connect(_choose_course)
+	_course._preview.custom_minimum_size.y = 128
+	_rules = UI.button("Race rules", _edit_rules, "Quiet", 47)
+	_rules.name = "RaceRules"
+	_rules.add_theme_font_size_override("font_size", 19)
+	%Page.add_child(_rules)
 	_rivals = UI.arrows("", _change_rivals.bind(-1), _change_rivals.bind(1))
 	%Page.add_child(UI.labeled("Rivals", _rivals))
 	_level = UI.arrows("", _change_level.bind(-1), _change_level.bind(1))
@@ -106,8 +153,54 @@ func _solo() -> void:
 	_choose_course(Profile.track, Profile.laps)
 
 
+func _max_rivals() -> int:
+	return Crew.MAX_CARS - (_seats.devices.size() if _local and not _seats.shared else 1)
+
+
+func _edit_rules() -> void:
+	$Stage.hide()
+	picker.open(_local_options if _local else _options, _local and _seats.shared)
+
+
+func _save_rules(options: Dictionary) -> void:
+	if _local:
+		_local_options = options
+	else:
+		_options = options
+	_close_rules()
+	_update_rivals()
+
+
+func _close_rules() -> void:
+	$Stage.show()
+	_rules.grab_focus()
+
+
+func race_config() -> Dictionary:
+	var config: Dictionary = (_local_options if _local else _options).duplicate()
+	config.track = Profile.track
+	config.laps = Profile.laps
+	config.bots = _local_rivals if _local else Profile.rivals
+	config.level = Profile.difficulty
+	config.adaptive = Profile.adaptive
+	config.shared = _local and _seats.shared
+	config.swap = config.shared and config.swap
+	config.devices = _seats.devices.duplicate() if _local else []
+	config.drivers = _seats.drivers.duplicate(true) if _local else [{
+		"id": 1, "online": true, "car": Profile.model, "paint": Profile.paint,
+		"style": Profile.style, "name": Profile.driver_name if Profile.driver_name else "You",
+	}]
+	if config.shared:
+		config.drivers[0].name = "P1 + P2" if config.devices.size() == 2 else "P1 + P2 + P3"
+		config.drivers.resize(1)
+	return config
+
+
 func _change_rivals(direction: int) -> void:
-	Profile.rivals = posmod(Profile.rivals + direction, Crew.MAX_CARS)
+	if _local:
+		_local_rivals = posmod(_local_rivals + direction, _max_rivals() + 1)
+	else:
+		Profile.rivals = posmod(Profile.rivals + direction, Crew.MAX_CARS)
 	_update_rivals()
 
 
@@ -117,14 +210,27 @@ func _change_level(direction: int) -> void:
 
 
 func _update_rivals() -> void:
-	_rivals.get_node("Value").text = str(Profile.rivals) if Profile.rivals else "Time trial"
-	_level.get_node("Value").text = DIFFICULTY[Profile.difficulty] if Profile.rivals else "Solo"
+	var config := race_config()
+	var bots := int(config.bots)
+	_rivals.get_node("Value").text = str(bots) if bots else ("None" if _local else "Time trial")
+	_level.get_node("Value").text = DIFFICULTY[Profile.difficulty] if bots else "Off"
 	for key in ["Previous", "Next"]:
-		_level.get_node(key).disabled = Profile.rivals == 0
-	var adaptive: bool = Profile.adaptive and Profile.rivals > 0
+		_level.get_node(key).disabled = bots == 0
+	var adaptive: bool = Profile.adaptive and (bots > 0 or config.drivers.size() > 1)
 	var record := Profile.best_time(Profile.track, Profile.laps, adaptive)
-	var rule := "Adaptive" if adaptive else ("Fixed" if Profile.rivals else "Time trial")
-	_best.text = rule + "   ·   " + ("Best " + Data.format_time(record) if record else "Brake early on ice.")
+	var rule := "Adaptive" if adaptive else ("Fixed" if bots or _local else "Time trial")
+	var series := "GP × %d" % config.rounds if config.rounds > 1 else "Single"
+	var names := Rules.names(config.mods)
+	if config.swap:
+		names.append("Hot Swap")
+	_rules.text = "Race rules   ·   %s   ·   %s" % [series, "%d active" % names.size() if names else "Classic"]
+	_rules.tooltip_text = ", ".join(names)
+	if names:
+		_best.text = "  ·  ".join(names.slice(0, 2)) + ("  +%d" % (names.size() - 2) if names.size() > 2 else "")
+	elif _local:
+		_best.text = "%s   ·   %s" % [rule, "Shared car" if config.shared else "Split screen"]
+	else:
+		_best.text = rule + "   ·   " + ("Best " + Data.format_time(record) if record else "Brake early on ice.")
 	Profile.update()
 
 
@@ -133,6 +239,15 @@ func _choose_course(track: String, laps: int) -> void:
 	Profile.laps = laps
 	_course.display(track, laps)
 	_update_rivals()
+
+
+func _book(tab: int) -> void:
+	Sound.stop_preview()
+	_begin("book")
+	var book := DriverBook.new()
+	%Page.add_child(book)
+	book.open(%Car, tab)
+	book.closed.connect(func(): garage(_from_room))
 
 
 func garage(from_room := false) -> void:
@@ -156,10 +271,14 @@ func garage(from_room := false) -> void:
 	%Page.add_child(paints)
 	var listen := UI.row(10)
 	var rev := UI.button("Rev engine", func(): Sound.preview_engine(Profile.model), "Quiet", 47)
-	var horn := UI.button("Test horn", func(): Sound.horn(Profile.model), "Quiet", 47)
+	var horn := UI.button("Test horn", func(): Sound.driver_horn({"car": Profile.model, "style": Profile.style}), "Quiet", 47)
 	listen.add_child(UI.expand(rev))
 	listen.add_child(UI.expand(horn))
 	%Page.add_child(listen)
+	var customize := UI.row()
+	customize.add_child(UI.expand(UI.button("Customize", _book.bind(0), "Quiet", 47)))
+	customize.add_child(UI.expand(UI.button("Career", _book.bind(3), "Quiet", 47)))
+	%Page.add_child(customize)
 	var select := UI.button("Use this car", _choose, "Primary", 59)
 	%Page.add_child(select)
 	UI.focus(select)
@@ -176,6 +295,8 @@ func _cycle(step: int) -> void:
 func gamepad_cycle(direction: int) -> void:
 	if _page == "garage":
 		_cycle(direction)
+	elif _page == "book":
+		%Page.get_child(0).gamepad_cycle(direction)
 
 
 func _repaint(index: int) -> void:
@@ -233,7 +354,13 @@ func _choose() -> void:
 
 
 func back() -> void:
-	if _page == "garage":
+	if picker.visible:
+		picker.back()
+	elif _page == "book":
+		%Page.get_child(0).back()
+	elif _page == "solo" and _local:
+		_couch()
+	elif _page == "garage":
 		_choose()
 	elif _page != "home":
 		_home()

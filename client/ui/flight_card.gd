@@ -13,10 +13,10 @@ const TINT := {
 	"tide": Color("58f1dd"), "mesa": Color("ffb15c"), "grove": Color("ddaaff"),
 	"neon": Color("55e3ff"), "sakura": Color("ff99c7"), "paris": Color("ffb763"),
 	"fuji": Color("95d8ff"), "bali": Color("43ebcc"), "monaco": Color("ff947b"),
-	"amalfi": Color("ffdf60"),
+	"amalfi": Color("ffdf60"), "aurora": Color("85ffde"), "caldera": Color("ff9665"),
 }
 
-var _lens := Camera3D.new()
+var _lens: Camera3D
 var _shots: Array
 var _shot := -1
 var _elapsed := 0.0
@@ -40,11 +40,12 @@ func setup(world: Node3D, track: Dictionary, laps: int, online: bool) -> void:
 	_circuit = track
 	_song = Sound.track_title(track.id)
 	_online = online
-	_shots = Vistas.shots(track.id)
+	_shots = Vistas.shots(track.id, track.get("reverse", false))
 	_tint = TINT.get(track.id, UI.MINT)
 	_badge = UI.shape(_tint, 10)
 	_lap_text = "%.2f km   ·   %d jumps   ·   %d %s" % [
 		track.distance / 1000.0, track.ramps.size(), laps, "lap" if laps == 1 else "laps"]
+	_lens = Camera3D.new()
 	_lens.name = "Drone"
 	_lens.fov = 65
 	_lens.far = 1600
@@ -139,7 +140,8 @@ func _draw() -> void:
 	var badge := Rect2(lower + Vector2(172, 19), Vector2(127, 28))
 	draw_style_box(_badge, badge)
 	_type("CIRCUIT  %02d" % n, badge.position + Vector2(0, 20), 16, UI.INK, 127, true)
-	_type(Data.ROUTES[_circuit.id], lower + Vector2(313, 40), 18, _tint, 304)
+	var subtitle := ("Reverse  ·  " if _circuit.get("reverse", false) else "") + str(Data.ROUTES[_circuit.id])
+	_type(subtitle, lower + Vector2(313, 40), 18, _tint, 304)
 	_type(_circuit.name, lower + Vector2(169, 102), 49, UI.PAPER, 444)
 	_type(_lap_text, lower + Vector2(172, 137), 21, UI.PAPER, 436)
 	draw_set_transform(lower + Vector2(85, 81))

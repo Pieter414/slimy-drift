@@ -232,7 +232,8 @@ func _number_panel(s: float) -> void:
 	for i in 3:
 		var a := right * (.441 - .046 * i)
 		var b := up * (.262 - .028 * i)
-		quad(p - a - b, p + a - b, p + a + b, p - a + b, out, [BLACK, AQUA, PALE][i])
+		# Tag the original plate so a custom number or decal can replace it.
+		quad(p - a - b, p + a - b, p + a + b, p - a + b, out, Color([BLACK, AQUA, PALE][i], 9))
 		p += out * .004
 	# Hand-cut numerals on both doors, legible from either side.
 	for line: Vector4 in [
@@ -244,10 +245,10 @@ func _number_panel(s: float) -> void:
 		var a := p + right * line.x + up * line.y
 		var b := p + right * line.z + up * line.w
 		var w := (a - b).normalized().cross(out) * .032
-		quad(a - w, a + w, b + w, b - w, out, TRIM)
+		quad(a - w, a + w, b + w, b - w, out, Color(TRIM, 9))
 	for i in 4:
 		var a := p + right * (.449 + .078 * i) + up * (.066 + .073 * (i % 2))
-		quad(a, a + right * .079, a + right * .079 + up * .076, a + up * .076, out, PALE)
+		quad(a, a + right * .079, a + right * .079 + up * .076, a + up * .076, out, Color(PALE, 9))
 
 
 func _muscle() -> void:

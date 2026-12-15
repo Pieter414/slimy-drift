@@ -2,6 +2,7 @@ extends "res://client/vehicles/mesh_builder.gd"
 ## Part IDs in the mesh drive the deforming jelly shader. The face and arms
 ## follow the same stretch and bend field as the soft body.
 
+const Style := preload("res://client/game/driver_style.gd")
 const BODY := Color.WHITE
 const EYE := Color(0.119, 0.076, 0.245, 2)
 const GLINT := Color(1.0, 1.0, 0.982, 2)
@@ -17,9 +18,10 @@ const NAVY := Color(.09, .122, .236, 9)
 const GOLD := Color(1., .671, .111, 9)
 const ORANGE := Color(1., .333, .149, 9)
 const CYAN := Color(.166, .95, 1., 9)
+const ROSE := Color(1., .14, .35, 9)
 
 
-func make(model: String) -> ArrayMesh:
+func make(model: String, style := 0) -> ArrayMesh:
 	var section := PackedVector2Array(
 		[
 			Vector2(0.013, 0.293),
@@ -53,13 +55,12 @@ func make(model: String) -> ArrayMesh:
 				quad(row[i], prev[i], prev[next], row[next], out, BODY)
 		prev = row
 	_cap(prev, Vector3(0.043, 0.705, 0), Vector3.UP)
+	var expression := Style.read(style, "face")
 	for s: float in [-1.0, 1.0]:
 		oval(Vector3(s * 0.431, 0.15, 0.192), Vector3(0.158, 0.123, 0.145), HAND, 9, 5)
 		var eye := Vector3(s * 0.156, 0.358, 0.339)
 		var axis := Basis(Vector3.UP, s * 0.33) * Basis(Vector3.RIGHT, -0.255)
-		oval(eye, Vector3(0.061, 0.091, 0.033), EYE, 12, 6, axis)
-		oval(eye + axis * Vector3(-0.014, 0.028, 0.031), Vector3(0.019, 0.022, 0.012), GLINT, 8, 4)
-		oval(eye + axis * Vector3(0.018, -0.029, 0.031), Vector3(0.009, 0.009, 0.008), GLINT, 6, 3)
+		_eye(eye, axis, s, expression)
 		oval(
 			Vector3(s * 0.25, 0.274, 0.315),
 			Vector3(0.074, 0.031, 0.021),
@@ -68,7 +69,16 @@ func make(model: String) -> ArrayMesh:
 			4,
 			Basis(Vector3.UP, s * 0.573) * Basis(Vector3.RIGHT, -0.161)
 		)
-	_smile()
+	match expression:
+		1:
+			oval(Vector3(0, .234, .424), Vector3(.052, .065, .018), MOUTH)
+			oval(Vector3(0, .205, .438), Vector3(.035, .018, .008), TONGUE)
+		2:
+			oval(Vector3(0, .232, .423), Vector3(.112, .042, .017), MOUTH)
+			oval(Vector3(0, .235, .435), Vector3(.092, .031, .009), Color(1, .99, .90, 3))
+		_:
+			_smile()
+	_glasses(Style.read(style, "glasses"))
 	oval(
 		Vector3(-0.125, 0.58, 0.242),
 		Vector3(0.102, 0.039, 0.038),
@@ -78,8 +88,113 @@ func make(model: String) -> ArrayMesh:
 		Basis(Vector3.UP, -0.441) * Basis(Vector3.BACK, 0.411)
 	)
 	oval(Vector3(-0.232, 0.51, 0.226), Vector3(0.032, 0.029, 0.032), SHINE, 8, 4)
-	_crown(model)
+	_hat(Style.read(style, "hat"), model)
 	return build()
+
+
+func _eye(pos: Vector3, axis: Basis, s: float, expression: int) -> void:
+	if expression == 3:
+		var red := Color(ROSE, 2)
+		for sign_x: float in [-1., 1.]:
+			var bulb := pos + axis * Vector3(.033 * sign_x, .03, .009)
+			oval(bulb, Vector3(.05, .05, .028), red, 8, 4, axis)
+		var base := pos + axis.z * .034
+		face([base - axis.x * .079 + axis.y * .021, base + axis.x * .079 + axis.y * .021,
+			base - axis.y * .081], axis.z, red)
+		oval(pos + axis * Vector3(-.038, .043, .036), Vector3.ONE * .014, GLINT, 6, 3)
+		return
+	var radii := Vector3(.061, .091, .033)
+	if expression == 1:
+		radii = Vector3(.047, .053, .031)
+	elif expression == 2:
+		var slant := Basis(Vector3.BACK, s * .43)
+		oval(pos + axis * Vector3(0, .062, .027), Vector3(.106, .027, .018), EYE, 9, 4, axis * slant)
+		radii.y = .068
+	oval(pos, radii, EYE, 12, 6, axis)
+	oval(pos + axis * Vector3(-.014, .022, .031), Vector3(.019, .022, .012), GLINT, 8, 4)
+	oval(pos + axis * Vector3(.018, -.029, .031), Vector3(.009, .009, .008), GLINT, 6, 3)
+
+
+func _glasses(choice: int) -> void:
+	if not choice:
+		return
+	# UV part 9 follows the head, independently of the blink field.
+	box(Vector3(0, .384, .418), Vector3(.14, .024, .02), NAVY)
+	for s: float in [-1., 1.]:
+		var pos := Vector3(s * .159, .369, .392)
+		var axis := Basis(Vector3.UP, .36 * s) * Basis(Vector3.RIGHT, -.18)
+		beam(pos + axis.x * (.097 * s), Vector3(s * .406, .372, .024), .029, .029, NAVY)
+		if choice == 1:
+			ring(pos, axis.x * .135, axis.y * .131, .815, NAVY, 14)
+			ring(pos + axis.z * .002, axis.x * .111, axis.y * .108, .936, GOLD, 14)
+		elif choice == 2:
+			oval(pos, Vector3(.157, .124, .026), NAVY, 10, 5, axis)
+			var top := pos + axis.y * .095
+			box(top, Vector3(.32, .043, .03), NAVY, axis)
+			for i in 2:
+				var reflection := pos + axis * Vector3(-.044 + i * .058, .005, .027)
+				box(reflection, Vector3(.029 - i * .013, .131, .008), CYAN, axis * Basis(Vector3.BACK, -.53))
+		else:
+			var lens := Basis(Vector3.UP, s * .23)
+			box(pos, Vector3(.352, .185, .057), NAVY, lens)
+			box(pos + lens.z * .031, Vector3(.333, .134, .018), CYAN, lens)
+			box(pos + lens * Vector3(0, -.031, .044), Vector3(.329, .061, .014), Color(.12, .42, .99, 9), lens)
+			box(pos + lens.x * (.173 * s), Vector3(.048, .15, .072), ROSE, lens)
+
+
+func _hat(choice: int, model: String) -> void:
+	match choice:
+		0:
+			_crown(model)
+		1:
+			oval(Vector3(.036, .612, -.021), Vector3(.305, .219, .287), ROSE, 14, 6)
+			oval(Vector3(.036, .606, .182), Vector3(.319, .032, .296), NAVY, 12, 4)
+			oval(Vector3(.036, .831, -.025), Vector3(.041, .023, .041), GOLD, 8, 4)
+			var axis := Basis(Vector3.RIGHT, -.45)
+			var badge := Vector3(.038, .711, .244)
+			ring(badge, axis.x * .078, axis.y * .074, 0., IVORY, 10)
+			ring(badge + axis.z * .004, axis.x * .044, axis.y * .045, .5, ROSE, 8)
+		2:
+			_sailor()
+		3:
+			_crown("pony")
+		4:
+			_crown("winch")
+		5:
+			var cream := Color(.99, .96, .97, 9)
+			oval(Vector3(.041, .75, 0), Vector3(.24, .205, .237), cream, 10, 5)
+			oval(Vector3(.041, .709, 0), Vector3(.27, .053, .254), ROSE, 12, 4)
+			for i in 6:
+				var angle := i * TAU / 6.
+				var puff := Vector3(.041 + .155 * cos(angle), .881, .152 * sin(angle))
+				oval(puff, Vector3(.148, .159, .145), cream if i % 2 else IVORY, 8, 5)
+			oval(Vector3(.041, .949, 0), Vector3(.165, .127, .176), cream, 9, 5)
+		6:
+			var center := Vector3(.035, .86, 0)
+			var axis := Basis(Vector3.BACK, -.273) * Basis(Vector3.RIGHT, .18)
+			oval(center, Vector3(.179, .164, .18), CYAN, 12, 7)
+			ring(center, axis.x * .371, axis.z * .365, .62, GOLD, 20)
+			ring(center, -axis.x * .371, axis.z * .365, .62, GOLD, 20)
+			oval(center + axis * Vector3(-.312, .067, .099), Vector3.ONE * .067, ROSE, 8, 5)
+		7:
+			_tiara()
+
+
+func _tiara() -> void:
+	var center := Vector3(.042, .683, 0)
+	oval(center, Vector3(.252, .09, .232), GOLD, 14, 4)
+	oval(center + Vector3.UP * .07, Vector3(.187, .136, .174), ROSE, 12, 6)
+	for i in 7:
+		var angle := i * TAU / 7.
+		var radial := Vector3(sin(angle), 0, cos(angle))
+		var rim := Vector3.UP.cross(radial)
+		var bottom := center + radial * .21
+		var tip := center + radial * .251 + Vector3.UP * (.253 if i == 0 else .205)
+		for side in [-1., 1.]:
+			face([bottom - rim * .108, bottom + rim * .108, tip], radial * side, GOLD)
+		oval(tip, Vector3.ONE * .038, IVORY, 7, 4)
+		oval(bottom + radial * .026 + Vector3.UP * .056, Vector3.ONE * .043,
+			CYAN if i % 2 else ROSE, 7, 4)
 
 
 func _crown(model: String) -> void:

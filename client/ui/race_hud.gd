@@ -5,6 +5,7 @@ const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Balance := preload("res://client/driving/balance.gd")
+const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const Minimap := preload("res://client/ui/minimap.gd")
@@ -112,6 +113,9 @@ var _mirror_bounds: Rect2
 var _clock: Rect2
 var _link: Rect2
 var _roles: Rect2
+var mods := 0
+var local_roles: Array = []
+var ghost_target := ""
 var _pace: Rect2
 var _cue: Rect2
 var _rank: Rect2
@@ -218,7 +222,10 @@ func _layout() -> void:
 		map_bottom = thumbs[0].position.y - 16
 		speed_bottom = thumbs[1].position.y - 16
 		_roles.position.y = thumbs[0].end.y - 46
-	var side := clampf(map_bottom - _rank.end.y - 52, 96, 169)
+	if online and shared and not spectating:
+		_roles.position.y -= 66. if touch else 44.
+	var reserve := 92. if mods & (Rules.WEATHER | Rules.DEATH) else 52.
+	var side := clampf(map_bottom - _rank.end.y - reserve, 84, 169)
 	_map_bounds = Rect2(left, map_bottom - side, side, side)
 	_speed = Rect2(right - 192, speed_bottom - 106, 192, 106)
 	_map.layout(_map_bounds, _path, _jumps)
@@ -347,9 +354,12 @@ func _draw() -> void:
 		time_ms = int(driver.finish_ms)
 	_text(Data.format_time(time_ms), _clock.get_center() - Vector2(0, 13), 23 if _compact else 25)
 	_draw_gate()
+	_draw_conditions()
 	if online:
 		_draw_connection()
-	if shared and not spectating and actions != 0 and driver.finish_ms == 0:
+	if not local_roles.is_empty() and not spectating and driver.finish_ms == 0:
+		_draw_local_roles()
+	elif shared and not spectating and actions != 0 and driver.finish_ms == 0:
 		_draw_assignments()
 	var change := roundi(Balance.strength(driver.get("assist", 0.0)) * 14.0)
 	if change != 0 and driver.finish_ms == 0:
@@ -431,6 +441,42 @@ func _draw_connection() -> void:
 	_text(status, center + Vector2(17, 0), 16 if _compact else 18, tint)
 
 
+func _draw_conditions() -> void:
+	var items := PackedStringArray()
+	var color := UI.MINT
+	if mods & Rules.WEATHER:
+		var phase := Drive.weather(maxi(0, int(frame.tick) - 540))
+		items.append(["Clear", "Rain", "Snow", "Fog", "Wind"][phase])
+	if mods & Rules.DEATH and frame.cars.size() > 1 and frame.phase == "racing":
+		if not frame.cars.any(func(s): return s.finish_ms > 0):
+			var left := 30 - maxi(0, int(frame.time_ms)) / 1000 % 30
+			items.append("KO %ds" % left)
+			if left <= 5:
+				color = UI.HONEY
+	if items.is_empty():
+		return
+	var bounds := Rect2(_rank.position.x, _rank.end.y + 51, _rank.size.x, 33)
+	draw_style_box(_plate, bounds)
+	_text("  ·  ".join(items), bounds.get_center(), 16, color)
+
+
+func _draw_local_roles() -> void:
+	var fonts := UI.STYLE.get_font("font", "Heading")
+	var widths := PackedFloat32Array()
+	var total := 0.
+	for role in local_roles:
+		var width := fonts.get_string_size(role, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 28.
+		widths.append(width)
+		total += width
+	var rect := Rect2(Vector2((size.x - total) * 0.5, _roles.position.y), Vector2(total, 45))
+	draw_style_box(_plate, rect)
+	var edge := rect.position.x
+	for i in local_roles.size():
+		_text(local_roles[i], Vector2(edge + widths[i] * 0.5, rect.get_center().y), 17,
+			[UI.MINT, UI.HONEY, UI.PAPER][i])
+		edge += widths[i]
+
+
 func _draw_assignments() -> void:
 	var text := "All controls" if actions == Crew.ALL else Crew.label(actions)
 	var pixels := 19
@@ -457,7 +503,10 @@ func _draw_speed(box: Rect2) -> void:
 
 
 func _draw_hints() -> void:
-	if Profile.has_touch_controls() or shared:
+	if not ghost_target.is_empty():
+		_text(ghost_target, _roles.get_center(), 22, UI.MINT, 6)
+		return
+	if Profile.has_touch_controls() or shared or spectating or not local_roles.is_empty():
 		return
 	var text := "Arrows to drive     %s to drift     %s to recover" % [
 		OS.get_keycode_string(Profile.keys.drift), OS.get_keycode_string(Profile.keys.reset)]

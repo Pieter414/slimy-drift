@@ -44,7 +44,10 @@ func _initialize() -> void:
 	}
 	_traffic("Jitter", DELAY, 8)
 	_traffic("233 ms bursts", BURSTS, 12)
-	_approaching_rival()
+	for latency in [4, 8, 12]:
+		_approaching_rival(latency)
+		_crossing_rival(latency, false)
+		_crossing_rival(latency, true)
 	_countdown()
 	_rotation()
 	_recovery()
@@ -126,10 +129,10 @@ func _traffic(label: String, delays: Array, max_lag: int) -> void:
 	link.free()
 
 
-func _approaching_rival() -> void:
+func _approaching_rival(latency: int) -> void:
 	# At high speed, showing an opponent several frames behind the predicted
 	# car can put a bumper hit outside the camera, even on a stable connection.
-	var link := Link.new([4])
+	var link := Link.new([latency])
 	var local := _car(3)
 	var remote := _car(6)
 	const CONTACT := 120
@@ -141,7 +144,7 @@ func _approaching_rival() -> void:
 	var race := Race.new(link)
 	var queued := {}
 	var gap := 0.0
-	for tick in range(1, CONTACT + 5):
+	for tick in range(1, CONTACT + latency + 1):
 		link.now = tick
 		while not link.sent.is_empty() and link.sent.front().tick <= tick:
 			local.seq = link.sent.pop_front().seq
@@ -151,16 +154,16 @@ func _approaching_rival() -> void:
 			local.crash = 0.9
 			remote.crash = 0.9
 		if tick % 3 == 0:
-			queued[tick + 4] = _packet(tick, local, remote)
+			queued[tick + latency] = _packet(tick, local, remote)
 		if queued.has(tick):
 			link.deliver(queued[tick])
 		race.step(Vector2.ZERO, false)
-		if tick == CONTACT + 3:
+		if tick == CONTACT + latency - 1:
 			gap = race.frame.cars[1].z - race.frame.cars[0].z
-	print("Distance to a fast chaser immediately before impact feedback: %.2f m" % gap)
+	print("Fast chaser before impact at %.0f ms RTT: %.2f m" % [latency * Race.STEP * 2000, gap])
 	_check(gap > 3.0 and gap < 5.8, "A fast chaser was hidden or passed through the car before impact")
 	_check(race.frame.cars[0].crash > 0 and race.frame.cars[1].crash > 0, "Split impact feedback")
-	_check(is_equal_approx(link.snapshot.cars[1].z, remote.z - remote.vz * Race.STEP * 4),
+	_check(is_equal_approx(link.snapshot.cars[1].z, remote.z - remote.vz * Race.STEP * latency),
 		"Rendering changed a server location")
 	# Freeze the accumulated correction with the opponent if packets stop
 	# immediately after impact. A fading offset would look like a second hit.
@@ -170,6 +173,64 @@ func _approaching_rival() -> void:
 	for i in 24:
 		race.step(Vector2.ZERO, false)
 	_check(parked == Vector2(race.frame.cars[1].x, race.frame.cars[1].z), "Chaser moved during a stall")
+	link.free()
+
+
+func _crossing_rival(latency: int, sideways: bool) -> void:
+	# The approach to a head-on or side impact must not carry the other
+	# driver through the predicted car before the authoritative crash.
+	var link := Link.new([latency])
+	var local := _car(3)
+	var remote := _car(6)
+	local.vz = -26.0
+	remote.vx = 26.0 if sideways else 0.0
+	remote.vz = 0.0 if sideways else 26.0
+	remote.yaw = -PI * 0.5 if sideways else PI
+	const CONTACT := 120
+	var axis := Vector2.LEFT if sideways else Vector2.UP
+	var origin := Vector2(local.x, local.vz * CONTACT * Race.STEP)
+	origin += axis * (3.0 if sideways else 4.0)
+	origin -= Vector2(remote.vx, remote.vz) * (CONTACT * Race.STEP)
+	remote.x = origin.x
+	remote.z = origin.y
+	link.snapshot = _packet(0, local, remote)
+	var race := Race.new(link)
+	var queued := {}
+	var before := 0.0
+	var closest := INF
+	var previous := Vector2.ZERO
+	var speed := 0.0
+	for tick in range(1, CONTACT + latency + 1):
+		link.now = tick
+		while not link.sent.is_empty() and link.sent.front().tick <= tick:
+			local.seq = link.sent.pop_front().seq
+		local.z = local.vz * tick * Race.STEP
+		remote.z = origin.y + remote.vz * tick * Race.STEP
+		remote.x = origin.x + remote.vx * tick * Race.STEP
+		if tick == CONTACT:
+			local.crash = 0.9
+			remote.crash = 0.9
+		if tick % 3 == 0:
+			queued[tick + latency] = _packet(tick, local, remote)
+		if queued.has(tick):
+			link.deliver(queued[tick])
+		race.step(Vector2.ZERO, false)
+		var mine: Dictionary = race.frame.cars[0]
+		var other: Dictionary = race.frame.cars[1]
+		var pos := Vector2(other.x, other.z)
+		if tick > 60:
+			speed = maxf(speed, pos.distance_to(previous))
+		previous = pos
+		var gap := axis.dot(pos - Vector2(mine.x, mine.z))
+		closest = minf(gap, closest)
+		if tick == CONTACT + latency - 1:
+			before = gap
+	var label := "Side" if sideways else "Oncoming"
+	print("%s %.0f ms RTT, before impact %.2f m, minimum gap %.2f m, peak step %.2f m" % [
+		label, latency * Race.STEP * 2000, before, closest, speed,
+	])
+	_check(closest >= (1.8 if sideways else 2.8) and before < 8.0, label + " collision out of sync")
+	_check(speed < 0.69, label + " alignment introduced a speed spike")
 	link.free()
 
 

@@ -15,25 +15,44 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	_rules()
-	_catalog()
-	_ice_and_edges()
-	_rival_speed()
-	_contacts()
+	# No arguments runs every test. CI distributes complete time trials
+	# and grid tests modulo the shard count, never a fraction of a lap.
+	var args := OS.get_cmdline_user_args()
+	var shard := int(args[0]) if args.size() == 2 else 0
+	var total := int(args[1]) if args.size() == 2 else 1
+	if (not args.is_empty() and args.size() != 2) or shard < 0 or shard >= total:
+		push_error("Expected a zero-based shard index and count")
+		quit(1)
+		return
+	if shard == 0:
+		_rules()
+		_catalog()
+		_ice_and_edges()
+		_rival_speed()
+		_contacts()
 	var combinations := 0
+	var index := -1
 	for track in Data.tracks:
 		for model in Data.cars:
+			index += 1
+			if index % total != shard:
+				continue
 			var solo := _race(track, model, 0, 1)
 			_drive_to_finish(solo)
 			var car: Dictionary = solo.cars[0]
-			_check(car.finish_ms > 0 and car.finish_ms < (180_000 if track in ["tide", "mesa", "grove"] else 240_000), "time trial %s/%s" % [track, model])
+			var budget := 180_000 if track in ["tide", "mesa", "grove"] else 240_000
+			if solo.track.distance > 2500.0:
+				budget = 285_000
+			_check(car.finish_ms > 0 and car.finish_ms < budget, "time trial %s/%s" % [track, model])
 			_check(car.recoveries == 0 and car.progress == 1, "clean lap %s/%s" % [track, model])
 			combinations += 1
-	_grid("tide", 0)
-	_grid("mesa", 1)
-	_grid("grove", 2)
+	var grids := 0
+	for i in 3:
+		if i % total == shard:
+			_grid(["tide", "mesa", "grove"][i], i)
+			grids += 1
 	if _failures == 0:
-		print("Solo passed. %d car/track combinations and all three ten-driver grids." % combinations)
+		print("Solo passed. %d car/track combinations and %d ten-driver grids." % [combinations, grids])
 	quit(0 if _failures == 0 else 1)
 
 

@@ -1,0 +1,175 @@
+extends Control
+## Race-only weather. Every camera, including the mirrors, sees the same
+## particles from its own position. Simulation and grip stay in DriveModel.
+
+const DriveModel := preload("res://client/driving/drive_model.gd")
+const STORM := preload("res://client/world/storm.gdshader")
+const VEIL := preload("res://client/world/cloud_cover.gdshader")
+const COUNTS := [900, 1650, 2400]
+const FADE_TICKS := 72
+enum { CLEAR, RAIN, SNOW, FOG, WIND }
+
+# Fog depth in metres, coverage of open sky and fractional key light.
+const CLIMATE := [
+	{},
+	{"depth": 184., "cover": .70, "sun": .60, "day": Color("829cc5"), "night": Color("434773")},
+	{"depth": 128., "cover": .79, "sun": .85, "day": Color("cae6fc"), "night": Color("8d9ac5")},
+	{"depth": 74., "cover": .96, "sun": .62, "day": Color("ced9e6"), "night": Color("7c83aa")},
+	{"depth": 350., "cover": .17, "sun": .94, "day": Color("ffcf97"), "night": Color("a98599")},
+]
+
+var _sky: WorldEnvironment
+var _sun: DirectionalLight3D
+var _clouds: MeshInstance3D
+var _cover: ShaderMaterial
+var _original_cover: Material
+var _original: Environment
+var _air: Environment
+var _sun_color: Color
+var _sun_energy: float
+var _states: Array[Dictionary] = []
+var _drops: MultiMeshInstance3D
+var _storm: ShaderMaterial
+var _gust := Vector2.ZERO
+var _last := -1
+var _mix := -1.
+
+
+func setup(circuit: Node3D) -> void:
+	_restore()
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sky = circuit.get_node_or_null("Scenery/Sky")
+	_sun = circuit.get_node_or_null("Scenery/KeyLight")
+	_clouds = circuit.get_node_or_null("Scenery/Clouds/Skyline")
+	if _sky and _sun and _sky.environment:
+		_original = _sky.environment
+		_sun_color = _sun.light_color
+		_sun_energy = _sun.light_energy
+		_air = _original.duplicate(true)
+		_sky.environment = _air
+		if _clouds:
+			_original_cover = _clouds.material_override
+			_cover = ShaderMaterial.new()
+			_cover.shader = VEIL
+			_clouds.material_override = _cover
+		for phase in CLIMATE.size():
+			_states.append(_climate(phase))
+	_build_storm(circuit)
+	tick(-540, 0.)
+
+
+func _climate(phase: int) -> Dictionary:
+	if phase == CLEAR:
+		return {
+			"mist": _original.fog_light_color, "near": _original.fog_depth_begin,
+			"far": _original.fog_depth_end, "cover": _original.fog_sky_affect,
+			"fill": _original.ambient_light_color, "light": _sun_color, "energy": _sun_energy,
+		}
+	var row: Dictionary = CLIMATE[phase]
+	var sky := _original.sky
+	var night: bool = sky and sky.sky_material is ShaderMaterial and sky.sky_material.get_shader_parameter("night")
+	var tint: Color = row.night if night else row.day
+	return {
+		"mist": _original.fog_light_color.lerp(tint, .84),
+		"near": 5., "far": row.depth, "cover": row.cover,
+		"fill": _original.ambient_light_color.lerp(tint, .27),
+		"light": _sun_color.lerp(tint, .39), "energy": _sun_energy * row.sun,
+	}
+
+
+func _build_storm(circuit: Node3D) -> void:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = QuadMesh.new()
+	batch.use_custom_data = true
+	batch.instance_count = COUNTS.back()
+	var rand := RandomNumberGenerator.new()
+	rand.seed = 11251
+	for i in batch.instance_count:
+		var pos := Vector3(rand.randf() * 40., rand.randf() * 20., rand.randf() * 40.)
+		batch.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos))
+		batch.set_instance_custom_data(i, Color(rand.randf(), rand.randf(), rand.randf(), rand.randf()))
+	_storm = ShaderMaterial.new()
+	_storm.shader = STORM
+	_drops = MultiMeshInstance3D.new()
+	_drops.name = "Storm"
+	_drops.multimesh = batch
+	_drops.material_override = _storm
+	_drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Instances wrap around the eye in the vertex shader, including flyovers.
+	_drops.custom_aabb = AABB(Vector3.ONE * -2000., Vector3.ONE * 4000.)
+	circuit.add_child(_drops)
+
+
+func tick(race_tick: int, dt: float) -> void:
+	if not is_instance_valid(_drops):
+		return
+	# The drone shot starts clear. Fade into rain during the countdown.
+	# Derive both sides of a transition from the race clock so spectators,
+	# replay seeks and a late join don't have to have seen the previous state.
+	var phase := DriveModel.weather(race_tick)
+	var before := DriveModel.weather(race_tick - FADE_TICKS)
+	var age := race_tick % DriveModel.WEATHER_TICKS
+	if race_tick < FADE_TICKS:
+		before = CLEAR
+		age = race_tick + 150
+	var blend := smoothstep(0., FADE_TICKS, age)
+	if phase != _last or not is_equal_approx(blend, _mix):
+		_last = phase
+		_mix = blend
+		_update_air(before, phase, blend)
+		_storm.set_shader_parameter("previous", before)
+		_storm.set_shader_parameter("phase", phase)
+		_storm.set_shader_parameter("transition", blend)
+		_drops.visible = (blend > 0. and phase != CLEAR and phase != FOG) or (
+			blend < 1. and before != CLEAR and before != FOG)
+	if not _drops.visible:
+		return
+	var amount: int = COUNTS[Profile.quality]
+	if _drops.multimesh.visible_instance_count != amount:
+		_drops.multimesh.visible_instance_count = amount
+	_storm.set_shader_parameter("seconds", race_tick / 60.)
+	if phase == WIND or (before == WIND and blend < 1.):
+		var wind := DriveModel.wind(race_tick)
+		_gust += wind * clampf(dt, 0., .1) * 8.
+		_storm.set_shader_parameter("gust", Vector4(_gust.x, _gust.y, wind.x, wind.y))
+
+
+func _update_air(before: int, phase: int, blend: float) -> void:
+	if _states.is_empty() or not is_instance_valid(_sun):
+		return
+	var a := _states[before]
+	var b := _states[phase]
+	_air.fog_light_color = a.mist.lerp(b.mist, blend)
+	_air.fog_depth_begin = lerpf(a.near, b.near, blend)
+	_air.fog_depth_end = lerpf(a.far, b.far, blend)
+	_air.fog_sky_affect = lerpf(a.cover, b.cover, blend)
+	if _cover:
+		_cover.set_shader_parameter("mist", Color(_air.fog_light_color, _air.fog_sky_affect))
+	_air.ambient_light_color = a.fill.lerp(b.fill, blend)
+	_sun.light_color = a.light.lerp(b.light, blend)
+	_sun.light_energy = lerpf(a.energy, b.energy, blend)
+
+
+func _exit_tree() -> void:
+	_restore()
+
+
+func _restore() -> void:
+	if is_instance_valid(_sky) and _air and _sky.environment == _air:
+		_sky.environment = _original
+		if is_instance_valid(_sun):
+			_sun.light_color = _sun_color
+			_sun.light_energy = _sun_energy
+	if is_instance_valid(_drops):
+		_drops.hide()
+		_drops.queue_free()
+	if is_instance_valid(_clouds) and _cover and _clouds.material_override == _cover:
+		_clouds.material_override = _original_cover
+	_states.clear()
+	_cover = null
+	_original_cover = null
+	_air = null
+	_original = null
+	_last = -1
+	_gust = Vector2.ZERO

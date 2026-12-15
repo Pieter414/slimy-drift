@@ -6,14 +6,16 @@ const Balance := preload("res://client/driving/balance.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Session := preload("res://client/network/game_session.gd")
+const Rules := preload("res://client/game/rules.gd")
 const STEP := 1.0 / 60.0
+const GREEN := 540
 const SEND_TICKS := 3
 const MAX_PENDING := 24
 const PREDICT_TICKS := 15 # Stop short of the server's 18-tick input expiry.
 const INTERPOLATE_TICKS := 3
 const MAX_DELAY_TICKS := 8
 const COAST_TICKS := 6
-const ALIGN_TICKS := 7
+const ALIGN_TICKS := 20
 const HISTORY_SIZE := 8
 const MOTION := ["vx", "vy", "vz", "steer", "drifting", "air", "fall", "yaw_rate", "spin"]
 const AUTHORITY := [
@@ -24,6 +26,7 @@ const AUTHORITY := [
 var players: Array[Dictionary] = []
 var track: Dictionary
 var laps: int
+var mods: int
 var frame := {"phase": "intro", "time_ms": -9000, "tick": 0, "cars": [], "remaining_ms": 9000}
 var _session: Session
 var _path: PackedVector2Array
@@ -50,6 +53,7 @@ var _angle_error := Vector2.ZERO
 
 var _history: Array[Dictionary] = []
 var _visual_offsets := {}
+var _server_local := Vector2.ZERO
 var _playhead := 0.0
 var _delay := float(INTERPOLATE_TICKS)
 var _rate := 1.0
@@ -59,8 +63,9 @@ func _init(session: Session) -> void:
 	_session = session
 	_local_id = session.team_id()
 	_mask = session.control_mask()
-	players = Crew.cars(session.players)
-	track = Data.tracks[session.track_id]
+	players = session.cars()
+	mods = session.options.mods
+	track = Data.route(session.track_id, bool(mods & Rules.REVERSE))
 	_path = track.path
 	laps = session.laps
 	for i in players.size():
@@ -70,6 +75,7 @@ func _init(session: Session) -> void:
 			_local_model = _base_model
 		var car := Drive.grid(_path, i + 1, track)
 		car.id = p.id
+		car.swap_tick = 0
 		_visible[p.id] = car
 		frame.cars.append(car)
 	session.snapshot_received.connect(_receive)
@@ -98,6 +104,8 @@ func _connection_changed() -> void:
 		_last_frame = {}
 		_history.clear()
 	for p in players:
+		if p.get("bot", false):
+			continue
 		p.online = false
 		for peer in _session.players:
 			if peer.id in p.members and peer.online:
@@ -155,6 +163,7 @@ func _receive(message: Dictionary) -> void:
 		if not _visible.has(id):
 			continue
 		var shown: Dictionary = _visible[id]
+		shown.swap_tick = int(car.get("swap_tick", 0))
 		var snap: bool = (
 			restart or frame.phase != "racing" or shown.recoveries != car.recoveries or car.finish_ms != 0
 		)
@@ -188,6 +197,7 @@ func _reconcile(server: Dictionary, shown: Dictionary, snap: bool, ack: int) -> 
 	# A car is simulated once. Only this seat's inputs are predicted and
 	# acknowledged. Hold the teammates' latest authoritative controls.
 	_local_model = Balance.tuned(_base_model, server.assist if _session.adaptive else 0.0)
+	_server_local = Vector2(server.x, server.z)
 	_partner_axes = Crew.partner_axes(
 		_mask, server.held, Vector2(server.steering, server.throttle), _partner_axes
 	)
@@ -220,7 +230,7 @@ func _reconcile(server: Dictionary, shown: Dictionary, snap: bool, ack: int) -> 
 	var start := _pending.size() - (_prediction_tick - int(frame.tick))
 	for i in range(start, _pending.size()):
 		var input := _held if i < 0 else _pending[i]
-		_predict(input.axes, input.drift)
+		_predict(input.axes, input.drift, frame.tick + i - start + 1)
 
 	# Carry only the reconciliation error into rendering. New steering and
 	# acceleration are visible on the next step, without filtering the car.
@@ -230,9 +240,9 @@ func _reconcile(server: Dictionary, shown: Dictionary, snap: bool, ack: int) -> 
 	)
 
 
-func _predict(axes: Vector2, drift: bool) -> void:
+func _predict(axes: Vector2, drift: bool, tick: int) -> void:
 	var merged := Crew.merge(axes, _partner_axes)
-	Drive.step(_predicted, _local_model, merged.y, merged.x, drift or _partner_drift, STEP)
+	Drive.step(_predicted, _local_model, merged.y, merged.x, drift or _partner_drift, STEP, mods, tick - GREEN)
 	var near := Drive.nearest(_predicted, _path, _near_index)
 	_near_index = near.segment
 	Drive.surface(_predicted, track, near, STEP)
@@ -245,7 +255,7 @@ func step(axes: Vector2, drift: bool) -> void:
 	_update_timer()
 	if frame.phase != "racing":
 		return
-	if _predicted.finish_ms == 0:
+	if _local_id != 0 and _predicted.finish_ms == 0:
 		_drive(axes, drift)
 	if not _history.is_empty():
 		_render_rivals()
@@ -266,7 +276,7 @@ func _drive(axes: Vector2, drift: bool) -> void:
 		_pending.pop_front()
 	if _age > PREDICT_TICKS:
 		return
-	_predict(axes, drift)
+	_predict(axes, drift, _prediction_tick + 1)
 	_prediction_tick += 1
 	_position_error *= 0.85
 	_angle_error *= 0.80
@@ -310,13 +320,14 @@ func _render_rivals() -> void:
 			shown.y += a.vy * coast
 			shown.yaw += (a.yaw_rate + a.spin) * coast
 			if a.air > 0.0:
-				shown.y -= 0.5 * Drive.GRAVITY * coast * coast
-				shown.vy -= Drive.GRAVITY * coast
+				var gravity := Drive.LOW_GRAVITY if mods & Rules.GRAVITY else Drive.GRAVITY
+				shown.y -= 0.5 * gravity * coast * coast
+				shown.vy -= gravity * coast
 				shown.air += coast
 			if a.fall > 0.0:
 				shown.fall += coast
 				shown.pitch -= 5.5 * coast
-		if _visible[_local_id].finish_ms == 0:
+		if _local_id != 0 and _visible[_local_id].finish_ms == 0:
 			_align_nearby(shown)
 
 
@@ -328,16 +339,36 @@ func _align_nearby(rival: Dictionary) -> void:
 	var local: Dictionary = _visible[_local_id]
 	var gap := Vector2(rival.x - local.x, rival.z - local.z)
 	var previous: Vector2 = _visual_offsets.get(rival.id, Vector2.ZERO)
-	var weight := 1.0 - smoothstep(14.0, 36.0, gap.length())
+	var velocity := Vector2(rival.vx, rival.vz)
+	var relative := velocity - Vector2(local.vx, local.vz)
+	var closing := smoothstep(12.0, 48.0, relative.length())
+	var radius := lerpf(48.0, 78.0, closing)
+	var weight := 1.0 - smoothstep(16.0, radius, gap.length())
 	var lead := clampf(_prediction_tick - _playhead, 0.0, ALIGN_TICKS)
-	var goal := Vector2(rival.vx, rival.vz) * (lead * STEP * weight)
-	if rival.fall > 0:
+	var goal := velocity * (lead * STEP * weight)
+	var scale := Drive.TINY_SCALE if mods & Rules.TINY else 1.0
+	if rival.fall > 0 or local.fall > 0:
 		goal = Vector2.ZERO
+	elif weight > 0 and absf(rival.y - local.y) < 1.55 * scale:
+		# A 250 ms link can place an oncoming car beyond our front bumper
+		# before the server reports contact. Near a possible impact, preserve
+		# the latest server-relative spacing instead of extrapolating through
+		# the driver. Do not apply impulses or edit either simulation state.
+		var advances := clampf(frame.tick - _playhead, -COAST_TICKS, MAX_DELAY_TICKS)
+		var aligned := Vector2(local.x, local.z) - _server_local + velocity * (advances * STEP)
+		# At a closing speed of 50 m/s a sudden correction at bumper
+		# distance is too late. Ease it in on a collision course, with both
+		# poses referenced to the same server tick for the approach test.
+		var separation := gap + aligned
+		var until := -separation.dot(relative) / maxf(0.01, relative.length_squared())
+		var closest := separation + relative * clampf(until, 0.0, 1.65)
+		var proximity := 1.0 - smoothstep(4.5 * scale, 12.0, closest.length())
+		goal = goal.lerp(aligned * weight, proximity)
 	# Only align after a control acknowledgement has established our clock.
 	# During a stall, freeze the existing offset along with the playhead.
 	var offset := previous
 	if not _held.is_empty() and _age <= COAST_TICKS:
-		offset = previous.move_toward(previous.lerp(goal, 0.18), 0.08)
+		offset = previous.move_toward(previous.lerp(goal, 0.18), lerpf(0.12, 0.21, closing))
 	_visual_offsets[rival.id] = offset
 	rival.x += offset.x
 	rival.z += offset.y

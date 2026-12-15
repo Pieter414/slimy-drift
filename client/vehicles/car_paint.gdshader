@@ -5,10 +5,19 @@ uniform vec4 paint : source_color = vec4(0.3, 0.6, 1.0, 1.0);
 uniform float braking : hint_range(0.0, 1.0) = 0.0;
 uniform vec2 pivot;
 uniform float attachment_angle = 0.0;
+uniform int livery = 0;
+uniform int sticker = 0;
+uniform int number = 0;
+uniform vec3 badge = vec3(0.0, 0.57, 0.45);
 varying vec2 glazing;
+varying vec4 panel;
 
 void vertex() {
-	if (UV.x > 7.5) {
+	if (UV.x > 8.5) {
+		if (number > 0 || sticker > 0) {
+			VERTEX = vec3(0.0);
+		}
+	} else if (UV.x > 7.5) {
 		float c = cos(attachment_angle);
 		float s = sin(attachment_angle);
 		mat2 rotation = mat2(vec2(c, s), vec2(-s, c));
@@ -16,6 +25,106 @@ void vertex() {
 		NORMAL.xy = rotation * NORMAL.xy;
 	}
 	glazing = vec2(abs(NORMAL.x) > 0.5 ? VERTEX.z : VERTEX.x, VERTEX.y);
+	panel = vec4(VERTEX, abs(NORMAL.x) > 0.70 ? sign(NORMAL.x) : 0.0);
+}
+
+// Paint follows the existing shell in model space. Doors have opposite U
+// directions so both numbers read correctly without another draw call.
+vec3 wrap_color(vec3 base, vec3 p, bool side) {
+	vec3 ink = vec3(0.060, 0.054, 0.18);
+	vec3 white = vec3(1.0, 0.97, 0.85);
+	bool light = dot(base, vec3(0.30, 0.58, 0.12)) > 0.63;
+	vec3 trim = light ? ink : white;
+	float u = side ? p.y - badge.y : p.x;
+	if (livery == 1) {
+		float stripe = abs(abs(u) - 0.145);
+		base = mix(base, trim, 1.0 - smoothstep(0.08, 0.091, stripe));
+	} else if (livery == 2) {
+		float grid = mod(floor(u * 5.0) + floor(p.z * 5.0), 2.0);
+		base = mix(base, mix(ink, white, grid), 1.0 - smoothstep(0.285, 0.305, abs(u)));
+	} else if (livery == 3) {
+		float wave = abs(u + 0.136 * sin(p.z * 4.0 - TIME * 1.6));
+		vec3 sea = mix(vec3(0.07, 0.29, 0.77), vec3(0.2, 1.0, 0.89), smoothstep(0.02, 0.127, wave));
+		base = mix(base, sea, 1.0 - smoothstep(0.144, 0.155, wave));
+		base = mix(base, white, 1.0 - smoothstep(0.011, 0.019, abs(wave - 0.175)));
+	} else if (livery == 4) {
+		float band = fract((p.z - abs(u) * 0.72 - TIME * 0.54) * 1.12);
+		base = mix(base, trim, 1.0 - smoothstep(0.11, 0.14, band));
+		base = mix(base, vec3(1.0, 0.39, 0.13), 1.0 - smoothstep(0.02, 0.037, abs(band - 0.224)));
+	} else if (livery == 5) {
+		float channel = abs(abs(u) - 0.218);
+		float glow = 0.5 + 0.5 * cos(4.1 * p.z - TIME * 2.0);
+		base = mix(base * 0.55, ink, 1.0 - smoothstep(0.07, 0.134, channel));
+		base += vec3(0.12, 0.92, 1.0) * (0.24 + glow) * (1.0 - smoothstep(0.02, 0.093, channel));
+	} else if (livery == 6) {
+		vec3 prism = 0.61 + 0.39 * cos(vec3(0.0, 4.1888, 2.0944) + p.z * 1.84 + u - TIME);
+		float stripe = 1.0 - smoothstep(0.05, 0.068, abs(abs(u) - 0.26));
+		base = mix(prism, base, 0.16 + 0.77 * stripe);
+	} else if (livery == 7) {
+		float foil = 0.5 + 0.5 * cos(p.z * 3.1 - u * 3.3 - TIME * 1.61);
+		vec3 gold = mix(vec3(0.87, 0.425, 0.037), vec3(1.18, 0.96, 0.49), foil);
+		float cut = abs(u) - 0.125 + 0.035 * sin(p.z * 4.0);
+		base = mix(base * 0.36, gold, smoothstep(-0.012, 0.006, cut));
+		base = mix(base, gold, 1.0 - smoothstep(0.008, 0.023, abs(cut + 0.055)));
+	}
+	return base;
+}
+
+// Slanted, seven-segment race lettering. A stock car needs no decal texture.
+float numeral(vec2 q, int digit) {
+	const int digits[10] = int[10](63, 6, 91, 79, 102, 109, 125, 7, 127, 111);
+	int mask = digits[digit];
+	vec2 p = vec2(q.x - 0.087 * q.y, abs(q.y));
+	int upright = q.y > 0.0 ? (p.x > 0.0 ? 2 : 32) : (p.x > 0.0 ? 4 : 16);
+	int crosspiece = p.y < 0.127 ? 64 : (q.y > 0.0 ? 1 : 8);
+	float strokes = 1.0;
+	if ((mask & upright) != 0) {
+		strokes = min(strokes, max(abs(abs(p.x) - 0.118), abs(p.y - 0.127) - 0.091));
+	}
+	if ((mask & crosspiece) != 0) {
+		strokes = min(strokes, max(abs(p.x) - 0.075, abs(p.y - (p.y < 0.127 ? 0.0 : 0.254))));
+	}
+	return 1.0 - smoothstep(0.032, 0.049, strokes);
+}
+
+vec3 door_art(vec3 base, vec2 p) {
+	vec3 paper = vec3(1.0, 0.977, 0.87);
+	vec3 ink = vec3(0.076, 0.06, 0.21);
+	vec3 gold = vec3(1.0, 0.77, 0.08);
+	if (number > 0) {
+		vec2 q = p + vec2(sticker > 0 ? 0.191 : 0.0, 0.0);
+		float radius = number < 10 ? 0.41 : 0.466;
+		float d = length(q);
+		base = mix(base, ink, 1.0 - smoothstep(radius, radius + 0.018, d));
+		base = mix(base, paper, 1.0 - smoothstep(radius - 0.061, radius - 0.043, d));
+		float text = numeral(q - vec2(number >= 10 ? 0.189 : 0.0, 0.0), number % 10);
+		if (number >= 10) {
+			text = max(text, numeral(q + vec2(0.189, 0.0), number / 10));
+		}
+		base = mix(base, ink, text);
+	}
+	if (sticker > 0) {
+		vec2 q = (p - vec2(number > 0 ? 0.666 : 0.0, 0.0)) * (number > 0 ? 1.25 : 1.0);
+		float r = length(q);
+		float a = atan(q.y, q.x + 0.00001);
+		float edge;
+		vec3 fill = gold;
+		if (sticker == 1) {
+			float angle = abs(mod(a - 0.94248, 1.25664) - 0.62832);
+			edge = r * cos(angle - 1.12) - 0.19;
+		} else if (sticker == 2) {
+			float side = q.y >= 0.0 ? 1.0 : -1.0;
+			float t = abs(q.y);
+			edge = max(t - 0.428, abs(q.x * side + 0.117 - 0.71 * t) + 0.49 * t - 0.238);
+			fill = vec3(0.13, 0.93, 1.0);
+		} else {
+			edge = r - 0.324 - 0.093 * sin(a * 5.0);
+			fill = mix(gold, vec3(1.0, 0.24, 0.53), smoothstep(0.105, 0.132, r));
+		}
+		base = mix(base, ink, 1.0 - smoothstep(0.036, 0.054, edge));
+		base = mix(base, fill, 1.0 - smoothstep(-0.01, 0.009, edge));
+	}
+	return base;
 }
 
 // One surface handles pigment, lacquer, glass, lamps and machined metal.
@@ -29,10 +138,12 @@ void fragment() {
 		vec3 accent = luminance > 0.61 ? vec3(0.09, 0.135, 0.23) : vec3(0.907, 0.976, 1.0);
 		base *= accent;
 		ROUGHNESS = 0.45;
-	} else if (UV.x > 5.5) {
+	} else if (UV.x > 5.5 && UV.x < 8.5) {
 		METALLIC = 0.24;
 		SPECULAR = 0.48;
 		ROUGHNESS = 0.36;
+	} else if (UV.x > 8.5) {
+		ROUGHNESS = 0.68;
 	} else if (UV.x > 4.5) {
 		EMISSION = base * (0.48 + 1.5 * braking) + braking * vec3(0.26, 0.025, 0.012);
 	} else if (UV.x > 3.5) {
@@ -52,9 +163,19 @@ void fragment() {
 		SPECULAR = 0.27;
 	} else if (UV.x > 1.5) {
 		base *= paint.rgb;
+		if (livery > 0) {
+			base = wrap_color(base, panel.xyz, abs(panel.w) > 0.5);
+		}
 		EMISSION = base * 0.09 + vec3(0.09, 0.14, 0.18) * edge;
 		ROUGHNESS = 0.38;
 		SPECULAR = 0.42;
+	}
+	// Project over the small trim and sponsor stripes as well as the paint.
+	if ((number > 0 || sticker > 0) && abs(panel.x) > 0.65) {
+		vec2 door = vec2((badge.x - panel.z) * sign(panel.x), panel.y - badge.y) / badge.z;
+		if (abs(door.x) < 1.23 && abs(door.y) < 0.55) {
+			base = door_art(base, door);
+		}
 	}
 	ALBEDO = base * 0.81;
 }

@@ -6,6 +6,7 @@ var _host: Session
 var _partner := Session.new()
 var _errors: Array[String] = []
 var _horns: Array[int] = []
+var _calls := []
 
 
 func _initialize() -> void:
@@ -19,6 +20,7 @@ func _run() -> void:
 	_host.error_received.connect(_errors.append)
 	_partner.error_received.connect(_errors.append)
 	_host.horn_received.connect(_horns.append)
+	_partner.callout_received.connect(func(id, cue): _calls.append([id, cue]))
 	var profile := root.get_node("Profile")
 	profile.persistent = false
 	profile.tutorial_seen = true
@@ -93,6 +95,25 @@ func _run() -> void:
 		return
 	if not await _until("green light", func(): return _host.phase == "racing"):
 		return
+	var radio: Control = race._radio
+	if not radio.is_visible_in_tree() or radio.get_node("Go").get_global_rect().intersects(hud._roles):
+		_fail("radio layout")
+		return
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.index = 3
+	touch.position = radio.get_node("Go").get_global_rect().get_center()
+	root.push_input(touch, true)
+	touch.pressed = false
+	root.push_input(touch, true)
+	if not await _until("touch cue", func(): return _calls == [[1, "go"]] and radio._banner.visible):
+		return
+	if controls.drifting or not controls._touches.is_empty():
+		_fail("radio consumed by driver controls")
+		return
+	_partner.callout("right")
+	if not await _until("remote cue", func(): return radio._banner.text.contains("RIGHT!")):
+		return
 	controls._pointer(0, controls._areas.left.get_center(), true)
 	controls._pointer(1, controls._areas.gas.get_center(), true)
 	if not await _until("local driver", func(): return _host.snapshot.cars[0].steering < 0):
@@ -110,7 +131,7 @@ func _run() -> void:
 		return
 	race.toggle_pause()
 	var panel := race.get_node("%Panel")
-	if panel._crew.get_child_count() != 2:
+	if panel._crew.get_child_count() != 2 or radio.visible:
 		_fail("crew summary")
 		return
 	_partner.set_process(true)

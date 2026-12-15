@@ -39,6 +39,8 @@ type circuit struct {
 	Ramps      []int
 	Landings   []int
 	segments   []segment
+	spacing    float64
+	limits     []float64
 }
 
 type projection struct {
@@ -48,9 +50,9 @@ type projection struct {
 	segment          int
 }
 
-var cars, tracks = readCatalog()
+var cars, tracks, reverseTracks = readCatalog()
 
-func readCatalog() (map[string]*carSpec, map[string]*circuit) {
+func readCatalog() (map[string]*carSpec, map[string]*circuit, map[string]*circuit) {
 	read := func(name string, target any) {
 		raw, err := data.ReadFile("data/" + name + ".json")
 		if err != nil {
@@ -61,11 +63,11 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 		}
 	}
 	var models []carSpec
-	var paths []circuit
+	var paths, backwards []circuit
 	read("cars", &models)
 	read("tracks", &paths)
+	read("reverse", &backwards)
 	cars := make(map[string]*carSpec)
-	tracks := make(map[string]*circuit)
 	for i := range models {
 		m := &models[i]
 		if m.ID == "" || cars[m.ID] != nil || m.Accel <= 0 || m.Turn <= 0 || m.Speed <= 0 ||
@@ -74,6 +76,23 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 		}
 		cars[m.ID] = m
 	}
+	tracks, reverse := circuits(paths), circuits(backwards)
+	if cars[defaultCar] == nil || tracks[defaultTrack] == nil {
+		panic("catalog has no default car or circuit")
+	}
+	if len(tracks) != len(reverse) {
+		panic("mismatched reverse course count")
+	}
+	for id := range tracks {
+		if reverse[id] == nil {
+			panic("missing reverse course " + id)
+		}
+	}
+	return cars, tracks, reverse
+}
+
+func circuits(paths []circuit) map[string]*circuit {
+	tracks := make(map[string]*circuit)
 	for i := range paths {
 		path := &paths[i]
 		if path.ID == "" || tracks[path.ID] != nil || path.HalfWidth < 4 ||
@@ -110,6 +129,7 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 				panic(fmt.Sprintf("zero length segment %d on %s", j, path.ID))
 			}
 			slope := (q[1] - p[1]) / length
+			path.spacing += length
 			path.segments = append(path.segments, segment{
 				start: start, delta: delta, tangent: delta.mul(1 / length), lengthSquared: delta.dot(delta),
 				height: p[1], rise: q[1] - p[1], slope: slope, roadAccel: gradeAcceleration(slope),
@@ -122,12 +142,11 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 				path.segments[k].roadAccel = 0
 			}
 		}
+		path.spacing /= float64(len(path.Points))
+		path.limits = path.speedPlan()
 		tracks[path.ID] = path
 	}
-	if cars[defaultCar] == nil || tracks[defaultTrack] == nil {
-		panic("catalog has no default car or circuit")
-	}
-	return cars, tracks
+	return tracks
 }
 
 func (c *circuit) grid(id int) body {

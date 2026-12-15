@@ -2,10 +2,17 @@ extends RefCounted
 
 const Data := preload("res://client/game/catalog.gd")
 const Crew := preload("res://client/game/crew.gd")
-const VERSION := 4
+const Style := preload("res://client/game/driver_style.gd")
+const VERSION := 5
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const MAX_PLAYERS := Crew.MAX_PLAYERS
+const MAX_BOTS := Crew.MAX_CARS - 1
+const MAX_GRID_ID := MAX_PLAYERS + MAX_BOTS
+const MAX_STYLE := Style.MAX_STYLE
+const CALLOUTS := ["go", "brake", "left", "right"]
+const ROUNDS := [1, 3, 5, 10]
 const MAX_TIME_MS := 5 * 360_000
+const AWARDS := ["contacts", "airtime_ms", "victims", "honks", "drift_ms", "comeback"]
 const ERROR_MESSAGES := {
 	"invalid_name": "Use a name with 1 to 16 characters.",
 	"invalid_code": "Enter the six letters or numbers in the room code.",
@@ -26,9 +33,11 @@ const ERROR_MESSAGES := {
 	"invalid_car": "Choose another car or paint.",
 	"invalid_track": "Choose a different circuit.",
 	"invalid_crew": "Check the teams and split each car's controls evenly.",
+	"invalid_options": "Review the bots and race rules, then apply again.",
+	"no_votes": "Vote for a circuit first.",
 	"settings_changed": "Race settings changed. Review the setup and ready up again.",
 	"host_only": "Only the host can do that.",
-	"players_needed": "Invite at least one other driver.",
+	"players_needed": "Invite a driver or add bots in Race rules.",
 	"not_ready": "Wait until everyone is ready.",
 	"wrong_phase": "This action is unavailable right now.",
 }
@@ -45,10 +54,64 @@ static func valid_code(code: String) -> bool:
 
 static func valid_id(value: Variant) -> bool:
 	# Godot parses JSON numbers as floats even when the server sends integers.
+	return _whole(value, 1, MAX_PLAYERS)
+
+
+static func valid_options(options: Dictionary) -> bool:
 	return (
-		(value is float or value is int)
-		and value >= 1 and value <= MAX_PLAYERS and value == int(value)
+		_whole(options.get("rounds"), 1, 10) and int(options.rounds) in ROUNDS
+		and _whole(options.get("bots"), 0, MAX_BOTS)
+		and _whole(options.get("level", 1), 0, 2)
+		and _whole(options.get("mods"), 0, 255) and options.get("swap") is bool
 	)
+
+
+static func valid_vote(track: Variant) -> bool:
+	return track is String and (track in ["", "random"] or track in Data.tracks)
+
+
+static func _valid_driver(driver: Variant, low: int, high: int) -> bool:
+	if (
+		driver is not Dictionary or not _whole(driver.get("id"), low, high)
+		or driver.get("name") is not String or driver.name.is_empty() or driver.name.length() > 16
+		or not Data.cars.has(driver.get("car"))
+		or not _whole(driver.get("paint"), 0, Data.PAINTS.size() - 1)
+		or not _whole(driver.get("style", 0), 0, MAX_STYLE)
+	):
+		return false
+	driver.id = int(driver.id)
+	driver.paint = int(driver.paint)
+	driver.style = int(driver.get("style", 0))
+	return true
+
+
+static func _valid_cup(message: Dictionary) -> bool:
+	var standings: Variant = message.get("standings", [])
+	var played: Variant = message.get("played", [])
+	if (
+		not _whole(message.get("round"), 1, int(message.rounds))
+		or standings is not Array or standings.size() > MAX_GRID_ID
+		or played is not Array or played.size() > message.rounds
+	):
+		return false
+	for route in played:
+		if not Data.tracks.has(route):
+			return false
+	var seen := {}
+	for entry in standings:
+		if (
+			entry is not Dictionary or not _whole(entry.get("id"), 1, MAX_GRID_ID)
+			or int(entry.id) in seen or entry.get("name") is not String
+			or entry.name.is_empty() or entry.name.length() > 16
+			or not _whole(entry.get("points"), 0, int(message.rounds) * 25)
+			or not _whole(entry.get("wins"), 0, int(message.rounds))
+		):
+			return false
+		entry.id = int(entry.id)
+		entry.points = int(entry.points)
+		entry.wins = int(entry.wins)
+		seen[entry.id] = true
+	return true
 
 
 static func valid_room(message: Dictionary, local_id: int) -> bool:
@@ -64,6 +127,15 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 		or message.get("mode") not in Crew.MODES or message.get("adaptive") is not bool
 		or message.capacity > Crew.capacity(message.mode)
 		or not _whole(message.get("revision"), 0, 2147483647)
+		or not valid_options(message) or not _valid_cup(message)
+	):
+		return false
+	var watchers: Variant = message.get("watchers", [])
+	var bots: Variant = message.get("grid", [])
+	if (
+		watchers is not Array or message.players.size() + watchers.size() > message.capacity
+		or (message.phase == "lobby" and not watchers.is_empty())
+		or bots is not Array or bots.size() > message.bots
 	):
 		return false
 
@@ -73,28 +145,34 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 	if message.mode == "classic" and highest_id == Crew.MAX_CARS:
 		highest_id = MAX_PLAYERS
 	var occupied := {}
-	for player in message.players:
+	for player in message.players + watchers:
 		if (
-			player is not Dictionary or not valid_id(player.get("id"))
-			or player.id > highest_id or int(player.id) in occupied
-			or player.get("name") is not String
-			or player.name.is_empty() or player.name.length() > 16
+			not _valid_driver(player, 1, highest_id) or player.id in occupied
 			or player.get("ready") is not bool or player.get("online") is not bool
-			or not Data.cars.has(player.get("car"))
-			or not _whole(player.get("paint"), 0, Data.PAINTS.size() - 1)
 			or not valid_id(player.get("team"))
 			or not _whole(player.get("controls"), 1, Crew.ALL)
+			or not valid_vote(player.get("vote", ""))
 		):
 			return false
-		player.id = int(player.id)
-		player.paint = int(player.paint)
 		player.team = int(player.team)
 		player.controls = int(player.controls)
 		occupied[player.id] = player.online
-	return (
-		occupied.get(local_id, false) and occupied.get(int(message.host), false)
-		and Crew.valid(message.mode, message.players)
-	)
+	if (
+		not occupied.get(local_id, false) or not occupied.get(int(message.host), false)
+		or not Crew.valid(message.mode, message.players)
+	):
+		return false
+	for watcher in watchers:
+		if watcher.ready or watcher.team != watcher.id or watcher.controls != Crew.ALL:
+			return false
+	var human_cars := Crew.sizes(message.mode, message.players.size()).size()
+	if bots.size() != mini(int(message.bots), Crew.MAX_CARS - human_cars):
+		return false
+	for bot in bots:
+		if not _valid_driver(bot, MAX_PLAYERS + 1, MAX_GRID_ID) or bot.id in occupied:
+			return false
+		occupied[bot.id] = true
+	return true
 
 
 static func _whole(value: Variant, low: int, high: int) -> bool:
@@ -127,7 +205,7 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 	var places := 0
 	for car in frame.cars:
 		if (
-			car is not Dictionary or not valid_id(car.get("id")) or int(car.id) in occupied
+			car is not Dictionary or not _whole(car.get("id"), 1, MAX_GRID_ID) or int(car.id) in occupied
 			or car.get("braking") is not bool or car.get("offroad") is not bool
 			or not _whole(car.get("lap"), 1, 5) or not _whole(car.get("gate"), 0, 7)
 			or not _whole(car.get("checkpoint"), 0, 7) or not _whole(car.get("place"), 1, frame.cars.size())
@@ -135,7 +213,9 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 			or not _whole(car.get("recoveries"), 0, 2147483647)
 			or not _whole(car.get("finish_ms"), -1, MAX_TIME_MS)
 			or (frame.phase == "results" and car.finish_ms == 0)
-			or not _whole(car.get("seq"), 0, 2147483647) or car.seq != frame.acks[int(car.id) - 1]
+			or not _whole(car.get("seq"), 0, 2147483647)
+			or car.seq != (frame.acks[int(car.id) - 1] if car.id <= MAX_PLAYERS else 0)
+			or not _whole(car.get("swap_tick", 0), 0, 2147483647)
 			or not _whole(car.get("held"), 0, Crew.RECOVER - 1) or car.get("handbrake") is not bool
 		):
 			return false
@@ -168,6 +248,14 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 		car.recoveries = int(car.recoveries)
 		car.seq = int(car.seq)
 		car.held = held
+		car.swap_tick = int(car.get("swap_tick", 0))
+		if car.swap_tick and (car.swap_tick < frame.tick or car.swap_tick > frame.tick + 180):
+			return false
+		if frame.phase == "results":
+			for key in AWARDS:
+				if not _whole(car.get(key, 0), 0, MAX_TIME_MS):
+					return false
+				car[key] = int(car.get(key, 0))
 		places |= 1 << car.place
 		occupied[car.id] = true
 	return true

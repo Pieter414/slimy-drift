@@ -6,6 +6,7 @@ const GATES := 8
 const LANDING_MARKS := 6
 
 var id: String
+var reverse: bool
 var half_width: float
 var count: int
 var ramp_starts := PackedInt32Array()
@@ -19,6 +20,7 @@ var _flat := PackedVector2Array()
 
 func _init(track: Dictionary) -> void:
 	id = track.id
+	reverse = track.get("reverse", false)
 	half_width = track.half_width
 	ramp_starts = PackedInt32Array(track.ramp_starts)
 	ramps = PackedInt32Array(track.ramps)
@@ -79,6 +81,8 @@ func landing_step(index: int) -> int:
 
 func is_pier(index: int) -> bool:
 	var t := float(posmod(index, count)) / count
+	if reverse:
+		t = 1.0 - t
 	return id == "tide" and not is_gap(index, 9) and (
 		(t > .245 and t < .34) or (t > .59 and t < .705) or (t > .84 and t < .91)
 	)
@@ -87,7 +91,8 @@ func is_pier(index: int) -> bool:
 func viaduct(index: int) -> bool:
 	var i := posmod(index, count)
 	if id == "amalfi":
-		return i >= ramps[2] - 15 and i < landings[2] + 17
+		var k := 1 if reverse else 2
+		return i >= ramps[k] - 15 and i < landings[k] + (11 if reverse else 17)
 	var p := points[i]
 	return id == "neon" or (id == "paris" and p.x > 16. and p.x < 108.)
 

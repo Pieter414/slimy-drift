@@ -84,7 +84,7 @@ size_flags_vertical = 4
 [node name="Options" type="VBoxContainer" parent="Stage/Layout/Setup"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 9
+theme_override_constants/separation = 7
 
 [node name="CourseHeader" type="Label" parent="Stage/Layout/Setup/Options"]
 unique_name_in_owner = true
@@ -196,6 +196,14 @@ mouse_default_cursor_shape = 2
 text = "Join"
 icon = ExtResource("8_arrow")
 icon_alignment = 2
+
+[node name="JoinHint" type="Label" parent="Stage/Layout/Card/Body/Entry"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+theme_override_font_sizes/font_size = 16
+text = "Race underway? Watch now and drive next round."
+horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="Room" type="VBoxContainer" parent="Stage/Layout/Card/Body"]
 unique_name_in_owner = true

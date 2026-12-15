@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, depth_draw_never;
 uniform float now;
+uniform vec4 ink : source_color = vec4(0.045, 0.041, 0.1, 1.0);
 varying float rubber;
 
 void vertex() {
@@ -9,7 +10,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = vec3(0.045, 0.041, 0.1);
+	ALBEDO = ink.rgb;
 	float edge = smoothstep(0.0, 0.09, min(UV.x, 1.0 - UV.x));
 	float grooves = 0.89 + 0.11 * cos(UV.x * 31.416);
 	ALPHA = rubber * edge * grooves;

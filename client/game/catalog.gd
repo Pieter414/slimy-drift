@@ -16,11 +16,13 @@ const ROUTES := {
 	"tide": "Harbor bends", "mesa": "Canyon esses", "grove": "Alpine hairpins",
 	"neon": "Tokyo expressway", "sakura": "Blossom switchbacks", "paris": "Paris riverbanks",
 	"fuji": "Snowbound shrines", "bali": "Temple beaches", "monaco": "Marina hairpins",
-	"amalfi": "Cliffside villages",
+	"amalfi": "Cliffside villages", "aurora": "Arctic fishing ports",
+	"caldera": "Volcano switchbacks",
 }
 static var cars: Dictionary = {}
 static var maxima: Dictionary = {}
 static var tracks: Dictionary = {}
+static var reversed: Dictionary = {}
 
 
 static func _static_init() -> void:
@@ -28,7 +30,17 @@ static func _static_init() -> void:
 		cars[car.id] = car
 		for key in ["speed", "accel", "turn", "grip", "mass"]:
 			maxima[key] = maxf(maxima.get(key, 0.0), car[key])
-	for track in _definitions("tracks"):
+	_load_routes("tracks", tracks, false)
+	_load_routes("reverse", reversed, true)
+
+
+static func route(id: String, reverse := false) -> Dictionary:
+	return reversed[id] if reverse else tracks[id]
+
+
+static func _load_routes(kind: String, target: Dictionary, reverse: bool) -> void:
+	for track in _definitions(kind):
+		track.reverse = reverse
 		var path := PackedVector2Array()
 		var heights := PackedFloat32Array()
 		for p in track.points:
@@ -53,7 +65,7 @@ static func _static_init() -> void:
 		# Separate records when the rules, course or playable engines change.
 		var layout := [track.points, track.half_width, track.ramp_starts, track.ramps, track.landings, cars]
 		track.record_id = "%s_ice5_%08x" % [track.id, hash(layout)]
-		tracks[track.id] = track
+		target[track.id] = track
 
 
 static func _definitions(kind: String) -> Array:

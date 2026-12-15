@@ -1,9 +1,20 @@
 package main
 
 import (
+	"maps"
 	"math"
 	"testing"
 )
+
+// Reversed courses have their own launch ramps and landing geometry.
+// Exercise both directions against the same driving and physics criteria.
+func allRoutes() map[string]*circuit {
+	routes := maps.Clone(tracks)
+	for id, track := range reverseTracks {
+		routes[id+"/reverse"] = track
+	}
+	return routes
+}
 
 func TestForwardAndReverse(t *testing.T) {
 	for id, model := range cars {
@@ -32,7 +43,7 @@ func TestForwardAndReverse(t *testing.T) {
 }
 
 func TestRoadGravity(t *testing.T) {
-	for name, track := range tracks {
+	for name, track := range allRoutes() {
 		for i, road := range track.segments {
 			artificial := false
 			for j, start := range track.RampStarts {
@@ -221,7 +232,7 @@ func approach(ramp segment, speed float64) body {
 }
 
 func TestLaunchAndLanding(t *testing.T) {
-	for id, track := range tracks {
+	for id, track := range allRoutes() {
 		for index, lip := range track.Ramps {
 			for _, speed := range []float64{21, 25, 37.5, 45} {
 				ramp := track.segments[lip]
@@ -257,7 +268,7 @@ func TestLaunchAndLanding(t *testing.T) {
 }
 
 func TestTakeoffAssist(t *testing.T) {
-	for name, track := range tracks {
+	for name, track := range allRoutes() {
 		for i, lip := range track.Ramps {
 			ramp := track.segments[lip]
 			bank := track.segments[track.Landings[i]]
@@ -300,7 +311,7 @@ func TestTakeoffAssist(t *testing.T) {
 }
 
 func TestShortJumpsFallAndRecover(t *testing.T) {
-	for id, track := range tracks {
+	for id, track := range allRoutes() {
 		for index, lip := range track.Ramps {
 			landing := track.segments[track.Landings[index]]
 			stride := len(track.segments) / gateCount
@@ -503,7 +514,7 @@ func testDriver(d *racer, track *circuit, limits []float64) controls {
 // Exercise the server's normal tick, gate, gravity and recovery code.
 // The driver only updates controls at the client's 20 Hz send rate.
 func TestCircuitsAreDrivable(t *testing.T) {
-	for name, track := range tracks {
+	for name, track := range allRoutes() {
 		limits := testSpeedPlan(track)
 		for id, model := range cars {
 			t.Run(name+"/"+id, func(t *testing.T) {
@@ -538,7 +549,7 @@ func TestCircuitsAreDrivable(t *testing.T) {
 // Starting from rest after a missed jump must leave enough run-up for
 // every car. Use the actual recovery pose and the same driver as the lap.
 func TestJumpsAfterCheckpointReset(t *testing.T) {
-	for name, track := range tracks {
+	for name, track := range allRoutes() {
 		limits := testSpeedPlan(track)
 		stride := len(track.segments) / gateCount
 		for id, model := range cars {

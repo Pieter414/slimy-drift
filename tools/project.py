@@ -16,10 +16,30 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
-OFFLINE = ("network", "net_motion", "crew", "balance", "vehicles", "audio",
-           "touch", "gamepad", "road_clearance", "solo", "play", "presentation", "race_features")
-ONLINE = ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "online_race",
-          "spectate_online")
+# These groups are also the Actions matrix. Local "check" runs the same
+# tests in one checkout and shares one temporary server across online groups.
+CLIENT = (
+    "network", "net_motion", "crew", "balance", "vehicles", "audio", "garage",
+    "updates", "weather", "split_screen", "tape", "replay_library", "results",
+    "touch", "gamepad", "play", "presentation", "race_features", "festival",
+)
+ROAD = ("road_surface", "road_clearance")
+ROOMS = {
+    "lobby": ("multiplayer", "lobby", "room_play", "shared_race", "crew_play"),
+    "party": ("party_online", "watch_party"),
+    "race": ("online_race",),
+    "spectating": ("spectate_online",),
+}
+SOLO_SHARDS = 3
+SOLO = tuple(f"solo-{i + 1}" for i in range(SOLO_SHARDS))
+GROUPS = ("server", "client", "roads", *ROOMS, *SOLO)
+OFFLINE = (*CLIENT, *ROAD, "solo")
+ONLINE = tuple(name for group in ROOMS.values() for name in group)
+
+
+def matrix():
+    return [{"suite": group, "needs_go": group == "server" or group in ROOMS}
+            for group in GROUPS]
 
 
 def run(*args, timeout=180, capture=False):
@@ -89,7 +109,7 @@ def room_server():
                 process.wait()
 
 
-def check(race):
+def check_server(race):
     files = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "server").rglob("*.go"))
     pending = run("gofmt", "-l", *files, capture=True).stdout
     if pending:
@@ -98,13 +118,28 @@ def check(race):
     run("go", "-C", "server", "vet", "./...")
     flags = ["-race"] if race else []
     run("go", "-C", "server", "test", "-count=1", "-cover", *flags, "./...", timeout=540)
-    godot("--quit-after", "5")
-    for name in OFFLINE:
-        godot("--script", f"res://tests/{name}.gd", timeout=480 if name == "solo" else 150)
-    with room_server():
-        for name in ONLINE:
-            godot("--script", f"res://tests/{name}.gd", timeout=300 if name in ("online_race", "spectate_online") else 150)
-    print("All checks passed.")
+
+
+
+def check(race, group="all"):
+    if group in ("all", "server"):
+        check_server(race)
+    if group in ("all", "client"):
+        godot("--quit-after", "5")
+        for name in CLIENT:
+            godot("--script", f"res://tests/{name}.gd")
+    if group in ("all", "roads"):
+        for name in ROAD:
+            godot("--script", f"res://tests/{name}.gd", timeout=300)
+    if group == "all" or group in SOLO:
+        shard = [] if group == "all" else ["--", str(SOLO.index(group)), str(SOLO_SHARDS)]
+        godot("--script", "res://tests/solo.gd", *shard, timeout=540)
+    if group == "all" or group in ROOMS:
+        with room_server():
+            for name in (ONLINE if group == "all" else ROOMS[group]):
+                timeout = 300 if name in ("online_race", "spectate_online") else 150
+                godot("--script", f"res://tests/{name}.gd", timeout=timeout)
+    print(f"Checks passed ({group}).")
 
 
 def check_package(preset):
@@ -125,9 +160,10 @@ def check_package(preset):
     # Packed resource paths are present in the PCK's unencrypted file index.
     tracks = json.loads((ROOT / "server/data/tracks.json").read_text(encoding="utf-8"))
     cars = json.loads((ROOT / "server/data/cars.json").read_text(encoding="utf-8"))
-    required = ["client/boot.png", "server/data/cars.json", "server/data/tracks.json",
+    required = ["client/boot.png", "server/data/cars.json", "server/data/tracks.json", "server/data/reverse.json",
                 "client/GODOT_LICENSE.txt", "client/ui/fonts/OFL.txt", "default_bus_layout.tres"]
     required.extend(f"client/world/baked/{track['id']}.scn" for track in tracks)
+    required.extend(f"client/world/baked/{track['id']}_reverse.scn" for track in tracks)
     required.extend(f"client/world/previews/{track['id']}.png.import" for track in tracks)
     required.extend(f"client/audio/{track['id']}.ogg.import" for track in tracks)
     required.append("client/audio/menu.ogg.import")
@@ -171,15 +207,21 @@ def export(presets):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     tasks = parser.add_subparsers(dest="command", required=True)
+    tasks.add_parser("matrix", help="Print the Actions test groups as JSON")
     tasks.add_parser("prepare", help="Import resources and bake circuit scenes")
     checks = tasks.add_parser("check", help="Verify the server, scenes and a full multiplayer race")
+    checks.add_argument("--group", choices=("all", *GROUPS), default="all",
+                        help="Run a single independent Actions job locally")
     checks.add_argument("--race", action="store_true", help="Enable Go's data race detector")
     builds = tasks.add_parser("export", help="Build using installed Godot export templates")
     builds.add_argument("presets", nargs="+", choices=PRESETS)
     args = parser.parse_args()
+    if args.command == "matrix":
+        print(json.dumps(matrix(), separators=(",", ":")))
+        return
     prepare()
     if args.command == "check":
-        check(args.race)
+        check(args.race, args.group)
     if args.command == "export":
         export(args.presets)
 

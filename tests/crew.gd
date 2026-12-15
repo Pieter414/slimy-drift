@@ -26,6 +26,7 @@ func _run() -> void:
 	_groups()
 	_roles()
 	_commands()
+	_radio()
 	_conflicts()
 	_prediction()
 	if not _failed:
@@ -135,10 +136,66 @@ func _commands() -> void:
 	session.free()
 
 
+func _radio() -> void:
+	var session := Link.new()
+	session._receive({"v": Session.Protocol.VERSION, "type": "welcome", "id": 2, "token": "test"})
+	session._receive(_room())
+	var radio = load("res://client/ui/crew_radio.gd").new()
+	root.add_child(radio)
+	radio.setup(session)
+	var driver := {"swap_tick": 800, "finish_ms": 0}
+	var frame := {"phase": "racing", "tick": 620}
+	radio.update_driver(driver, frame, true)
+	_check(radio.visible and radio._swap.visible and radio._swap.text.contains(Crew.label(25))
+		and radio._swap_count == 3, "Preview partner's controls three seconds before the handoff")
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_2
+	root.push_input(key, true)
+	root.push_input(key, true)
+	_check(session.sent == [{"type": "call", "cue": "go"}], "Keyboard callout and cooldown")
+	session._next_call_ms = 0
+	var stick := InputEventJoypadMotion.new()
+	stick.axis = JOY_AXIS_RIGHT_X
+	stick.axis_value = -0.98
+	root.push_input(stick, true)
+	session._next_call_ms = 0
+	root.push_input(stick, true)
+	_check(session.sent.size() == 2 and session.sent.back().cue == "left", "One call per stick flick")
+	var profile := root.get_node("Profile")
+	profile.touch = 1
+	profile.keys.gas = KEY_2
+	radio._layout()
+	root.push_input(key, true)
+	_check(session.sent.size() == 2, "Skip rebound keyboard controls")
+	var finger := InputEventScreenTouch.new()
+	finger.pressed = true
+	finger.position = radio.get_node("Brake").get_global_rect().get_center()
+	root.push_input(finger, true)
+	_check(session.sent.size() == 3 and session.sent.back().cue == "brake", "Touch callout")
+	session._receive({"v": Session.Protocol.VERSION, "type": "call", "id": 6, "cue": "right"})
+	_check(radio._banner.visible and radio._banner.text.contains("RIGHT!"), "Show private crew callouts")
+	session._receive(_room(false))
+	frame.tick = 745
+	radio.update_driver(driver, frame, true)
+	_check(radio._swap.text.contains("all controls") and radio._swap_count == 1, "Swap after disconnect")
+	driver.finish_ms = 10
+	radio.update_driver(driver, frame, true)
+	_check(not radio.visible and not radio._banner.visible, "Finish hides calls")
+	radio.update_local(driver, frame, true, ["P1 Gas", "P2 Left"])
+	_check(radio._swap.visible and not radio.get_node("Go").visible, "Local swap has no online cues")
+	frame.tick = 800
+	radio.update_local(driver, frame, true, ["P1 Gas", "P2 Left"])
+	_check(not radio.visible, "Swap countdown ends on schedule")
+	radio.free()
+	session.free()
+
+
 func _room(online := true) -> Dictionary:
 	return {
 		"v": Session.Protocol.VERSION, "type": "room", "phase": "racing", "code": "ABC234",
 		"mode": "pairs", "adaptive": true, "revision": 5, "host": 2, "track": "tide", "laps": 1,
+		"bots": 0, "round": 1, "rounds": 1, "mods": 0, "swap": false,
 		"capacity": 8, "players": [
 			{"id": 2, "team": 6, "controls": 38, "ready": true, "online": true,
 				"name": "Left", "car": "comet", "paint": 1},

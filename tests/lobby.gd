@@ -48,6 +48,8 @@ func _run() -> void:
 	if visitor.get_node("%PlayerName").text != "Guest" or visitor.get_node("%You").visible:
 		_fail("guest row identity")
 		return
+	if not await _room_tools():
+		return
 	await _click("%Ready")
 	if not await _until("ready button updates", func(): return ready.text == "Unready"):
 		return
@@ -90,6 +92,73 @@ func _run() -> void:
 	quit(0)
 
 
+func _room_tools() -> bool:
+	await _press(_lobby._rules)
+	var picker: Control = _lobby._page
+	if not picker or not picker.editable or picker._swap.visible:
+		_fail("host opens a private Classic rule draft")
+		return false
+	await _press(picker._random)
+	if picker._draft.mods == 0 or _local.options.mods != 0:
+		_fail("preview random modifiers before applying")
+		return false
+	await _press(picker._clear)
+	await _press(picker._cards[0])
+	await _press(picker._mode.get_node("Next"))
+	await _press(picker._counts.get_node("Previous"))
+	await _press(picker._level.get_node("Next"))
+	await _press(picker._apply)
+	var changed := func():
+		return _guest.options.mods == 1 and _guest.options.level == 2 and _guest.cup.rounds == 3 \
+			and _local.cars().size() == 10 and _guest.bots.size() == 8
+	if not await _until("server clamps nine bots to eight and publishes rules", changed):
+		return false
+	await _press(_lobby._cup)
+	var gp: Control = _lobby._page
+	if not gp or gp._schedule.get_child_count() != 3 or gp._restart.visible:
+		_fail("GP preview before round one")
+		return false
+	_lobby.back()
+	await _press(_lobby._garage)
+	var garage: Control = _lobby._page
+	if not garage or garage._buttons.size() != 10:
+		_fail("preview all room cars")
+		return false
+	_lobby.gamepad_cycle(1)
+	if garage._current != _guest.player_id or not garage._title.text.contains("Bison"):
+		_fail("inspect guest car by controller")
+		return false
+	_guest.choose_car("pip", 8, 256)
+	if not await _until("live loadout", func(): return garage._shown == ["pip", 8, 256]):
+		return false
+	_guest.choose_car("bison", 4)
+	if not await _until("restore guest car", func(): return garage._shown == ["bison", 4, 0]):
+		return false
+	_lobby.back()
+	await _press(_lobby._vote)
+	var ballot: Control = _lobby._page
+	await _press(ballot._random)
+	if not await _until("random ballot", func(): return ballot._your_vote == "random"):
+		return false
+	await _press(ballot._withdraw)
+	if not await _until("withdraw vote", func(): return ballot._your_vote == ""):
+		return false
+	_guest.vote("bali")
+	await _press(ballot._cards.bali)
+	if not await _until("two voters", func(): return ballot._cards.bali.get_node("Count").text == "2"):
+		return false
+	await _press(ballot._tally)
+	if not await _until("use winning circuit", func(): return _local.track_id == "bali" and _guest.track_id == "bali"):
+		return false
+	await _press(_lobby._rules)
+	picker = _lobby._page
+	await _press(picker._mode.get_node("Previous"))
+	await _press(picker._counts.get_node("Next"))
+	await _press(picker._clear)
+	await _press(picker._apply)
+	return await _until("return to single race", func(): return _guest.cup.rounds == 1 and _local.bots.is_empty())
+
+
 func _crew_setup(ready: Button) -> bool:
 	var ping: Label = _lobby.get_node("%Ping")
 	if not await _until("room ping", func(): return _local.ping_ms >= 0 and ping.text.ends_with(" ms")):
@@ -103,6 +172,12 @@ func _crew_setup(ready: Button) -> bool:
 	var next: Button = _lobby._mode.get_node("Next")
 	await _press(next)
 	if not await _until("pair mode", func(): return _local.mode == "pairs" and _guest.mode == "pairs"):
+		return false
+	await _press(_lobby._rules)
+	var rules: Control = _lobby._page
+	await _press(rules._swap)
+	await _press(rules._apply)
+	if not await _until("hot swap", func(): return _guest.options.swap and _local.options.swap):
 		return false
 	var editor := _lobby.get_node("%CrewEditor")
 	await _press(_lobby._crews)

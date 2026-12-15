@@ -1,5 +1,9 @@
 extends RefCounted
-## Local circuit simulation. A zero-rival grid is a time trial.
+## Offline simulation shared by time trials, couch play and championships.
+## Emit real samples even when fast-forwarding after the last local finisher.
+signal sample(frame: Dictionary)
+const Rules := preload("res://client/game/rules.gd")
+const Crew := preload("res://client/game/crew.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Pilot := preload("res://client/driving/pilot.gd")
@@ -21,6 +25,10 @@ var track: Dictionary
 var laps: int
 var adaptive := false
 var fast_finish := false
+var mods := 0
+var human_count := 1
+var _drift: Array[bool] = []
+var _swap := false
 var _pilots: Array[Pilot] = []
 var _inputs: Array[Vector2] = []
 var _models: Array[Dictionary] = []
@@ -29,34 +37,54 @@ var _frame_limit: int
 
 
 func _init(
-	circuit: Dictionary, count: int, driver: Dictionary, rivals: int, difficulty: int, catch_up := true
+	circuit: Dictionary, count: int, driver: Dictionary, rivals: int, difficulty: int, catch_up := true,
+	options: Dictionary = {}, extra_drivers: Array[Dictionary] = []
 ) -> void:
 	track = circuit
-	adaptive = catch_up and rivals > 0
+	mods = options.get("mods", 0)
+	_swap = options.get("swap", false)
+	human_count = extra_drivers.size() + 1
+	rivals = clampi(rivals, 0, Crew.MAX_CARS - human_count)
+	adaptive = catch_up and (rivals > 0 or human_count > 1)
 	laps = count
 	_path = track.path
 	_frame_limit = COUNTDOWN + laps * LAP_SECONDS * 60
-	players.append(driver)
+	players.append(driver.duplicate())
+	for other in extra_drivers:
+		players.append(other.duplicate())
 	var models := Data.cars.keys()
 	models.erase(driver.car)
 	# Each circuit brings a different lineup, reproducible in headless tests.
 	var first := 3 * Data.tracks.keys().find(track.id)
 	var limits := Pilot.speed_plan(track) if rivals > 0 else PackedFloat32Array()
-	for i in mini(rivals, NAMES.size()):
+	for i in rivals:
+		var id := players.size() + 1
 		var model_id: String = models[posmod(first + i, models.size())]
 		players.append({
-			"id": i + 2, "name": NAMES[i], "car": model_id,
+			"id": id, "name": NAMES[i], "car": model_id,
 			"paint": int(Data.cars[model_id].paint), "online": true,
 		})
-		_pilots.append(Pilot.new(i + 2, difficulty, track, limits))
+		_pilots.append(Pilot.new(id, difficulty, track, limits))
+	if mods & Rules.GARAGE:
+		var choices := Data.cars.keys()
+		choices.shuffle()
+		for p in players:
+			p.car = choices.pop_back()
+			p.paint = int(Data.cars[p.car].paint)
 	for p in players:
 		var s := Drive.grid(_path, p.id, track)
 		s.near = Drive.nearest(s, _path)
 		# Match every solo rival's engine to the player's choice. Keep its
 		# own chassis, steering, mass and tires. Never modify the catalog.
 		var model: Dictionary = Data.cars[p.car].duplicate()
-		model.speed = Data.cars[driver.car].speed
-		model.accel = Data.cars[driver.car].accel
+		if p.id > human_count:
+			model.speed = Data.cars[players[0].car].speed
+			model.accel = Data.cars[players[0].car].accel
+		s.worst = 1
+		s.comeback = 0
+		s.swap_tick = 0
+		s.retired_tick = 0
+		_drift.append(false)
 		s.mass = model.mass
 		s.assist = 0.0
 		_inputs.append(Vector2.ZERO)
@@ -65,9 +93,14 @@ func _init(
 	frame.cars = cars
 
 
-func reset_car() -> void:
-	if frame.phase == "racing" and cars[0].finish_ms == 0:
-		Drive.reset_car(cars[0], track)
+func set_local(index: int, axes: Vector2, drift: bool) -> void:
+	_inputs[index] = axes
+	_drift[index] = drift
+
+
+func reset_car(index := 0) -> void:
+	if frame.phase == "racing" and cars[index].finish_ms == 0:
+		Drive.reset_car(cars[index], track)
 
 
 func skip_intro() -> void:
@@ -86,6 +119,7 @@ func step(axes: Vector2, drift: bool) -> void:
 			frame.phase = "countdown"
 		elif frame.tick == COUNTDOWN:
 			frame.phase = "racing"
+			sample.emit(frame)
 		return
 	# After the player finishes, keep computing real AI lap times at the same
 	# fixed timestep. On slower devices, yield to rendering between batches.
@@ -96,10 +130,6 @@ func step(axes: Vector2, drift: bool) -> void:
 		_advance(axes, drift)
 		if frame.phase == "results" or (steps > 1 and Time.get_ticks_usec() >= deadline):
 			break
-	var ranked := cars.duplicate()
-	ranked.sort_custom(_ahead)
-	for i in ranked.size():
-		ranked[i].place = i + 1
 
 
 func _tick_clock() -> void:
@@ -115,23 +145,24 @@ func _advance(axes: Vector2, drift: bool) -> void:
 	if adaptive:
 		Balance.update(cars)
 	# Let all drivers choose their line before any car moves this tick.
-	_inputs[0] = axes
-	for i in range(1, cars.size()):
+	set_local(0, axes, drift)
+	for i in range(human_count, cars.size()):
 		if cars[i].finish_ms == 0:
-			_inputs[i] = _pilots[i - 1].input_for(cars[i], _models[i], STEP, cars)
+			_inputs[i] = _pilots[i - human_count].input_for(cars[i], _models[i], STEP, cars)
 	for i in cars.size():
 		var s := cars[i]
 		if s.finish_ms != 0:
 			continue
 		s.throttle = _inputs[i].y
-		Drive.step(s, Balance.tuned(_models[i], s.assist), _inputs[i].y, _inputs[i].x, i == 0 and drift, STEP)
+		s.handbrake = _drift[i]
+		Drive.step(s, Balance.tuned(_models[i], s.assist), _inputs[i].y, _inputs[i].x,
+			_drift[i], STEP, mods, frame.tick - COUNTDOWN)
 	for i in cars.size():
 		if cars[i].finish_ms != 0:
 			continue
 		for j in range(i + 1, cars.size()):
 			if cars[j].finish_ms == 0:
 				Drive.collide(cars[i], cars[j])
-	var active := 0
 	for s in cars:
 		if s.finish_ms != 0:
 			continue
@@ -139,28 +170,67 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		Drive.surface(s, track, s.near, STEP)
 		if s.fall >= Drive.FALL_TIME:
 			Drive.reset_car(s, track, true)
+		var lap: int = s.lap
 		if s.fall == 0.0 and Drive.update_progress(s, track, s.near, laps):
 			# Preserve sub-millisecond order even if both clocks display the same time.
 			s._finish_tick = frame.tick - COUNTDOWN - 1 + s._crossing
 			_finish(s, maxi(1, roundi(s._finish_tick * (1000.0 / 60.0))))
 		elif frame.tick >= _frame_limit:
+			s.retired_tick = frame.tick
 			_finish(s, -1)
-		else:
-			active += 1
-	frame.resolving = active > 0 and cars[0].finish_ms > 0
-	if active == 0:
+		elif _swap and s.id == 1 and s.lap > lap:
+			s.swap_tick = frame.tick + 180
+	if mods & Rules.DEATH and (frame.tick - COUNTDOWN) % 1800 == 0:
+		_eliminate()
+	var ranked := cars.duplicate()
+	ranked.sort_custom(_ahead)
+	var running := false
+	var humans_done := true
+	for i in ranked.size():
+		var s: Dictionary = ranked[i]
+		s.place = i + 1
+		if s.finish_ms == 0:
+			s.worst = maxi(s.worst, s.place)
+			running = true
+			if s.id <= human_count:
+				humans_done = false
+		s.comeback = maxi(0, s.worst - s.place)
+	frame.resolving = running and humans_done
+	if not running:
 		frame.phase = "results"
 		frame.remaining_ms = 0
+	if frame.tick % 6 == 0 or not running:
+		sample.emit(frame)
+
+
+func _eliminate() -> void:
+	# Mirror server/race.go. Crossing the line always takes priority.
+	if cars.size() <= 1 or cars.any(func(s): return s.finish_ms > 0):
+		return
+	var active := cars.filter(func(s): return s.finish_ms == 0)
+	active.sort_custom(_ahead)
+	if active.size() > 1:
+		var last: Dictionary = active.pop_back()
+		last.retired_tick = frame.tick
+		_finish(last, -1)
+	if active.size() == 1:
+		active[0]._finish_tick = frame.tick - COUNTDOWN
+		_finish(active[0], frame.time_ms)
 
 
 static func _finish(s: Dictionary, time_ms: int) -> void:
 	s.finish_ms = time_ms
+	s.swap_tick = 0
 	s.braking = false
 	for key in ["vx", "vz", "vy", "steer", "yaw_rate", "throttle", "assist", "drifting", "spin", "stun", "crash", "protect"]:
 		s[key] = 0.0
 
 
 static func _ahead(a: Dictionary, b: Dictionary) -> bool:
+	if (a.finish_ms < 0) != (b.finish_ms < 0):
+		return a.finish_ms >= 0
+	if a.finish_ms < 0 and a.retired_tick != b.retired_tick:
+		return a.retired_tick > b.retired_tick
 	if a.finish_ms > 0 or b.finish_ms > 0:
 		if a.finish_ms == b.finish_ms:
 			if a._finish_tick != b._finish_tick:

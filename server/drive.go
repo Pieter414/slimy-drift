@@ -5,15 +5,17 @@ import "math"
 // Keep the fixed-step model in sync with client/driving/drive_model.gd.
 // Coordinates are XZ meters. Godot's positive Y rotation turns left.
 const (
-	dt          = 1.0 / 60
-	axle        = 1.35 // meters from the center of mass to each axle
-	radius      = 1.05
-	shoulder    = 2.6
-	gravity     = 20.0
-	roadGravity = 2.0 // Reduced so every car can still climb.
-	fallTime    = 1.35
-	iceGrip     = .23
-	brake       = 13.0 // m/s² before drag
+	dt           = 1.0 / 60
+	axle         = 1.35 // meters from the center of mass to each axle
+	radius       = 1.05
+	shoulder     = 2.6
+	gravity      = 20.0
+	roadGravity  = 2.0 // Reduced so every car can still climb.
+	fallTime     = 1.35
+	iceGrip      = .23
+	brake        = 13.0 // m/s² before drag
+	tinyScale    = .62
+	weatherTicks = 15 * 60
 )
 
 type vec struct{ x, z float64 }
@@ -52,12 +54,28 @@ type body struct {
 	drifting                   float64
 	braking                    bool
 	hits                       int
+	mods, elapsed              int
+	contacts, victims          int
+	victimTicks                int
+}
+
+// Weather uses ticks since the green light. One deterministic clock
+// keeps prediction, bots, replays and effects aligned without another
+// stream of weather events.
+func weather(tick int) int {
+	return (max(0, tick)/weatherTicks + 1) % 5
+}
+
+func wind(tick int) vec {
+	t := float64(tick) * dt
+	return vec{1.14 * math.Sin(t*1.25), .84 * math.Cos(t*.9)}
 }
 
 func (b *body) drive(car *carSpec, in controls) {
 	b.mass = car.Mass
 	b.lastPos = b.pos
 	b.lastY = b.y
+	b.victimTicks = max(0, b.victimTicks-1)
 	b.protect = max(0, b.protect-dt)
 	b.stun = max(0, b.stun-dt)
 	if b.protect < .2 {
@@ -129,6 +147,20 @@ func (b *body) drive(car *carSpec, in controls) {
 	frontSlip := math.Atan2(lateral+axle*omega-wheel*longitudinal, rolling)
 	rearSlip := math.Atan2(lateral-axle*omega, rolling)
 	grip := car.Grip * iceGrip
+	// Slow to recover steering through a hairpin. By 16 m/s the
+	// tires are skating with only 18% of their usual grip on black ice.
+	slip := clamp((motion-9)/7, 0, 1)
+	if b.mods&blackIce != 0 {
+		grip *= 1 - .82*slip
+	}
+	if b.mods&unstableWeather != 0 {
+		switch weather(b.elapsed) {
+		case 1:
+			grip *= 1 - .15*slip
+		case 2:
+			grip *= 1 - .32*slip
+		}
+	}
 	if b.stun > 0 {
 		grip *= .18
 	}
@@ -180,6 +212,9 @@ func (b *body) drive(car *carSpec, in controls) {
 		longitudinal = math.Sqrt(longitudinal*longitudinal + retained*max(0, sideEnergy-lateral*lateral))
 	}
 	b.vel = f.mul(longitudinal).add(f.right().mul(lateral))
+	if b.mods&unstableWeather != 0 && weather(b.elapsed) == 4 {
+		b.vel = b.vel.add(wind(b.elapsed).mul(dt * clamp((motion-4)/8, 0, 1)))
+	}
 	b.pos = b.pos.add(b.vel.mul(dt))
 	b.drifting = 0
 	// Count a broadside slide even when forward speed passes through zero.
@@ -194,6 +229,10 @@ func (b *body) impact(power, spin, stun float64) {
 }
 
 func (b *body) beginFall(offset float64) {
+	if b.victimTicks > 0 {
+		b.victims++
+		b.victimTicks = 0
+	}
 	b.air = max(b.air, dt)
 	b.fall, b.offroad, b.crash = dt, false, 1
 	b.spin = 7.5
@@ -282,7 +321,11 @@ func (b *body) surface(track *circuit, near projection) {
 	offset := math.Abs(near.offset)
 	if b.air > 0 {
 		b.air += dt
-		b.vy -= gravity * dt
+		down := gravity
+		if b.mods&lowGravity != 0 {
+			down = 11
+		}
+		b.vy -= down * dt
 		b.y += b.vy * dt
 		if b.fall > 0 {
 			b.fall += dt
@@ -317,7 +360,11 @@ func (b *body) surface(track *circuit, near projection) {
 // Cars are 4.1 m capsules with a two-meter spine. The shortest distance
 // between spines determines the collision normal even for a side swipe.
 func collide(a, b *body) {
-	if a.fall > 0 || b.fall > 0 || a.protect > .5 || b.protect > .5 || math.Abs(a.y-b.y) > 1.55 {
+	scale := 1.0
+	if a.mods&tinyTrouble != 0 {
+		scale = tinyScale
+	}
+	if a.fall > 0 || b.fall > 0 || a.protect > .5 || b.protect > .5 || math.Abs(a.y-b.y) > 1.55*scale {
 		return
 	}
 	delta := b.pos.sub(a.pos)
@@ -326,19 +373,19 @@ func collide(a, b *body) {
 	}
 	fa, fb := forward(a.yaw), forward(b.yaw)
 	closest := delta
-	for _, end := range []float64{-1, 1} {
+	for _, end := range []float64{-scale, scale} {
 		offset := delta.sub(fa.mul(end))
-		candidate := offset.sub(fb.mul(clamp(fb.dot(offset), -1, 1)))
+		candidate := offset.sub(fb.mul(clamp(fb.dot(offset), -scale, scale)))
 		if candidate.dot(candidate) < closest.dot(closest) {
 			closest = candidate
 		}
 		offset = delta.add(fb.mul(end))
-		candidate = offset.sub(fa.mul(clamp(fa.dot(offset), -1, 1)))
+		candidate = offset.sub(fa.mul(clamp(fa.dot(offset), -scale, scale)))
 		if candidate.dot(candidate) < closest.dot(closest) {
 			closest = candidate
 		}
 	}
-	overlap := 2*radius - closest.length()
+	overlap := 2*radius*scale - closest.length()
 	if overlap <= 0 {
 		return
 	}
@@ -363,6 +410,9 @@ func collide(a, b *body) {
 		power = clamp((closing-1.5)/13.5, .18, 1)
 	}
 	impulse := closing * (1.17 + .74*power)
+	if power > 0 && a.mods&bumperCars != 0 {
+		impulse *= 3
+	}
 	a.vel = a.vel.sub(n.mul(impulse * share))
 	b.vel = b.vel.add(n.mul(impulse * (1 - share)))
 	if power > 0 {
@@ -370,6 +420,14 @@ func collide(a, b *body) {
 			ram(a, b, n, power)
 		} else {
 			ram(b, a, n.mul(-1), power)
+		}
+	}
+	if a.mods&bumperCars != 0 {
+		// Bound a chain of boosted hits even on a full ten-car grid.
+		for _, car := range []*body{a, b} {
+			if speed := car.vel.length(); speed > 65 {
+				car.vel = car.vel.mul(65 / speed)
+			}
 		}
 	}
 }
@@ -380,8 +438,14 @@ func ram(attacker, victim *body, normal vec, power float64) {
 		direction = -1
 	}
 	shove := clamp(attacker.mass/victim.mass, .65, 1.65) * power
+	if attacker.mods&bumperCars != 0 {
+		shove *= 3
+	}
 	victim.vel = victim.vel.add(normal.right().mul(direction * 4.5 * shove))
 	attacker.hits++
+	attacker.contacts++
+	victim.contacts++
+	victim.victimTicks = 150
 	attacker.impact(.65*power, -direction*power, .045+.055*power)
 	victim.impact(power, direction*min(8.2, 1.1+4.8*shove), .12+.22*power)
 }

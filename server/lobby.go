@@ -26,6 +26,8 @@ type room struct {
 	laps     int
 	mode     string
 	adaptive bool
+	options  Options
+	cup      championship
 	revision int
 	race     *race
 }
@@ -37,6 +39,8 @@ type seat struct {
 	name           string
 	car            *carSpec
 	paint          int
+	style          int
+	vote           string
 	team, controls int
 	ready          bool
 	owner          *peer
@@ -99,12 +103,38 @@ func (r *room) capacity(mode string) int {
 
 func (r *room) occupancy() int {
 	n := 0
-	for _, s := range r.seats {
-		if s != nil {
+	for i := range r.seats {
+		if !r.vacant(i) {
 			n++
 		}
 	}
 	return n
+}
+
+// The race roster retains retired drivers. A spectator may only take
+// a seat that wasn't already assigned when the grid formed.
+func (r *room) vacant(i int) bool {
+	return r.seats[i] == nil && (r.race == nil || r.race.drivers[i].seat == nil)
+}
+
+func (s *seat) watching() bool {
+	return s.room.race != nil && s.room.race.drivers[s.id-1].seat == nil
+}
+
+func (s *seat) info() playerInfo {
+	player := playerInfo{
+		assignment: assignment{ID: s.id, Team: s.team, Controls: s.controls},
+		Name:       s.name, Ready: s.ready, Online: s.owner != nil, Style: s.style,
+		Car: s.car.ID, Paint: s.paint, Vote: s.vote,
+	}
+	if active := s.room.race; active != nil && !s.watching() {
+		player.Controls = active.drivers[s.id-1].assigned()
+		if s.team == s.id {
+			car := active.cars[s.id-1]
+			player.Car, player.Paint = car.model().ID, car.paint
+		}
+	}
+	return player
 }
 
 func (r *room) snapshot() {
@@ -116,7 +146,14 @@ func (r *room) snapshot() {
 		}
 	}
 	msg := event{Type: "room", Code: r.code, Capacity: r.capacity(r.mode), Track: r.track, Laps: r.laps, Phase: "lobby"}
-	msg.RoomRules = &RoomRules{Mode: r.mode, Adaptive: r.adaptive, Revision: r.revision}
+	if r.race != nil && r.race.phase == "results" {
+		r.scoreRound()
+	}
+	msg.RoomRules = &RoomRules{
+		Mode: r.mode, Adaptive: r.adaptive, Revision: r.revision, Options: r.options,
+		Round: r.cup.round, Played: r.cup.played, Standings: r.cup.table(), Grid: r.botGrid(),
+	}
+	watcher := 0
 	for i, s := range r.seats {
 		// A retired driver no longer occupies a real seat, but the race
 		// keeps its starting roster so reconnects can label every result.
@@ -124,15 +161,21 @@ func (r *room) snapshot() {
 			s = r.race.drivers[i].seat
 		}
 		if s != nil {
+			if s.watching() {
+				msg.Watchers = append(msg.Watchers, s.info())
+				if watcher == 0 && s.owner != nil {
+					watcher = s.id
+				}
+				continue
+			}
 			if r.host == 0 && s.owner != nil {
 				r.host = s.id
 			}
-			msg.Players = append(msg.Players, playerInfo{
-				assignment: assignment{ID: s.id, Team: s.team, Controls: s.controls},
-				Name:       s.name, Ready: s.ready, Online: s.owner != nil,
-				Car: s.car.ID, Paint: s.paint,
-			})
+			msg.Players = append(msg.Players, s.info())
 		}
+	}
+	if r.host == 0 {
+		r.host = watcher
 	}
 	msg.Host = r.host
 	if r.race != nil {
@@ -141,7 +184,7 @@ func (r *room) snapshot() {
 	r.broadcast(msg)
 	if r.race != nil {
 		for _, d := range r.race.cars {
-			if d != nil {
+			if d != nil && d.bot == nil {
 				d.reassign(r.race.tick)
 			}
 		}
@@ -157,7 +200,9 @@ func (l *lobby) newRoom() *room {
 			code[i] = codeAlphabet[b&31] // 32 symbols, five uniform bits per character.
 		}
 		if l.rooms[string(code[:])] == nil {
-			r := &room{code: string(code[:]), seats: make([]*seat, l.capacity), track: defaultTrack, laps: defaultLaps, mode: classic, adaptive: true}
+			r := &room{code: string(code[:]), seats: make([]*seat, l.capacity),
+				track: defaultTrack, laps: defaultLaps, mode: classic, adaptive: true,
+				options: Options{Rounds: 1, Level: 1}, cup: championship{round: 1}}
 			l.rooms[r.code] = r
 			return r
 		}
@@ -183,9 +228,16 @@ func (l *lobby) enter(p *peer, cmd command, now time.Time) string {
 		if s.owner != nil {
 			s.owner.disconnect("session_replaced")
 		}
-		if s.room.race != nil {
-			driver := &s.room.race.drivers[s.id-1]
+		if race := s.room.race; race != nil && !s.watching() {
+			driver := &race.drivers[s.id-1]
 			driver.seq, driver.input = 0, controls{}
+			// Phase through traffic on a genuine return. A connection
+			// takeover or another teammate joining a live car grants no shield.
+			d := race.cars[s.team-1]
+			if race.phase == "racing" && !d.online() && d.finishMS == 0 && race.tick >= d.nextShield {
+				d.protect = max(d.protect, 1.25)
+				d.nextShield = race.tick + 15*60
+			}
 		} else {
 			// A live takeover can precede the old socket's detach.
 			s.ready = false
@@ -201,7 +253,7 @@ func (l *lobby) enter(p *peer, cmd command, now time.Time) string {
 		if r == nil || l.expireRoom(r, now) {
 			return "room_not_found"
 		}
-		if r.race != nil {
+		if r.race != nil && (cmd.Watch == nil || !*cmd.Watch) {
 			return "race_active"
 		}
 		if r.occupancy() >= r.capacity(r.mode) {
@@ -211,12 +263,17 @@ func (l *lobby) enter(p *peer, cmd command, now time.Time) string {
 		return "invalid_message"
 	}
 	if r != nil {
-		for i, s := range r.seats {
-			if s == nil {
+		for i := range r.seats {
+			if r.vacant(i) {
 				p.seat = &seat{room: r, id: i + 1, token: rand.Text(), name: cmd.Name, car: car, paint: paint, team: i + 1, controls: allActions}
+				if cmd.Style != nil {
+					p.seat.style = *cmd.Style
+				}
 				r.seats[i] = p.seat
 				l.sessions[p.seat.token] = p.seat
-				r.rosterChanged()
+				if r.race == nil {
+					r.rosterChanged()
+				}
 				break
 			}
 		}
@@ -242,11 +299,12 @@ func (l *lobby) handle(p *peer, cmd command, now time.Time) string {
 		return "session_replaced"
 	}
 	switch cmd.Type {
-	case "ready", "car", "settings", "rules", "crew", "start", "rematch":
+	case "ready", "car", "settings", "rules", "crew", "start", "rematch",
+		"options", "roll", "vote", "tally", "restart":
 		if code := s.room.action(s, cmd); code != "" {
 			p.send(event{Type: "notice", Code: code}.encode())
 		}
-	case "input", "reset", "horn":
+	case "input", "reset", "horn", "call":
 		s.room.drive(s, cmd)
 	case "ping":
 		p.send(event{Type: "pong", Seq: cmd.Seq}.encode())
@@ -264,7 +322,7 @@ func (l *lobby) handle(p *peer, cmd command, now time.Time) string {
 
 func selection(cmd command) (*carSpec, int, bool) {
 	car := cars[cmd.Car]
-	if car == nil {
+	if car == nil || (cmd.Style != nil && (*cmd.Style < 0 || *cmd.Style > maxStyle)) {
 		return nil, 0, false
 	}
 	paint := car.Paint
@@ -294,7 +352,7 @@ func (r *room) rosterChanged() {
 // transition or a host change. Its rejection never costs the player a seat.
 func (r *room) action(s *seat, cmd command) string {
 	switch cmd.Type {
-	case "start", "rematch", "settings", "rules", "crew":
+	case "start", "rematch", "settings", "rules", "crew", "options", "roll", "tally", "restart":
 		if s.id != r.host {
 			return "host_only"
 		}
@@ -303,6 +361,8 @@ func (r *room) action(s *seat, cmd command) string {
 		if r.race == nil || r.race.phase != "results" {
 			return "wrong_phase"
 		}
+		r.scoreRound()
+		r.nextRound()
 		if r.mode != classic {
 			for i, player := range r.seats {
 				if r.race.drivers[i].seat != player {
@@ -321,12 +381,22 @@ func (r *room) action(s *seat, cmd command) string {
 	if cmd.Revision != nil {
 		revision = *cmd.Revision
 	}
-	if (cmd.Type == "rules" || cmd.Type == "crew") && revision != r.revision {
+	if cmd.Type != "ready" && cmd.Revision != nil && revision != r.revision {
 		return "settings_changed"
 	}
 	switch cmd.Type {
 	case "start":
 		return r.start()
+	case "options", "roll", "tally", "restart":
+		return r.changeOptions(cmd)
+	case "vote":
+		if cmd.Track != "" && cmd.Track != "random" && tracks[cmd.Track] == nil {
+			return "invalid_track"
+		}
+		if s.vote == cmd.Track {
+			return ""
+		}
+		s.vote = cmd.Track
 	case "ready":
 		// Acknowledge the settings the driver actually saw. A host change
 		// can overtake a ready command in transit on another connection.
@@ -342,10 +412,14 @@ func (r *room) action(s *seat, cmd command) string {
 		if !ok {
 			return "invalid_car"
 		}
-		if s.car == car && s.paint == paint {
+		style := s.style
+		if cmd.Style != nil {
+			style = *cmd.Style
+		}
+		if s.car == car && s.paint == paint && s.style == style {
 			return ""
 		}
-		s.car, s.paint, s.ready = car, paint, false
+		s.car, s.paint, s.style, s.ready = car, paint, style, false
 		if r.mode != classic && s.team == s.id {
 			r.revision++
 			r.unready(s.team)
@@ -391,6 +465,9 @@ func (r *room) action(s *seat, cmd command) string {
 		if r.track == cmd.Track && r.laps == cmd.Laps {
 			return ""
 		}
+		if r.track != cmd.Track {
+			r.clearVotes()
+		}
 		r.track, r.laps = cmd.Track, cmd.Laps
 	}
 	if cmd.Type == "settings" || cmd.Type == "rematch" {
@@ -431,10 +508,15 @@ func (l *lobby) expireRoom(r *room, now time.Time) bool {
 		if s.owner == nil && !now.Before(s.expires) {
 			delete(l.sessions, s.token)
 			r.seats[i] = nil
-			if r.race != nil {
-				s.token = ""
+			s.token = ""
+			if r.race == nil {
+				delete(r.cup.scores, s.id)
+			} else if !s.watching() {
 				d := r.race.cars[s.team-1]
 				if d.finishMS == 0 && !d.hasSeats(r.seats) {
+					if r.race.mods&suddenDeath != 0 {
+						d.retiredTick = r.race.tick
+					}
 					d.finish(-1)
 				}
 			}

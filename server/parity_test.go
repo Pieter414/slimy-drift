@@ -36,7 +36,8 @@ func TestGodotParity(t *testing.T) {
 	// Select the same stretch of road for both engines, even if a slope is
 	// close enough to the cutoff for float32 rounding to change the choice.
 	grades := make(map[string][2]int)
-	for id, track := range tracks {
+	routes := allRoutes()
+	for id, track := range routes {
 		grades[id] = [2]int{gradeSegment(t, track, 1), gradeSegment(t, track, -1)}
 	}
 	raw, err := json.Marshal(map[string]any{"segments": segments, "grades": grades})
@@ -77,7 +78,8 @@ func TestGodotParity(t *testing.T) {
 		}
 		want := []float64{b.pos.x, b.pos.z, b.vel.x, b.vel.z, b.yaw, b.yawRate, b.steer, b.drifting, braking,
 			float64(b.hits), b.spin, b.stun, b.crash, b.protect,
-			b.y, b.vy, b.air, b.fall, b.pitch, grass}
+			b.y, b.vy, b.air, b.fall, b.pitch, grass,
+			float64(b.contacts), float64(b.victims), float64(b.victimTicks) * dt}
 		if len(samples[id]) <= i || len(samples[id][i]) != len(want) {
 			t.Fatalf("missing %s sample %d", id, i)
 		}
@@ -99,7 +101,7 @@ func TestGodotParity(t *testing.T) {
 			check(id, i, b)
 		}
 	}
-	for id, c := range tracks {
+	for id, c := range routes {
 		b := c.grid(8)
 		check(id, 0, b)
 		b.pos.x, b.vel = c.HalfWidth+1, vec{20, -16}
@@ -156,12 +158,66 @@ func TestGodotParity(t *testing.T) {
 				}
 			}
 		}
+		// Verify extended takeoff and flight in both directions.
+		b = approach(c.segments[c.Ramps[0]], 24)
+		b.mods = lowGravity
+		model = cars[defaultCar]
+		for tick := range 90 {
+			step()
+			if tick == 0 || tick == 22 || tick == 75 || tick == 89 {
+				check(id, sample, b)
+				sample++
+			}
+		}
 	}
 	a := body{mass: 1.4, pos: vec{0, 4}, vel: vec{0, -37}}
 	b := body{mass: .75, vel: vec{0, -18}}
 	collide(&a, &b)
 	check("impact", 0, a)
 	check("impact", 1, b)
+	// Award a fall caused by a recent ram, up to and excluding 2.5 s.
+	for i, delay := range []int{0, 149, 150} {
+		victim := b
+		for range delay {
+			victim.drive(cars[defaultCar], controls{})
+		}
+		victim.beginFall(-1)
+		check("impact", i+2, victim)
+		if (victim.victims == 1) != (delay < 150) {
+			t.Fatalf("incorrect victim credit %d ticks after contact", delay)
+		}
+	}
+	checkModifiers := body{mods: blackIce | unstableWeather}
+	for stage := 0; stage < 5; stage++ {
+		for i := range 120 {
+			checkModifiers.elapsed = 900*stage + i
+			checkModifiers.drive(cars[defaultCar], controls{throttle: .8, steer: .15, handbrake: i >= 97})
+		}
+		check("weather", stage, checkModifiers)
+	}
+	// Hit both ends of the ice and wind speed ramps and both sides of
+	// every weather boundary. Reuse the same launch speed in each stage.
+	index := 0
+	for stage := 1; stage <= 5; stage++ {
+		for _, tick := range []int{stage*weatherTicks - 1, stage * weatherTicks} {
+			for _, speed := range []float64{3, 8, 12, 17} {
+				b := body{mods: blackIce | unstableWeather, elapsed: tick, vel: vec{1, -speed}}
+				b.drive(cars[defaultCar], controls{throttle: .6, steer: .85})
+				check("fronts", index, b)
+				index++
+			}
+		}
+	}
+	for i, z := range []float64{4, 2.5, 2.4} {
+		a = body{mass: 1.4, pos: vec{0, z}, vel: vec{0, -30}, mods: tinyTrouble | bumperCars}
+		b = body{mass: .75, vel: vec{0, -18}, mods: a.mods}
+		if i == 2 {
+			b.vel.z = 25
+		}
+		collide(&a, &b)
+		check("bumpers", 2*i, a)
+		check("bumpers", 2*i+1, b)
+	}
 	t.Logf("compared %d samples, largest absolute difference %.9f", checked, maxError)
 }
 

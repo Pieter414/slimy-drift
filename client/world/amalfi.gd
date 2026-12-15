@@ -101,9 +101,11 @@ func _aqueduct(scene: Scenery) -> void:
 	# Supporting arches stop at either side of the 95-metre-high jump.
 	var path := scene.path
 	var arches := Geometry.new()
-	var lip := path.ramps[2]
-	var bank := path.landings[2]
-	for run: Array in [[lip - 15, lip - 7, lip], [bank, bank + 8, bank + 17]]:
+	var jump := 1 if path.reverse else 2
+	var lip := path.ramps[jump]
+	var bank := path.landings[jump]
+	var exit := [bank, bank + 5, bank + 11] if path.reverse else [bank, bank + 8, bank + 17]
+	for run: Array in [[lip - 15, lip - 7, lip], exit]:
 		var previous := Vector3.ZERO
 		for i: int in run:
 			var p := path.at(i, 0., -3.)

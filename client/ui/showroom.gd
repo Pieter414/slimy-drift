@@ -2,13 +2,20 @@ extends SubViewportContainer
 ## A real 3D turntable shared by the menu and the garage.
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Style := preload("res://client/game/driver_style.gd")
+const Tyres := preload("res://client/vehicles/tyre_effects.gd")
+const EYE := Vector3(4.45, 3.42, -5.6)
 var _world: Node3D
 var _car: Vehicle
+var _camera: Camera3D
 var _pivot: Node3D
+var _plinth := Node3D.new()
 var _dragging := false
 var _drag_speed := 0.0
 var _spinning := false
 var _time := 0.0
+var _editing := -1
+var _burnout: Tyres
 
 
 func _ready() -> void:
@@ -30,13 +37,13 @@ func _ready() -> void:
 	env.environment.ambient_light_color = Color("ffe9ff")
 	env.environment.ambient_light_energy = 0.56
 	_world.add_child(env)
-	var camera := Camera3D.new()
-	camera.fov = 37
-	_world.add_child(camera)
-	camera.position = Vector3(4.45, 3.42, -5.60)
-	camera.look_at(Vector3(0, 0.54, 0))
+	_camera = Camera3D.new()
+	_camera.fov = 37
+	_camera.cull_mask = 1
+	_world.add_child(_camera)
 	_light(Vector3(-51, 122, 0), Color("fff2db"), 0.74)
 	_light(Vector3(-25, -50, 0), Color("a6c4ff"), 0.44)
+	_world.add_child(_plinth)
 	_disc(2.72, 0.19, -0.245, Color("251849"))
 	_disc(2.69, 0.13, -0.125, Color("966bff"))
 	_disc(2.66, 0.09, -0.045, Color("fff1dd"))
@@ -60,7 +67,7 @@ func _disc(radius: float, height: float, y: float, color: Color) -> void:
 	mesh.material = material
 	platform.mesh = mesh
 	platform.position.y = y - 0.02
-	_world.add_child(platform)
+	_plinth.add_child(platform)
 
 
 func _light(angles: Vector3, tint: Color, power: float) -> void:
@@ -71,17 +78,83 @@ func _light(angles: Vector3, tint: Color, power: float) -> void:
 	_world.add_child(light)
 
 
-func display(turn := false) -> void:
+func display(turn := false, car: Dictionary = {}) -> void:
+	_editing = -1
+	_plinth.scale = Vector3.ONE
+	_camera.fov = 37
+	_camera.position = EYE
+	_camera.look_at(Vector3(0, 0.54, 0))
 	_spinning = turn
-	if is_instance_valid(_car):
-		_car.queue_free()
-	_car = Vehicle.new()
-	_pivot.add_child(_car)
-	_car.setup(Profile.model, Data.PAINTS[Profile.paint], true)
+	_replace_car(car)
 	_car.scale = Vector3.ONE * 0.88
 	_car.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(
 		_car, "scale", Vector3.ONE, 0.32
 	)
+
+
+func _replace_car(car: Dictionary) -> void:
+	_burnout = null
+	if is_instance_valid(_car):
+		_car.hide()
+		_car.queue_free()
+	_car = Vehicle.new()
+	_pivot.add_child(_car)
+	if car.is_empty():
+		_car.setup(Profile.model, Data.PAINTS[Profile.paint], true, Profile.style)
+	else:
+		_car.setup(car.car, Data.PAINTS[car.paint], true, car.get("style", 0))
+
+
+## Keep the same viewing angle while browsing options. A close-up reveals
+## the co-driver's expressions even on a small phone.
+func preview(style: int, tab: int) -> void:
+	if tab != _editing:
+		_drag_speed = 0
+		_dragging = false
+		_pivot.rotation.y = [.74, .13, 1.73][tab]
+		_pivot.reset_physics_interpolation()
+	_editing = tab
+	_replace_car({"car": Profile.model, "paint": Profile.paint, "style": style})
+	_plinth.scale = Vector3.ONE * (.35 if tab == 1 else 1.)
+	_camera.fov = 41 if tab == 1 else 39
+	_camera.position = EYE
+	_camera.look_at(Vector3(0, .693, 0))
+	if tab == 1:
+		# Give the slime the turntable. Keep the car's suspension running
+		# under it but remove the cropped bodywork from this camera.
+		for part in _car.find_children("*", "VisualInstance3D", true, false):
+			if part != _car._jelly:
+				part.layers = 2
+		_car.position = -_car._spec.mount
+		_close_up()
+	elif tab == 2:
+		_preview_tyres(style)
+	_camera.reset_physics_interpolation()
+
+
+func _close_up() -> void:
+	var offset := _pivot.basis * _car._jelly._offset
+	var target := Vector3.UP * .365 + offset * .48
+	_camera.position = target + Vector3(1.59, .71, -1.93) * (1. + offset.length() * .79)
+	_camera.look_at(target)
+
+
+func _preview_tyres(style: int) -> void:
+	_burnout = Tyres.new()
+	_car.add_child(_burnout)
+	_burnout.setup(_car._spec, style)
+	var index := Style.read(style, "skid")
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Style.TINTS[index] if index else Color("26204a")
+	var strip := PlaneMesh.new()
+	strip.size = Vector2(.22, 1.12)
+	strip.material = material
+	for side in [-1., 1.]:
+		var mark := MeshInstance3D.new()
+		mark.mesh = strip
+		mark.position = Vector3(side * _car._spec.track, .008, 1.66)
+		_car.add_child(mark)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -96,11 +169,16 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_time += delta
-	_car.animate(delta, 0.0, sin(_time * 1.3) * 0.15, 0.0, 0.0, false)
+	_car.animate(delta, 9.0 if _burnout else 0., sin(_time * 1.3) * 0.15, 0.0, 0.0, false)
+	if _burnout:
+		_burnout.animate(delta, 9., .53, false, Vector4.ZERO, false)
 	if not _dragging:
 		_pivot.rotation.y += _drag_speed * delta
 		_drag_speed = move_toward(_drag_speed, 0.0, 5.0 * delta)
-		if _spinning:
-			_pivot.rotation.y += delta * 0.30
-		else:
-			_pivot.rotation.y = lerp_angle(_pivot.rotation.y, sin(_time * 0.76) * 0.16, 1 - exp(-2 * delta))
+		if _editing < 0:
+			if _spinning:
+				_pivot.rotation.y += delta * 0.30
+			else:
+				_pivot.rotation.y = lerp_angle(_pivot.rotation.y, sin(_time * 0.76) * 0.16, 1 - exp(-2 * delta))
+	if _editing == 1:
+		_close_up()

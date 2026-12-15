@@ -7,6 +7,7 @@ signal honk
 const Layout := preload("res://client/driving/touch_layout.gd")
 const Display := preload("res://client/driving/touch_display.gd")
 const Motion := preload("res://client/driving/gyro_steering.gd")
+const Pad := preload("res://client/driving/pad_input.gd")
 const Crew := preload("res://client/game/crew.gd")
 const ACTIONS := {
 	"gas": Crew.GAS, "brake": Crew.BRAKE, "left": Crew.LEFT, "right": Crew.RIGHT,
@@ -170,11 +171,6 @@ func _pressed(action: String) -> bool:
 	) or _touches.find_key(action) != null
 
 
-func _trigger(axis: JoyAxis) -> float:
-	# Resting triggers can report a small nonzero value, especially on mobile.
-	return clampf(inverse_lerp(0.035, 1.0, Input.get_joy_axis(_pad, axis)), 0.0, 1.0)
-
-
 func poll() -> void:
 	if preview or not _enabled or not _focused:
 		return
@@ -188,18 +184,11 @@ func poll() -> void:
 	drifting = _pressed("drift")
 	rear = _pressed("rear")
 	if _pad >= 0:
-		var stick := Input.get_joy_axis(_pad, JOY_AXIS_LEFT_X)
-		var zone := Profile.deadzone * 0.01
-		if absf(stick) > zone and actions & (Crew.LEFT if stick < 0 else Crew.RIGHT):
-			steer = signf(stick) * inverse_lerp(zone, 1.0, absf(stick))
-		if actions & Crew.LEFT and Input.is_joy_button_pressed(_pad, JOY_BUTTON_DPAD_LEFT):
-			steer = -1.0
-		elif actions & Crew.RIGHT and Input.is_joy_button_pressed(_pad, JOY_BUTTON_DPAD_RIGHT):
-			steer = 1.0
+		steer = Pad.steering(_pad, Profile.deadzone * 0.01, actions, steer)
 		if actions & Crew.GAS:
-			gas = maxf(gas, _trigger(JOY_AXIS_TRIGGER_RIGHT))
+			gas = maxf(gas, Pad.trigger(_pad, JOY_AXIS_TRIGGER_RIGHT))
 		if actions & Crew.BRAKE:
-			brake = maxf(brake, _trigger(JOY_AXIS_TRIGGER_LEFT))
+			brake = maxf(brake, Pad.trigger(_pad, JOY_AXIS_TRIGGER_LEFT))
 		if actions & Crew.DRIFT:
 			drifting = drifting or Input.is_joy_button_pressed(_pad, JOY_BUTTON_A)
 		rear = rear or Input.is_joy_button_pressed(_pad, JOY_BUTTON_RIGHT_SHOULDER)

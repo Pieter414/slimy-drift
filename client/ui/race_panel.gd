@@ -4,10 +4,14 @@ signal resume
 signal retry
 signal leave
 signal options
+signal play_replay(highlight: bool)
+signal save_replay
 
 const UI := preload("res://client/ui/widgets.gd")
 const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Data := preload("res://client/game/catalog.gd")
+const Pages := preload("res://client/ui/podium_pages.gd")
 var _card: PanelContainer
 var _column: VBoxContainer
 var _rematch: Button
@@ -18,6 +22,17 @@ var _actions: HBoxContainer
 var _confirm: HBoxContainer
 var _exit: Button
 var _stay: Button
+var _online := false
+var _pages: Array[Control] = []
+var _tabs: Array[Button] = []
+var _selected := 0
+var _tabs_row: HBoxContainer
+var _replay: Button
+var _highlight: Button
+var _save: Button
+var _hint: Label
+var _status: Label
+var _last_focus: Control
 
 
 func _ready() -> void:
@@ -35,7 +50,7 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	var width := 912 if _results else 435
+	var width := 1040 if _results else 435
 	_card.custom_minimum_size.x = minf(size.x - 40, width)
 
 
@@ -50,6 +65,7 @@ func _heading(title: String, subtitle: String) -> void:
 
 func pause(online: bool, circuit: String) -> void:
 	_results = false
+	_column.add_theme_constant_override("separation", 10)
 	_heading("Race menu" if online else "Paused", "The race is still running" if online else circuit)
 	if online and GameSession.mode != "classic":
 		_crew = UI.column(4)
@@ -85,32 +101,83 @@ func _room_changed() -> void:
 			line.add_child(UI.label("All controls" if mask == Crew.ALL else text, 16))
 
 
-func results(frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool, record: bool) -> void:
+func results(
+	frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool, record: bool,
+	extras: Dictionary = {}
+) -> void:
 	_results = true
+	_online = online
+	_crew = null
+	_last_focus = null
+	_selected = 0
+	_pages.clear()
+	_tabs.clear()
+	UI.clear(_column)
+	_column.add_theme_constant_override("separation", 8)
+	_layout()
+	show()
+	var cup: Dictionary = extras.get("cup", {})
+	var gp := int(cup.get("rounds", 1)) > 1
+	var final: bool = gp and cup.round >= cup.rounds
+	var observer: bool = me.id == 0
 	var count: int = frame.cars.size()
 	var title := "Final standings"
-	if me.finish_ms < 0:
-		title = "Time’s up!"
+	if observer or extras.get("split", false):
+		title = "Race complete!"
+	elif me.finish_ms < 0:
+		title = "Eliminated!" if extras.get("sudden_death", false) else "Time’s up!"
 	elif record:
 		title = "Personal best!"
 	elif count > 1 and me.place == 1:
 		title = "You won!"
 	elif online and count == 1:
 		title = "Crew finished!"
-	var bumps := "1 bump" if me.hits == 1 else "%d bumps" % me.hits
-	var points := "1 drift point" if me.drift == 1 else "%d drift points" % me.drift
-	var summary := bumps + "   ·   " + points
-	if me.recoveries:
-		summary += "   ·   %d %s" % [me.recoveries, "recovery" if me.recoveries == 1 else "recoveries"]
-	_heading(title, summary)
+	var rows := Board.capture(frame, roster, 0 if extras.get("split", false) else me.id)
+	_results_header(title, me, rows, observer or extras.get("split", false))
+	_tabs_row = UI.row(10)
+	_column.add_child(_tabs_row)
 	var board := Board.new()
-	_column.add_child(board)
-	board.display(Board.capture(frame, roster, me.id))
+	board.display(rows)
+	_add_page("Standings", board)
+	var awards: Array = extras.get("awards", [])
+	if not awards.is_empty():
+		_add_page("Awards   %d" % awards.size(), Pages.awards(awards))
+	if gp:
+		var seat: int = GameSession.player_id if online else me.id
+		_add_page("Grand Prix   %d/%d" % [cup.round, cup.rounds], Pages.cup(cup, seat))
+	var unlocked: PackedStringArray = extras.get("unlocked", PackedStringArray())
+	if not unlocked.is_empty():
+		_add_page("Unlocked   %d" % unlocked.size(), Pages.unlocks(unlocked))
+	_highlight = UI.button("Highlights", _watch.bind(true), "", 46)
+	_highlight.name = "PlayHighlight"
+	_highlight.add_theme_font_size_override("font_size", 18)
+	_highlight.visible = extras.get("highlight", false)
+	_tabs_row.add_child(UI.expand(_highlight))
+	_tabs_row.visible = _pages.size() > 1 or _highlight.visible
+	var height := board.get_combined_minimum_size().y
+	if _pages.size() > 1:
+		height = maxf(height, 85.0 * ceili(maxi(awards.size(), unlocked.size()) / 2.0))
+		height = minf(height, maxf(board.get_combined_minimum_size().y, 350))
+	for page in _pages:
+		page.custom_minimum_size.y = height
+	_select(0)
+	_footer(extras, gp, final, int(me.finish_ms))
 	_actions = UI.row()
 	_column.add_child(_actions)
 	_exit = UI.button("Leave room" if online else "Race setup", _ask_leave if online else leave.emit, "Quiet")
 	_actions.add_child(UI.expand(_exit))
-	_rematch = UI.button("Back to room" if online else "Race again", retry.emit, "Primary")
+	_replay = UI.button("Watch partial" if extras.get("partial", false) else "Watch replay", _watch.bind(false), "Quiet")
+	_replay.name = "PlayReplay"
+	_replay.visible = extras.get("replay", false)
+	_actions.add_child(UI.expand(_replay))
+	_save = UI.button("Save replay", save_replay.emit, "Quiet")
+	_save.name = "SaveReplay"
+	_save.visible = _replay.visible
+	_actions.add_child(UI.expand(_save))
+	var again := "Race again"
+	if gp:
+		again = "New series" if final else "Next race"
+	_rematch = UI.button("Back to room" if online else again, retry.emit, "Primary")
 	_rematch.name = "Retry"
 	_actions.add_child(UI.expand(_rematch))
 	_confirm = UI.row()
@@ -120,18 +187,153 @@ func results(frame: Dictionary, me: Dictionary, roster: Dictionary, online: bool
 	_stay = UI.button("Stay", stay, "Primary")
 	_confirm.add_child(UI.expand(_stay))
 	_confirm.add_child(UI.expand(UI.button("Leave", leave.emit, "Quiet")))
-	_waiting = UI.centered(UI.label("You’re still in the room. The host can set up the next race.", 17, false, UI.SUBTLE))
-	_column.add_child(_waiting)
+	restore()
+
+
+func _results_header(title: String, me: Dictionary, rows: Array[Dictionary], neutral: bool) -> void:
+	var summary := ""
+	if neutral:
+		summary = "No finishers"
+		if not rows.is_empty() and rows.front().time_ms > 0:
+			summary = "Winner   ·   " + rows.front().name
+	else:
+		var bumps := "1 bump" if me.hits == 1 else "%d bumps" % me.hits
+		var points := "1 drift point" if me.drift == 1 else "%d drift points" % me.drift
+		summary = bumps + "   ·   " + points
+		if me.recoveries:
+			summary += "   ·   %d %s" % [me.recoveries, "recovery" if me.recoveries == 1 else "recoveries"]
+	var heading := UI.row(14)
+	_column.add_child(heading)
+	var headline := UI.label(title, 34, true)
+	headline.name = "Headline"
+	heading.add_child(headline)
+	var details := UI.label(summary, 18, true, UI.SUBTLE)
+	details.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	details.tooltip_text = summary
+	heading.add_child(UI.expand(details))
+
+
+func _add_page(title: String, page: Control) -> void:
+	var tab := UI.button(title, _select.bind(_pages.size()), "Quiet", 46)
+	tab.name = page.name + "Tab"
+	tab.add_theme_font_size_override("font_size", 18)
+	_tabs_row.add_child(UI.expand(tab))
+	_tabs.append(tab)
+	_column.add_child(page)
+	_pages.append(page)
+
+
+func _select(index: int) -> void:
+	_selected = index
+	for i in _pages.size():
+		_pages[i].visible = i == index
+		_tabs[i].theme_type_variation = &"Primary" if i == index else &"Quiet"
+
+
+func _footer(extras: Dictionary, gp: bool, final: bool, finish_ms: int) -> void:
+	var foot := UI.row()
+	_column.add_child(foot)
+	_hint = UI.label("", 16, true, UI.PURPLE)
+	_hint.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var hints := PackedStringArray()
+	if extras.has("ghost"):
+		hints.append(_comparison(extras.ghost, finish_ms))
+	elif gp and final:
+		var table: Array = extras.cup.standings
+		if not table.is_empty() and table[0].points > 0:
+			var winners := PackedStringArray()
+			for score in table:
+				if score.points == table[0].points and score.wins == table[0].wins:
+					winners.append(score.name)
+			hints.append("Grand Prix won by   " + " + ".join(winners))
+		else:
+			hints.append("Grand Prix complete")
+	elif gp and not extras.get("next_course", "").is_empty():
+		hints.append("Up next   ·   " + extras.next_course)
+	elif extras.get("sudden_death", false):
+		hints.append("Sudden Death   ·   DNF includes eliminations")
+	if extras.get("partial", false):
+		hints.append("Replay starts mid-race")
+	_hint.text = "    ·    ".join(hints)
+	_hint.tooltip_text = _hint.text
+	_hint.visible = not _hint.text.is_empty()
+	foot.add_child(UI.expand(_hint))
+	_status = UI.label("", 16, true, UI.PURPLE)
+	_status.accessibility_live = AccessibilityServer.LIVE_POLITE
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.hide()
+	foot.add_child(UI.expand(_status))
+	_waiting = UI.label("The host can start the next race.", 16, false, UI.SUBTLE)
 	_waiting.hide()
-	if online:
-		_update_host()
-	UI.focus(_rematch if _rematch.visible else _exit)
+	foot.add_child(_waiting)
+
+
+func _comparison(ghost: Dictionary, finish_ms: int) -> String:
+	var target := int(ghost.time)
+	var outcome := "You did not finish"
+	if finish_ms > 0:
+		var difference := absf(finish_ms - target) / 1000.0
+		if finish_ms == target:
+			outcome = "Dead heat!"
+		elif finish_ms < target:
+			outcome = "You won by %.3f s" % difference
+		else:
+			outcome = "Ghost won by %.3f s" % difference
+	return "Ghost   ·   %s    %s    ·    %s" % [ghost.name, Data.format_time(target), outcome]
+
+
+func set_save_status(message: String, success: bool) -> void:
+	if not _results:
+		return
+	_save.text = "Saved" if success else "Save replay"
+	_save.disabled = success
+	_status.text = message
+	_status.tooltip_text = message
+	_status.add_theme_color_override("font_color", UI.PURPLE if success else Color("ae2747"))
+	_status.visible = not message.is_empty()
+	if success and _save.has_focus():
+		_replay.grab_focus()
+
+
+func _watch(highlight: bool) -> void:
+	_last_focus = _highlight if highlight else _replay
+	play_replay.emit(highlight)
+
+
+func restore() -> void:
+	show()
+	_update_host()
+	if is_instance_valid(_last_focus) and _last_focus.is_visible_in_tree():
+		_last_focus.grab_focus()
+	else:
+		UI.focus(gamepad_default())
+
+
+func gamepad_cycle(direction: int) -> void:
+	if _results and not _confirm.visible and _pages.size() > 1:
+		_select(posmod(_selected + direction, _pages.size()))
+		_tabs[_selected].grab_focus()
+
+
+func gamepad_default() -> Control:
+	if not _results:
+		return _column.get_node_or_null("Resume")
+	if _confirm.visible:
+		return _stay
+	if _rematch.visible:
+		return _rematch
+	return _replay if _replay.visible else _exit
 
 
 func _ask_leave() -> void:
 	# A guest waiting for the host has only one focused action. A held
 	# controller button on the finish line must not disconnect their seat.
 	_actions.hide()
+	_tabs_row.hide()
 	_confirm.show()
 	_stay.grab_focus()
 
@@ -140,14 +342,19 @@ func stay() -> void:
 	if _results and _confirm.visible:
 		_confirm.hide()
 		_actions.show()
-		(_rematch if _rematch.visible else _exit).grab_focus()
+		_tabs_row.visible = _pages.size() > 1 or _highlight.visible
+		gamepad_default().grab_focus()
+	elif _results and _selected != 0:
+		_select(0)
+		_tabs[0].grab_focus()
 
 
 func _update_host() -> void:
-	if not _results or not visible or not is_instance_valid(_rematch):
+	if not _results or not _online or not visible or not is_instance_valid(_rematch):
 		return
 	var was_host := _rematch.visible
 	_rematch.visible = GameSession.state == "in_room" and GameSession.is_host()
 	_waiting.visible = not _rematch.visible
-	if not was_host and _rematch.is_visible_in_tree():
-		_rematch.grab_focus()
+	_waiting.text = "Reconnecting to your room…" if GameSession.state == "reconnecting" else "In room   ·   Waiting for the host"
+	if was_host != _rematch.visible and not _confirm.visible:
+		gamepad_default().grab_focus()

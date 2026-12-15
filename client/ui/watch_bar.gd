@@ -52,6 +52,10 @@ func _arrow(symbol: String, direction: int) -> Button:
 
 func follow(me: Dictionary, target: String, count: int, online: bool, fast: bool) -> void:
 	var result := "You  #%d   ·   %s" % [me.place, Data.format_time(me.finish_ms)]
+	if me.get("id", 1) == 0:
+		result = "Spectator"
+	elif me.finish_ms < 0:
+		result = "You  #%d   ·   Out" % me.place
 	_result.text = result + ("   /   WATCHING" if not fast else "   /   FAST FORWARD")
 	_name.text = target
 	_previous.disabled = count < 2

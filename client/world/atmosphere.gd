@@ -18,6 +18,8 @@ const TONES := {
 	"bali": ["2184dc", "85eeeb", "fff0a2", "fffde7", "fffdeb", "a2effc", "b1eafd", "fff4ec", "fff3c7"],
 	"monaco": ["4770d5", "a4d0f1", "ffdbb5", "fffbd4", "fff8de", "ddddee", "cbbcd5", "ffefff", "ffedca"],
 	"amalfi": ["1389db", "ffe4b3", "ffe28e", "fff6d8", "fff5d2", "f6d4bf", "fee1ca", "ffede6", "ffeca2"],
+	"aurora": ["110e41", "817edb", "4181d4", "e8ffff", "685dbe", "3a468f", "617ac7", "bbd7ff", "c4f1ff"],
+	"caldera": ["482781", "ff8863", "ff421f", "fff59a", "e87a76", "a4426d", "ee726d", "ffe2eb", "ffbd87"],
 }
 
 const WATER := {
@@ -26,6 +28,8 @@ const WATER := {
 	"bali": ["45f4cf", "127cce", "fffed3"],
 	"monaco": ["22caf6", "064bb5", "fffbca"],
 	"amalfi": ["2adacf", "0069b5", "fff6dc"],
+	"aurora": ["117da4", "242968", "86ffdf"],
+	"caldera": ["ff9421", "cf2c3a", "fff893"],
 }
 
 var light := DirectionalLight3D.new()
@@ -41,7 +45,8 @@ func build(scene: Scenery) -> void:
 	sky_material.set_shader_parameter("horizon", Color(tones[1]))
 	sky_material.set_shader_parameter("glow", Color(tones[2]))
 	sky_material.set_shader_parameter("disc", Color(tones[3]))
-	sky_material.set_shader_parameter("night", id in ["grove", "neon"])
+	sky_material.set_shader_parameter("night", id in ["grove", "neon", "aurora"])
+	sky_material.set_shader_parameter("aurora", id == "aurora")
 	var direction := Vector3(-1., 0.235, -1.0)
 	if id == "mesa":
 		direction = Vector3(0.25, 0.33, -1.0)
@@ -53,6 +58,10 @@ func build(scene: Scenery) -> void:
 		direction = Vector3(-.22, .22, -1.)
 	if id == "fuji":
 		direction = Vector3(.83, .42, -1.)
+	if id == "aurora":
+		direction = Vector3(.37, .28, -1.)
+	if id == "caldera":
+		direction = Vector3(-.34, .38, -1.)
 	sky_material.set_shader_parameter("direction", direction.normalized())
 
 	var environment := Environment.new()
@@ -78,7 +87,7 @@ func build(scene: Scenery) -> void:
 
 	light.name = "KeyLight"
 	light.light_color = Color(tones[8])
-	light.light_energy = 0.60 if id in ["grove", "neon"] else 0.72
+	light.light_energy = 0.60 if id in ["grove", "neon", "aurora"] else 0.72
 	if id == "fuji":
 		light.light_energy = .55
 		environment.ambient_light_energy = .47
@@ -103,6 +112,7 @@ func _water(scene: Scenery) -> void:
 	plane.size = Vector2(4000, 4000)
 	var surf := ShaderMaterial.new()
 	surf.shader = SURF
+	surf.set_shader_parameter("magma", scene.path.id == "caldera")
 	if WATER.has(scene.path.id):
 		var colors: Array = WATER[scene.path.id]
 		surf.set_shader_parameter("shallow", Color(colors[0]))

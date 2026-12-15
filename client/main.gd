@@ -7,9 +7,19 @@ const Tutorial := preload("res://client/ui/tutorial.gd")
 const Race := preload("res://client/driving/race.tscn")
 const Preparation := preload("res://client/driving/preparation.gd")
 const Gamepad := preload("res://client/ui/gamepad.gd")
+const Series := preload("res://client/game/series.gd")
+const Rules := preload("res://client/game/rules.gd")
+const ReplayLibrary := preload("res://client/ui/replay_library.gd")
+const Tape := preload("res://client/replay/tape.gd")
+const UpdateNotice := preload("res://client/ui/update_notice.gd")
 const UI := preload("res://client/ui/widgets.gd")
 var _gamepad := Gamepad.new()
 var _stage: Preparation
+var _update := UpdateNotice.new()
+var _series: Series
+var _library: ReplayLibrary
+var _replay: Tape
+var _challenge := 0
 var _lobby: Control
 var _race: Node
 var _options: Control
@@ -34,6 +44,7 @@ func _ready() -> void:
 	%Loading.warm_menu()
 	$Menu.play_solo.connect(_begin.bind(false))
 	$Menu.play_online.connect(_online_menu)
+	$Menu.open_replays.connect(_replays)
 	$Menu.open_settings.connect(_settings)
 	$Menu.open_guide.connect(_guide)
 	$Menu.garage_closed.connect(_finish_garage)
@@ -50,6 +61,46 @@ func _ready() -> void:
 		_wire_click(button)
 	if not Profile.tutorial_seen:
 		_guide()
+	$Overlay.add_child(_update)
+	_update.start(_can_prompt)
+
+
+func _can_prompt() -> bool:
+	return (
+		not _tutorial and not _race and not _opening and not _options
+		and not _library and not _lobby and not %Loading.visible
+		and $Menu/Stage.is_visible_in_tree() and $Menu._page == "home"
+	)
+
+
+func _replays() -> void:
+	$Menu/Stage.hide()
+	_library = ReplayLibrary.new()
+	$Overlay.add_child(_library)
+	_library.closed.connect(_close_library)
+	_library.play.connect(_load_replay)
+	_library.challenge.connect(_load_replay)
+
+
+func _close_library() -> void:
+	_library.queue_free()
+	_library = null
+	$Menu/Stage.show()
+	UI.focus($Menu.find_child("Replays", true, false))
+
+
+func _load_replay(tape: Tape, driver_id := 0) -> void:
+	_close_library()
+	_replay = tape
+	_challenge = driver_id
+	if driver_id:
+		var options: Dictionary = $Menu.race_config()
+		options.merge({
+			"track": tape.track.id, "mods": tape.mods, "bots": 0, "rounds": 1,
+			"swap": false, "laps": tape.laps, "adaptive": false,
+		}, true)
+		_series = Series.new(options)
+	_begin(false)
 
 
 func _guide() -> void:
@@ -136,23 +187,34 @@ func _selected_car() -> Dictionary:
 		for player in GameSession.players:
 			if player.id == captain:
 				return player
-	return {"car": Profile.model, "paint": Profile.paint}
+	if _replay and not _challenge:
+		return _replay.players[0]
+	if _series:
+		return _series.config.drivers[0]
+	return {"car": Profile.model, "paint": Profile.paint, "style": Profile.style}
+
+
+func _backwards() -> bool:
+	if _replay:
+		return bool(_replay.mods & Rules.REVERSE)
+	var options: Dictionary = _series.config if _series else GameSession.options
+	return bool(options.mods & Rules.REVERSE)
 
 
 func _build_stage(track_id: String, laps: int) -> void:
 	_loading_laps = laps
 	_loading_revision = GameSession.revision
 	var selection := _selected_car()
-	%Loading.begin(track_id, laps, selection.car)
+	%Loading.begin(track_id, laps, selection.car, not (_online and _opening))
 	_stage = Preparation.new()
 	add_child(_stage)
 	_stage.progress.connect(%Loading.advance)
 	_stage.loaded.connect(_loaded, CONNECT_ONE_SHOT)
-	_stage.prepare(track_id, selection.car, selection.paint)
+	_stage.prepare(track_id, selection.car, selection.paint, _backwards(), selection.get("style", 0))
 
 
 func _loaded() -> void:
-	if _opening and not _online:
+	if _opening:
 		_enter_race()
 	elif _lobby and GameSession.state == "in_room" and GameSession.phase == "lobby":
 		%Loading.hide()
@@ -187,7 +249,7 @@ func _finish_garage() -> void:
 	$Menu.hide()
 	$Menu._home()
 	_lobby.show()
-	GameSession.choose_car(Profile.model, Profile.paint)
+	GameSession.choose_car(Profile.model, Profile.paint, Profile.style)
 
 
 func _settings() -> void:
@@ -217,7 +279,7 @@ func _connection() -> void:
 		)
 		if (
 			GameSession.state != "in_room" or _stage.track_id != GameSession.track_id
-			or _loading_laps != GameSession.laps
+			or _loading_laps != GameSession.laps or _stage.reverse != _backwards()
 			or (_loading_revision != GameSession.revision and not still_ready)
 		):
 			_clear_stage()
@@ -264,10 +326,23 @@ func _begin(is_online: bool) -> void:
 	if _lobby:
 		_lobby.hide()
 	if is_online:
-		%Loading.begin(GameSession.track_id, GameSession.laps, _selected_car().car, false)
-		_enter_race()
+		if _stage and (_stage.track_id != GameSession.track_id or _stage.reverse != _backwards()):
+			_clear_stage()
+		if not _stage:
+			# Late spectators and reconnects can arrive after everyone else
+			# has loaded. Give them the same staged warmup as a starting seat.
+			_build_stage(GameSession.track_id, GameSession.laps)
+		elif _stage.complete:
+			%Loading.begin(GameSession.track_id, GameSession.laps, _selected_car().car, false)
+			_enter_race()
+		else:
+			%Loading.lock_in()
+	elif _replay and not _challenge:
+		_build_stage(_replay.track.id, _replay.laps)
 	else:
-		_build_stage(Profile.track, Profile.laps)
+		if not _series:
+			_series = Series.new($Menu.race_config())
+		_build_stage(_series.course().id, _series.config.laps)
 
 
 func _enter_race() -> void:
@@ -283,6 +358,9 @@ func _enter_race() -> void:
 		return
 	_race = Race.instantiate()
 	_race.online = _online
+	_race.series = _series
+	_race.replay = _replay
+	_race.challenge = _challenge
 	if _stage:
 		if not _online or _stage.track_id == GameSession.track_id:
 			_race.circuit = _stage.take_track()
@@ -304,6 +382,8 @@ func _enter_race() -> void:
 		return
 	_race.set_physics_process(true)
 	_race.sync_input()
+	if _race.couch and _race.couch.reconnect():
+		_race.pause_on_focus_loss()
 	%Loading.hide()
 	_opening = false
 
@@ -327,6 +407,8 @@ func _restart() -> void:
 	if _online:
 		GameSession.rematch()
 	else:
+		if _race._results and _series and not _series.advance():
+			_series = Series.new(_series.config)
 		_discard_race()
 		_begin(false)
 
@@ -345,7 +427,14 @@ func _quit_race() -> void:
 		GameSession.leave_room()
 	else:
 		$Menu.show()
-		$Menu._solo()
+		var local: bool = _series != null and not _series.config.devices.is_empty()
+		_series = null
+		if _replay:
+			_replay = null
+			_challenge = 0
+			_replays()
+		else:
+			$Menu._solo(local)
 
 
 func _home() -> void:
@@ -358,6 +447,12 @@ func _home() -> void:
 
 
 func _controller_screen() -> Control:
+	if _update.visible:
+		return _update
+	if _library:
+		return _library
+	if $Menu.visible and $Menu.picker.visible:
+		return $Menu.picker
 	if %Loading.visible:
 		return %Loading
 	if is_instance_valid(_options):
@@ -365,13 +460,12 @@ func _controller_screen() -> Control:
 	if _tutorial:
 		return _tutorial
 	if _race:
-		var panel: Control = _race.get_node("%Panel")
-		return panel if panel.visible else null
+		return _race.controller_screen()
 	return $Menu if $Menu.visible else _lobby
 
 
 func _device_changed(device: int) -> void:
-	if not _race:
+	if not _race or _race.couch or _race.watching_replay():
 		return
 	_race.get_node("%Controls").use_gamepad(device)
 	if device < 0 and _gamepad.navigating and not _opening:
@@ -403,7 +497,11 @@ func _back() -> void:
 	if %Loading.visible:
 		_cancel_preparation()
 		return
-	if is_instance_valid(_options):
+	if _update.visible:
+		_update.back()
+	elif _library:
+		_library.back()
+	elif is_instance_valid(_options):
 		_options.back()
 	elif _tutorial:
 		_tutorial.back()

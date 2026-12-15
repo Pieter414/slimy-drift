@@ -25,7 +25,7 @@ WEB = (
     "index.audio.worklet.js", "index.audio.position.worklet.js",
 )
 APP = "Slimmy Drift.app/Contents/"
-DATA = ("server/data/cars.json", "server/data/tracks.json")
+DATA = ("server/data/cars.json", "server/data/tracks.json", "server/data/reverse.json")
 LICENSES = ("client/GODOT_LICENSE.txt", "client/ui/fonts/OFL.txt")
 PRIVATE = (".keystore", ".jks", ".p12", ".pfx", ".pem", ".key", ".mobileprovision")
 

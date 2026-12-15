@@ -4,13 +4,13 @@ extends SceneTree
 
 const Circuit := preload("res://client/world/circuit.gd")
 const View := preload("res://client/world/track_view.gd")
-const TRACKS := "res://server/data/tracks.json"
+const Data := preload("res://client/game/catalog.gd")
 
 
 func _initialize() -> void:
-	var tracks: Variant = JSON.parse_string(FileAccess.get_file_as_string(TRACKS))
-	if not tracks is Array or tracks.is_empty():
-		push_error("Missing circuit definitions in " + TRACKS)
+	var tracks := Data.tracks.values() + Data.reversed.values()
+	if tracks.is_empty() or Data.tracks.keys() != Data.reversed.keys():
+		push_error("Missing circuit definitions or mismatched reverse catalog")
 		quit(1)
 		return
 	var error := DirAccess.make_dir_recursive_absolute(Circuit.BAKED_DIR)
@@ -27,7 +27,7 @@ func _initialize() -> void:
 
 
 func _bake(track: Dictionary) -> bool:
-	var path := Circuit.baked_path(track.id)
+	var path := Circuit.baked_path(track.id, track.reverse)
 	var started := Time.get_ticks_usec()
 	var world := Circuit.generate(track)
 	var build_time := Time.get_ticks_usec() - started

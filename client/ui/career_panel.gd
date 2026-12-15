@@ -1,0 +1,135 @@
+extends VBoxContainer
+## Compact pages keep every stat, reward and result reachable by gamepad.
+const UI := preload("res://client/ui/widgets.gd")
+const Data := preload("res://client/game/catalog.gd")
+const Style := preload("res://client/game/driver_style.gd")
+const Career := preload("res://client/game/career.gd")
+const PER_PAGE := 4
+var _career: Career
+var _tab := 0
+var _page := 0
+var _pages := 1
+var _cards := UI.column(8)
+var _pager: HBoxContainer
+
+
+func open(tab: int) -> void:
+	name = "CareerPanel"
+	add_theme_constant_override("separation", 12)
+	_career = Profile.career
+	_tab = tab
+	match tab:
+		0:
+			_pages = 2
+		1:
+			_pages = ceili(float(Career.REWARDS.size()) / PER_PAGE)
+		2:
+			_pages = maxi(1, ceili(float(_career.history.size()) / PER_PAGE))
+	_cards.custom_minimum_size = Vector2(0, 334)
+	add_child(_cards)
+	_pager = UI.arrows("", _step.bind(-1), _step.bind(1), 19)
+	_pager.name = "Pager"
+	for id in ["Previous", "Next"]:
+		_pager.get_node(id).disabled = _pages < 2
+	add_child(_pager)
+	_step(0)
+
+
+func _step(direction: int) -> void:
+	_page = posmod(_page + direction, _pages)
+	_pager.get_node("Value").text = "%d  /  %d" % [_page + 1, _pages]
+	UI.clear(_cards)
+	match _tab:
+		0: _stats()
+		1: _rewards()
+		2: _results()
+
+
+func _heading(caption: String) -> void:
+	_cards.add_child(UI.centered(UI.label(caption, 20, true, UI.PURPLE)))
+
+
+func _card(tint := UI.SOFT) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.shape(tint, 16, 0, 8))
+	_cards.add_child(panel)
+	var lines := UI.column(1)
+	panel.add_child(lines)
+	return lines
+
+
+func _line(title: String, value: String, bold := false) -> HBoxContainer:
+	var row := UI.row(6)
+	var pixels := 18 if bold else 16
+	var caption := UI.label(title, pixels, bold)
+	caption.clip_text = true
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(UI.expand(caption))
+	row.add_child(UI.label(value, pixels, true, UI.PURPLE if bold else UI.INK))
+	return row
+
+
+func _stats() -> void:
+	var s := _career.totals
+	var stats: Array
+	if _page == 0:
+		_heading("On the grid")
+		stats = [
+			["Races", s.races, "Finishes", s.finishes],
+			["Wins", s.wins, "Podiums", s.podiums],
+			["Clean finishes", s.clean, "Online finishes", s.online],
+			["Laps", s.laps, "Circuits finished", "%d / %d" % [s.tracks, Data.tracks.size()]],
+		]
+	else:
+		_heading("Behind the wheel")
+		stats = [
+			["Drift points", s.drift, "Longest slide", _seconds(s.drift_ms)],
+			["Airtime", _seconds(s.airtime_ms), "Biggest comeback", "+%d" % s.comeback],
+			["Hits", s.hits, "Recoveries", s.recoveries],
+			["Honks", s.honks, "Cars raced to the line", "%d / %d" % [s.models, Data.cars.size()]],
+		]
+	for values: Array in stats:
+		var card := _card()
+		card.add_child(_line(values[0], str(values[1]), true))
+		card.add_child(_line(values[2], str(values[3])))
+
+
+func _seconds(ms: int) -> String:
+	return "%.2f s" % (ms / 1000.)
+
+
+func _rewards() -> void:
+	var earned := Career.REWARDS.filter(_career.earned).size()
+	_heading("%d of %d rewards earned" % [earned, Career.REWARDS.size()])
+	var first := _page * PER_PAGE
+	for reward: Dictionary in Career.REWARDS.slice(first, first + PER_PAGE):
+		var done := _career.earned(reward)
+		var card := _card(UI.MINT.lightened(.51) if done else UI.SOFT)
+		var item: String = Style.CHOICES[reward.slot][reward.item]
+		card.add_child(_line(reward.title, item + " · " + Style.CAPTIONS[reward.slot], true))
+		var progress: int = _career.totals[reward.key]
+		var target: int = reward.target
+		var status := "%d / %d" % [progress, target]
+		if reward.key == "airtime_ms":
+			status = "%.1f / 10" % (progress / 1000.)
+		card.add_child(_line(reward.goal, "Earned" if done else status))
+
+
+func _results() -> void:
+	_heading("Most recent races")
+	if _career.history.is_empty():
+		_cards.alignment = BoxContainer.ALIGNMENT_CENTER
+		_cards.add_child(UI.centered(UI.label("Your first result will appear here.", 18)))
+		return
+	var first := _page * PER_PAGE
+	for entry: Dictionary in _career.history.slice(first, first + PER_PAGE):
+		var card := _card(UI.HONEY.lightened(.46) if entry.place == 1 and entry.grid > 1 and entry.time_ms > 0 else UI.SOFT)
+		var result := Data.format_time(entry.time_ms)
+		if entry.grid > 1 and entry.time_ms > 0:
+			result = "#%d/%d   %s" % [entry.place, entry.grid, result]
+		card.add_child(_line(Data.tracks[entry.track].name, result, true))
+		var mode: String = entry.mode
+		if mode.is_empty():
+			mode = "Online" if entry.online else "Solo"
+		var count := "%d lap%s" % [entry.laps, "" if entry.laps == 1 else "s"]
+		card.add_child(_line("%s  ·  %s  ·  %s" % [Data.cars[entry.car].name, count, mode], entry.date.left(10)))

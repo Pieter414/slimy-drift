@@ -10,6 +10,11 @@ const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Course := preload("res://client/ui/course_picker.gd")
+const Picker := preload("res://client/ui/rule_picker.gd")
+const Ballot := preload("res://client/ui/room_vote.gd")
+const Cup := preload("res://client/ui/room_cup.gd")
+const Garage := preload("res://client/ui/room_garage.gd")
+const Rules := preload("res://client/game/rules.gd")
 const PlayerRow := preload("res://client/ui/player_row.gd")
 const ROW_SCENE := preload("res://client/ui/player_row.tscn")
 const ERROR_COLOR := Color("#a33351")
@@ -29,6 +34,13 @@ var _last: Array[Dictionary] = []
 var _last_circuit := ""
 var _history: Button
 var _done: Button
+var _page: Control
+var _page_source: Button
+var _page_revision := -1
+var _rules: Button
+var _vote: Button
+var _cup: Button
+var _garage: Button
 
 
 func _ready() -> void:
@@ -44,6 +56,7 @@ func _ready() -> void:
 		%Server.text_submitted.connect(func(_value): %PlayerName.grab_focus())
 	%Back.pressed.connect(back)
 	%Options.add_child(_course)
+	_course._preview.custom_minimum_size.y = 95
 	_course.selected.connect(GameSession.set_circuit)
 	_mode = UI.arrows("", _cycle_mode.bind(-1), _cycle_mode.bind(1))
 	_mode.name = "Mode"
@@ -57,6 +70,14 @@ func _ready() -> void:
 	rules.add_child(UI.expand(_adaptive))
 	rules.add_child(UI.expand(_crews))
 	%Options.add_child(rules)
+	var actions := UI.row()
+	_rules = UI.button("Race rules", _edit_rules, "Quiet", 48)
+	_rules.name = "RaceRules"
+	_vote = UI.button("Vote", _show_vote, "Quiet", 48)
+	_vote.name = "Vote"
+	actions.add_child(UI.expand(_rules))
+	actions.add_child(UI.expand(_vote))
+	%Options.add_child(actions)
 	_hint = UI.centered(UI.label("", 16, false, UI.SUBTLE))
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	%Options.add_child(_hint)
@@ -78,6 +99,15 @@ func _ready() -> void:
 	%Wave.pressed.connect(_send_wave)
 	%WaveCooldown.timeout.connect(func(): %Wave.disabled = GameSession.state != "in_room")
 	%Ready.pressed.connect(_ready_pressed)
+	var views := UI.row()
+	_garage = UI.button("Live garage", _show_garage, "Quiet", 48)
+	_garage.name = "LiveGarage"
+	_cup = UI.button("Grand Prix", _show_cup, "Quiet", 48)
+	_cup.name = "GrandPrix"
+	views.add_child(UI.expand(_garage))
+	views.add_child(UI.expand(_cup))
+	%Room.add_child(views)
+	%Room.move_child(views, %RosterScroll.get_index() + 1)
 	_history = UI.button("Last race", _show_history, "Quiet", 54)
 	_history.name = "LastRace"
 	_history.add_theme_font_size_override("font_size", 18)
@@ -91,7 +121,7 @@ func _ready() -> void:
 	%CopyTimer.timeout.connect(func(): %Copy.text = "Copy")
 
 	GameSession.state_changed.connect(_refresh)
-	GameSession.error_received.connect(func(message): _notice(message, true))
+	GameSession.error_received.connect(_error)
 	GameSession.wave_received.connect(_wave_received)
 	GameSession.ping_changed.connect(_ping)
 	set_process(DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD))
@@ -99,7 +129,9 @@ func _ready() -> void:
 
 
 func back() -> void:
-	if %History.visible:
+	if _page:
+		_page.back()
+	elif %History.visible:
 		_hide_history()
 	elif %CrewEditor.visible:
 		%CrewEditor.back()
@@ -110,6 +142,8 @@ func back() -> void:
 
 
 func gamepad_default() -> Control:
+	if _page:
+		return _page.gamepad_default()
 	if %History.visible:
 		return _done
 	if %CrewEditor.visible:
@@ -126,7 +160,9 @@ func gamepad_default() -> Control:
 
 
 func gamepad_cycle(direction: int) -> void:
-	if %History.visible:
+	if _page:
+		_page.gamepad_cycle(direction)
+	elif %History.visible:
 		return
 	elif %CrewEditor.visible:
 		%CrewEditor.gamepad_cycle(direction)
@@ -145,7 +181,7 @@ func _cycle_mode(direction: int) -> void:
 
 func remember_results(snapshot: Dictionary) -> void:
 	var cars := {}
-	for car in Crew.cars(GameSession.players):
+	for car in GameSession.cars():
 		cars[car.id] = car
 	_last = Board.capture(snapshot, cars, GameSession.team_id())
 	_last_circuit = Data.tracks[GameSession.track_id].name
@@ -173,6 +209,66 @@ func _hide_history() -> void:
 
 func _toggle_adaptive() -> void:
 	GameSession.set_rules(GameSession.mode, not GameSession.adaptive)
+
+
+func _edit_rules() -> void:
+	var editor := Picker.new()
+	_open_page(editor, _rules)
+	editor.saved.connect(_save_rules)
+	editor.open(GameSession.options, GameSession.mode != "classic", GameSession.is_host(), true)
+
+
+func _save_rules(options: Dictionary) -> void:
+	_dismiss_page()
+	if options != GameSession.options:
+		GameSession.set_options(options)
+
+
+func _show_cup() -> void:
+	_open_page(Cup.new(), _cup)
+
+
+func _show_garage() -> void:
+	_open_page(Garage.new(), _garage)
+
+
+func _show_vote() -> void:
+	_open_page(Ballot.new(), _vote)
+
+
+func _open_page(page: Control, source: Button) -> void:
+	%Stage.hide()
+	_page = page
+	_page_source = source
+	_page_revision = GameSession.revision
+	add_child(page)
+	page.canceled.connect(_dismiss_page)
+
+
+func _dismiss_page() -> void:
+	if not _page:
+		return
+	_page.hide()
+	_page.queue_free()
+	_page = null
+	%Stage.show()
+	if _page_source.is_visible_in_tree() and not _page_source.disabled:
+		_page_source.grab_focus()
+
+
+func _refresh_page() -> void:
+	if not _page:
+		return
+	if GameSession.state != "in_room" or GameSession.phase != "lobby":
+		_dismiss_page()
+	elif _page is Picker:
+		if _page_revision != GameSession.revision or _page.editable != GameSession.is_host():
+			_dismiss_page()
+			_notice("Room updated. Check the new rules.")
+	elif _page is Cup and GameSession.cup.rounds == 1:
+		_dismiss_page()
+	else:
+		_page.refresh()
 
 
 func _open_crews() -> void:
@@ -229,7 +325,7 @@ func _submit_name(_text: String) -> void:
 
 func _create() -> void:
 	if _select_server():
-		GameSession.create_room(%PlayerName.text, Profile.model, Profile.paint)
+		GameSession.create_room(%PlayerName.text, Profile.model, Profile.paint, Profile.style)
 
 
 func _ready_pressed() -> void:
@@ -247,7 +343,7 @@ func preparing(active: bool) -> void:
 
 func _join() -> void:
 	if _select_server():
-		GameSession.join_room(%PlayerName.text, %InviteCode.text, Profile.model, Profile.paint)
+		GameSession.join_room(%PlayerName.text, %InviteCode.text, Profile.model, Profile.paint, Profile.style, true)
 
 
 func _select_server() -> bool:
@@ -279,6 +375,11 @@ func _notice(message: String, is_error := false) -> void:
 		%Status.add_theme_color_override("font_color", ERROR_COLOR)
 	else:
 		%Status.remove_theme_color_override("font_color")
+
+
+func _error(message: String) -> void:
+	_dismiss_page()
+	_notice(message, true)
 
 
 func _refresh() -> void:
@@ -335,6 +436,7 @@ func _refresh() -> void:
 	_refresh_players(cars)
 	if _preparing:
 		%Ready.text = "Loading…"
+	_refresh_page()
 
 
 func _refresh_setup(reconnecting: bool, car_count: int) -> void:
@@ -342,12 +444,29 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	var players := GameSession.players
 	var shared := GameSession.mode != "classic"
 	var editable := not reconnecting and not _preparing and GameSession.phase == "lobby"
-	%RosterScroll.custom_minimum_size.y = clampi(players.size() * 46, 92, 368)
+	%RosterScroll.custom_minimum_size.y = clampi(players.size() * 50, 100, 300)
 	%Count.text = "Players  %d / %d" % [players.size(), GameSession.capacity]
-	if shared and players.size() > 1:
+	var rivals := GameSession.bots.size()
+	var entries := car_count + rivals
+	if rivals:
+		%Count.text += "   ·   %d cars, %d %s" % [entries, rivals, "bot" if rivals == 1 else "bots"]
+	elif shared and players.size() > 1:
 		%Count.text += "   ·   " + ("Co-op" if car_count == 1 else "%d cars" % car_count)
 	_course.display(GameSession.track_id, GameSession.laps, host and editable)
 	%CourseHeader.text = "Race setup" if host else "Race details"
+	var modifiers := Rules.names(GameSession.options.mods)
+	if shared and GameSession.options.swap:
+		modifiers.append("Hot Swap")
+	_rules.text = "Race rules" if modifiers.is_empty() else "Race rules  ·  %d" % modifiers.size()
+	_rules.disabled = not editable
+	_rules.tooltip_text = ", ".join(modifiers) if modifiers else "Grand Prix, bots and chaos modifiers"
+	var votes := players.filter(func(p): return p.online and p.get("vote", "") != "").size()
+	_vote.text = "Vote for map" if votes == 0 else "Map votes  ·  %d" % votes
+	_vote.disabled = not editable
+	_garage.disabled = not editable
+	_cup.visible = GameSession.cup.rounds > 1
+	_cup.disabled = not editable
+	_cup.text = "Grand Prix   %d / %d" % [GameSession.cup.round, GameSession.cup.rounds]
 	_mode.get_node("Value").text = GameSession.mode.capitalize()
 	for key in ["Next", "Previous"]:
 		_mode.get_node(key).disabled = not (host and editable)
@@ -359,21 +478,31 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	_hint.text = "Trailing cars gain grip, steering and speed."
 	if not GameSession.adaptive:
 		_hint.text = "Race without catch-up assists."
-	if car_count == 1 and players.size() > 1:
+	if shared and GameSession.options.swap and GameSession.laps == 1:
+		_hint.text = "Choose 2+ laps for Hot Swap."
+	elif not modifiers.is_empty():
+		var list := ", ".join(modifiers.slice(0, 2))
+		_hint.text = list + (" and %d more" % (modifiers.size() - 2) if modifiers.size() > 2 else "")
+	elif entries == 1 and players.size() > 1:
 		_hint.text = "Co-op time trial. Adaptive needs a second car."
+	elif entries == 1:
+		_hint.text = "Invite a friend or add bots in Race rules."
 	elif players.size() > Crew.MAX_CARS:
 		_hint.text = "Classic fits 10 drivers. Use Pairs or Trios for this group."
 	_car_button.disabled = not editable
 	var ready := players.all(func(p): return p.ready and p.online)
-	_start_button.disabled = not editable or not host or players.size() < 2 or not ready
+	var enough := players.size() >= 2 or rivals > 0
+	_start_button.disabled = not editable or not host or not enough or not ready
 	if not host:
 		_start_button.text = "Waiting for host"
-	elif players.size() < 2:
-		_start_button.text = "Invite a friend"
+	elif not enough:
+		_start_button.text = "Invite or add bots"
 	elif not ready:
 		_start_button.text = "Waiting for drivers"
+	elif _cup.visible:
+		_start_button.text = "Start round %d" % GameSession.cup.round
 	else:
-		_start_button.text = "Start co-op" if car_count == 1 else "Start race"
+		_start_button.text = "Start co-op" if entries == 1 else "Start race"
 
 
 func _refresh_players(cars: Array[Dictionary]) -> void:

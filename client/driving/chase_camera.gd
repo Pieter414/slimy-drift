@@ -1,6 +1,10 @@
 extends Camera3D
 ## The camera follows the direction of travel partway into a slide.
-const Drive := preload("res://client/driving/drive_model.gd")
+const RoadSurface := preload("res://client/driving/road_surface.gd")
+## A split-screen driver can cycle their own lens without changing anyone
+## else's view or writing the shared single-player preference.
+var mode_override := -1
+var _surface: RoadSurface
 var _yaw := 0.0
 var _shake := 0.0
 var _started := false
@@ -23,6 +27,13 @@ func _ready() -> void:
 
 func hit(power: float) -> void:
 	_shake = maxf(power, _shake)
+
+
+func reset_follow() -> void:
+	_target_id = -1
+	_started = false
+	_falling = false
+	_shake = 0.0
 
 
 func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool, cars: Array) -> void:
@@ -60,8 +71,9 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool,
 	_rear = rear
 	_started = true
 	var direction := Vector3(-sin(_yaw), 0, -cos(_yaw)) * (-1.0 if rear else 1.0)
-	var distance: float = [6.6, 4.95, 8.3][Profile.camera]
-	var height: float = [3.35, 2.55, 4.6][Profile.camera]
+	var mode: int = mode_override if mode_override >= 0 else Profile.camera
+	var distance: float = [6.6, 4.95, 8.3][mode]
+	var height: float = [3.35, 2.55, 4.6][mode]
 	# Give a closing rival room to enter the shot before the bump. Pull up
 	# smoothly and recover more slowly to avoid bobbing through a tight pack.
 	var close := _approach(s, direction, cars)
@@ -112,14 +124,14 @@ func limit_to_road(track: Dictionary, hint: int) -> void:
 		return
 	# Keep the lens clear of roadside scenery and the back of steep crests.
 	var p := global_position
-	var surface := Drive.nearest({"x": p.x, "z": p.z}, track.path, hint)
+	if not _surface:
+		_surface = RoadSurface.new(track)
+	var surface := _surface.sample(Vector2(p.x, p.z), hint)
 	var overlap: float = absf(surface.offset) - track.half_width - 1.6
 	var aim := p - global_basis.z * 10.0
 	if overlap > 0:
 		var side := Vector3(-surface.tangent.y, 0.0, surface.tangent.x)
 		global_position -= side * signf(surface.offset) * overlap
-	var i: int = surface.segment
-	var floor_y := lerpf(track.heights[i], track.heights[(i + 1) % track.path.size()], surface.t)
-	global_position.y = maxf(global_position.y, floor_y + 1.3)
+	global_position.y = maxf(global_position.y, surface.height + 1.3)
 	if global_position != p:
 		look_at(aim)

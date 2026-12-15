@@ -26,6 +26,8 @@ const PALETTES := {
 	"bali": ["494662", "ff762b", "91cc49"],
 	"monaco": ["36394c", "f02f39", "3372a2"],
 	"amalfi": ["4f5366", "2194e1", "d4af82"],
+	"aurora": ["35436c", "1bd9c5", "ccf5ff"],
+	"caldera": ["42334b", "ff7529", "993442"],
 }
 
 var _path: Path
@@ -68,7 +70,7 @@ func _surface(scene: Scenery) -> void:
 	material.set_shader_parameter("asphalt", _asphalt)
 	material.set_shader_parameter("curb", _stripe)
 	material.set_shader_parameter("desert", _path.id == "mesa")
-	material.set_shader_parameter("night", _path.id in ["grove", "neon"])
+	material.set_shader_parameter("night", _path.id in ["grove", "neon", "aurora"])
 	material.set_shader_parameter("expressway", _path.id == "neon")
 	var vertices := SurfaceTool.new()
 	vertices.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -79,11 +81,14 @@ func _surface(scene: Scenery) -> void:
 		var step := _path.ramp_step(i)
 		var landing := _path.landing_step(i)
 		var surface := -1.0 if _path.is_pier(i) else -2.0
-		# Divide the width at the centerline so the mesh follows the car's height.
-		for half: int in [-1, 0]:
+		# Refine twisting sections where the inside lane is shorter and
+		# steeper than the outside. Keep flat straights at two strips.
+		var height := absf(_path.at(i + 1).y - _path.at(i).y)
+		var strips := 4 if height > .08 and absf(_path.bend(i)) > .08 else 1
+		for half: int in range(-strips, strips):
 			for corner: int in [0, 1, 3, 3, 2, 0]:
 				var edge := i + corner % 2
-				var x := (half + (corner >> 1)) * _path.half_width
+				var x := (half + (corner >> 1)) * _path.half_width / strips
 				vertices.set_uv(Vector2(x, edge * 2.8))
 				var coat := float(step + corner % 2) if step >= 0 else surface
 				if landing >= 0:
@@ -207,6 +212,7 @@ func _props(scene: Scenery) -> void:
 
 func _start(scene: Scenery) -> void:
 	var gantry := Geometry.new()
+	var sign_z := -1. if _path.reverse else 1.
 	var w := _path.half_width + Path.SHOULDER + 2.0
 	var cell := _path.half_width * 2 / 26
 	for column in 26:
@@ -217,16 +223,17 @@ func _start(scene: Scenery) -> void:
 	for side in [-1, 1]:
 		for row in 5:
 			var z := 5 + row * 6
-			_road.panel(Vector3(2.1 * side, .02, z - 2.2), Vector3(1.3, 0, 0), Vector3(0, 0, -.09), WHITE)
+			var y := _path.at(-roundi((z - 1.55) / 2.8)).y + .02
+			_road.panel(Vector3(2.1 * side, y, sign_z * (z - 2.2)), Vector3(1.3, 0, 0), Vector3(0, 0, -.09), WHITE)
 			for x in [-1.22, 1.22]:
-				_road.panel(Vector3(2.1 * side + x, .02, z - 1.55), Vector3(.08, 0, 0), Vector3(0, 0, -.6), WHITE)
+				_road.panel(Vector3(2.1 * side + x, y, sign_z * (z - 1.55)), Vector3(.08, 0, 0), Vector3(0, 0, -.6), WHITE)
 		gantry.box(Vector3(w * side, 0, 0), Vector3(1.14, 21, 1.12), INK)
 		gantry.box(Vector3(w * side, .9, 0), Vector3(1.65, 1.8, 1.65), _stripe)
-		_paint.box(Vector3(w * side, 5.35, .57), Vector3(.46, 6.45, .06), MINT)
+		_paint.box(Vector3(w * side, 5.35, .57 * sign_z), Vector3(.46, 6.45, .06), MINT)
 		for i in 6:
 			for j in 3:
-				var p := Vector3((w - .86 - i * .52) * side, 9.98 + j * .52, .56)
-				_paint.panel(p, Vector3(.26, 0, 0), Vector3(0, .26, 0), WHITE if (i + j) % 2 else INK)
+				var p := Vector3((w - .86 - i * .52) * side, 9.98 + j * .52, .56 * sign_z)
+				_paint.panel(p, Vector3(.26 * sign_z, 0, 0), Vector3(0, .26, 0), WHITE if (i + j) % 2 else INK)
 	gantry.box(Vector3(0, 10.5, 0), Vector3(2 * w + 1.4, 2.26, 1.1), INK)
 	_paint.box(Vector3(0, 9.43, 0), Vector3(2 * w + 1.6, .19, 1.2), MINT)
 	_paint.box(Vector3(0, 11.62, 0), Vector3(2 * w + 1.6, .19, 1.2), _stripe)
@@ -240,6 +247,8 @@ func _start(scene: Scenery) -> void:
 	logo.pixel_size = .009
 	logo.outline_size = 0
 	logo.text = "SLIMMY DRIFT"
-	logo.position = Vector3(0, 10.5, .6)
+	logo.position = Vector3(0, 10.5, .6 * sign_z)
+	if _path.reverse:
+		logo.rotation.y = PI
 	logo.modulate = WHITE
 	scene.root.add_child(logo)

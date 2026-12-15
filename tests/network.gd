@@ -30,6 +30,8 @@ func _run() -> void:
 	_test_endpoints()
 	_test_messages()
 	_test_full_grid()
+	_test_options()
+	_test_spectator()
 	_test_finish_and_rematch()
 	_test_horn()
 	_test_ping()
@@ -86,8 +88,8 @@ func _test_messages() -> void:
 	room.players[1].ready = "true"
 	_check(not Protocol.valid_room(room, 1), "Invalid ready value")
 	for phase in ["intro", "countdown", "racing", "results"]:
-		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v4 snapshot for " + phase)
-	for field in ["mode", "revision", "adaptive"]:
+		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v5 snapshot for " + phase)
+	for field in ["mode", "revision", "adaptive", "bots", "round", "rounds", "mods", "swap"]:
 		room = _room()
 		room.erase(field)
 		_check(not Protocol.valid_room(room, 1), "Missing room field " + field)
@@ -183,6 +185,88 @@ func _test_full_grid() -> void:
 	_check(Protocol.valid_room(room, 20), "Classic keeps high seat IDs after other players leave")
 	room.players[0].paint = 9
 	_check(not Protocol.valid_room(room, 20), "Reject a paint outside the palette")
+	client.free()
+
+
+func _test_options() -> void:
+	var client := RecordingSession.new()
+	_admit(client)
+	var draft := {"bots": 9, "rounds": 3, "mods": 255, "swap": true, "level": 2}
+	client.set_options(draft)
+	client.vote("random")
+	client.vote("bogus")
+	client.tally()
+	client.restart_cup()
+	_check(client.sent == [
+		{"type": "options", "revision": 0, "bots": 9, "rounds": 3, "mods": 255, "swap": true, "level": 2},
+		{"type": "vote", "track": "random"}, {"type": "tally", "revision": 0},
+		{"type": "restart", "revision": 0},
+	], "Validated race options, vote and championship commands")
+	var room := _room()
+	room.merge(draft, true)
+	room.round = 2
+	room.played = ["tide"]
+	room.players[0].vote = "random"
+	room.players[0].style = Protocol.MAX_STYLE
+	room.standings = [{"id": 1, "name": "Lime", "points": 25, "wins": 1}]
+	room.grid = []
+	for i in 9:
+		room.grid.append({"id": 21 + i, "name": "Bot %d" % i, "car": "grt", "paint": i})
+	client._receive(JSON.parse_string(JSON.stringify(room)))
+	_check(client.options == draft and client.cup.round == 2 and client.cup.standings == room.standings
+		and client.players[0].style == Protocol.MAX_STYLE and client.cars().size() == 10,
+		"Normalize grid and cup fields without creating extra seats")
+	for changes in [{"bots": 10}, {"mods": -1}, {"mods": 256}, {"swap": 1}, {"round": 4}, {"level": 3},
+		{"rounds": 4}, {"played": ["no"]}, {"grid": []}, {"standings": [{"id": 1}]}]:
+		var bad := room.duplicate(true)
+		bad.merge(changes, true)
+		_check(not Protocol.valid_room(bad, 1), "Invalid grid or race option " + str(changes))
+	for changes in [{"style": -1}, {"style": 1.5}, {"style": Protocol.MAX_STYLE + 1}, {"vote": "fake"}]:
+		var bad := room.duplicate(true)
+		bad.players[0].merge(changes, true)
+		_check(not Protocol.valid_room(bad, 1), "Invalid gear or vote " + str(changes))
+	room.grid[1].id = 21
+	_check(not Protocol.valid_room(room, 1), "Duplicate bot ID")
+	room.grid[1].id = 2
+	_check(not Protocol.valid_room(room, 1), "IDs reserved for people")
+	client.leave_room()
+	_check(client.bots.is_empty() and client.options.mods == 0 and client.cup.standings.is_empty(),
+		"Reset room-specific options on leave")
+	client.free()
+
+
+func _test_spectator() -> void:
+	var client := RecordingSession.new()
+	client._receive({"v": Protocol.VERSION, "type": "welcome", "id": 2, "token": "test"})
+	var room := _room("racing")
+	room.watchers = [room.players[0].duplicate()]
+	room.watchers[0].id = 2
+	room.watchers[0].team = 2
+	room.bots = 1
+	room.grid = [{"id": 21, "name": "Bot", "car": "pip", "paint": 2}]
+	client._receive(room)
+	var race := _frame("racing")
+	var bot: Dictionary = race.cars[0].duplicate()
+	bot.id = 21
+	bot.place = 2
+	race.cars.append(bot)
+	client._receive(race)
+	_check(client.spectating and client.finished and client.team_id() == 0 and client.control_mask() == 0
+		and client.cars().size() == 2 and client.cars()[1].bot, "Spectators have no car")
+	client.reset_car()
+	client.drive(1, 1, true)
+	client.callout("go")
+	client.honk()
+	_check(client.sent.is_empty(), "Spectator cannot drive or communicate as a crew")
+	bot.seq = 1
+	_check(not Protocol.valid_snapshot(race), "Bot has no input sequence")
+	bot.seq = 0
+	room.phase = "lobby"
+	_check(not Protocol.valid_room(room, 2), "No lobby watchers")
+	room.players.append(room.watchers.pop_back())
+	client._receive(room)
+	_check(not client.spectating and not client.finished and client.team_id() == 2
+		and client.cars().size() == 3, "Spectator receives a driving seat on rematch")
 	client.free()
 
 
@@ -358,7 +442,7 @@ func _test_car_choice() -> void:
 	_check(client.sent.is_empty(), "Do not send before resume")
 	_admit(client)
 	client._receive(_room())
-	_check(client.sent == [{"type": "car", "car": "rocket", "paint": 2}], "Replay latest choice once")
+	_check(client.sent == [{"type": "car", "car": "rocket", "paint": 2, "style": 0}], "Replay latest choice once")
 	var confirmation := _room()
 	confirmation.players[0].car = "rocket"
 	confirmation.players[0].paint = 2
@@ -407,6 +491,7 @@ func _room(phase := "lobby") -> Dictionary:
 		"v": float(Protocol.VERSION), "type": "room", "code": "ABC234", "capacity": 2.0,
 		"host": 1, "phase": phase, "track": "tide", "laps": 3,
 		"mode": "classic", "adaptive": true, "revision": 0,
+		"bots": 0, "round": 1, "rounds": 1, "mods": 0, "swap": false,
 		"players": [{"id": 1.0, "name": "A", "ready": false, "online": true,
 			"car": "grt", "paint": 0, "team": 1.0, "controls": 63.0}],
 	}

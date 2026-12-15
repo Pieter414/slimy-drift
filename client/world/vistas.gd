@@ -2,6 +2,16 @@ extends RefCounted
 ## Three two-second camera moves per circuit, framed at 65 degrees vertical.
 ## Each row is [camera from, camera to, target from, target to].
 const FLIGHTS := {
+	"aurora": [
+		[Vector3(-221, 218, 236), Vector3(-144, 183, 207), Vector3(14, 21, -18), Vector3(18, 26, -66)],
+		[Vector3(-72, 36, -180), Vector3(-21, 14, -200), Vector3(6, 8, -260), Vector3(23, 7, -253)],
+		[Vector3(-11, 36, 61), Vector3(0, 11, 35), Vector3(-2, 7, -19), Vector3(0, 3, -9)],
+	],
+	"caldera": [
+		[Vector3(423, 265, 208), Vector3(354, 211, 134), Vector3(127, 48, 0), Vector3(102, 37, -2)],
+		[Vector3(-31, 93, 127), Vector3(23, 72, 113), Vector3(106, 51, -14), Vector3(112, 54, -7)],
+		[Vector3(14, 35, 70), Vector3(0, 10, 34), Vector3(0, 6, -11), Vector3(0, 2, -10)],
+	],
 	"tide": [
 		[Vector3(-92, 196, 173), Vector3(-60, 145, 110), Vector3(156, 8, -43), Vector3(130, 0, -63)],
 		[Vector3(-69, 27, -68), Vector3(-21, 13, -46), Vector3(-5, 11, -134), Vector3(-5, 8, -94)],
@@ -55,5 +65,10 @@ const FLIGHTS := {
 }
 
 
-static func shots(id: String) -> Array:
-	return FLIGHTS.get(id, FLIGHTS.tide)
+static func shots(id: String, reverse := false) -> Array:
+	var route: Array = FLIGHTS.get(id, FLIGHTS.tide)
+	if not reverse:
+		return route
+	return [route[0], route[1], [
+		Vector3(0, 29, -45), Vector3(0, 11, -34), Vector3(0, 6, 19), Vector3(0, 3, 9),
+	]]

@@ -2,6 +2,7 @@ extends Node
 ## Music and effects are rendered from tools/compose.py. The mixer owns a
 ## fixed pool of voices so a pile-up cannot spawn unbounded player nodes.
 const Catalog := preload("res://client/game/catalog.gd")
+const Style := preload("res://client/game/driver_style.gd")
 const SpatialVoice := preload("res://client/audio/spatial_voice.gd")
 const EFFECTS := {
 	"select": preload("res://client/audio/select.wav"),
@@ -286,6 +287,10 @@ func _mix_rival(
 
 func _horn_level(distance: float) -> float:
 	return .58 * (1. - smoothstep(62., HORN_RANGE, distance)) / sqrt(1. + distance * distance / 576.)
+
+
+func driver_horn(player: Dictionary, offset := Vector3.ZERO, right := Vector3.RIGHT, id := 0) -> void:
+	horn(Style.horn(player.car, player.get("style", 0)), offset, right, id)
 
 
 func horn(model: String, offset := Vector3.ZERO, right := Vector3.RIGHT, id := 0) -> void:

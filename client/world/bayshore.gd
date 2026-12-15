@@ -104,8 +104,10 @@ func _bridge(scene: Scenery) -> void:
 			light.beam(last, point, .49, .49, ICE)
 			light.beam(last + Vector3.UP, point + Vector3.UP, .35, .35, tint)
 			var section := roundi(-point.z / 2.79)
+			if scene.path.reverse:
+				section = scene.path.count - section
 			if not scene.path.is_gap(section, 2):
-				var anchor := scene.path.at(section, 7.28 * side, -.75)
+				var anchor := scene.path.at(section, (-7.28 if scene.path.reverse else 7.28) * side, -.75)
 				light.beam(point, anchor, .17, .17, tint)
 			last = point
 	arch.attach(scene.root, "BridgePylons")

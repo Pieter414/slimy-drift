@@ -17,6 +17,7 @@ TITLES = {
     "tide": "Saltwater Spin", "mesa": "Cactus Kick", "grove": "Afterglow",
     "neon": "Bayside Voltage", "sakura": "Petal Rush", "paris": "Minuit sur la Seine",
     "fuji": "Snow Lanterns", "bali": "Sunlit Bronze", "monaco": "Pole Position", "amalfi": "Limone",
+    "aurora": "Northern Lights", "caldera": "Lava Rush",
 }
 
 
@@ -194,11 +195,11 @@ def music(name):
 def finish_song(name, tick, rhythm, synth, lead):
     echo = np.roll(lead[:, ::-1], round(tick * 3 * SR), axis=0) * 0.24
     echo += np.roll(lead, round(tick * 6 * SR), axis=0) * 0.12
-    if name == "fuji":
+    if name in ("fuji", "aurora"):
         # Longer, diffuse reflections trail the flute between the peaks.
         for lag, level in ((.182, .105), (.377, .081), (.612, .061), (.915, .043)):
             echo += np.roll(lead[:, ::-1], round(SR * lag), axis=0) * level
-    depth = .26 if name in ("sakura", "fuji") else .46
+    depth = .26 if name in ("sakura", "fuji", "aurora") else .46
     pump = 1 - depth * np.exp(-12 * (np.arange(len(lead)) / SR % (tick * 4)))
     mix = np.tanh(1.2 * (rhythm + (synth + lead + echo) * pump[:, None]))
     # Match circuit loudness without compressing the transients and leave
@@ -234,6 +235,29 @@ class Score:
 # Each tune has a four-bar hook and a contrasting eight-bar response.
 # The instrumental break and final chorus return to the opening harmony.
 SCORES = {
+    "aurora": Score(144, 64, "fiddle", .045,
+        # A high string melody winds around a low open E and B drone.
+        Passage(((0, 3, 5, 6, 8, 11, 12),), (
+            (0, 3, (7, 10, 12, 14, 15, 14, 12)), (-2, 4, (10, 12, 9, 7, 5, 7, 10)),
+            (-7, 4, (9, 7, 5, 4, 5, 9, 12)), (0, 0, (7, 10, 7, 5, 3, 2, 0)),
+        )),
+        Passage(((0, 2, 4, 7, 10, 12), (0, 4, 6, 8, 9, 13, 14)), (
+            (3, 4, (15, 14, 10, 7, 10, 15)), (-2, 4, (14, 17, 14, 10, 9, 7, 5)),
+            (0, 3, (7, 10, 14, 15, 14, 12)), (-7, 4, (5, 9, 12, 9, 5, 7, 9)),
+            (3, 4, (10, 12, 15, 19, 17, 15)), (-2, 4, (14, 10, 12, 7, 5, 7, 9)),
+            (-5, 3, (14, 10, 7, 2, 5, 7)), (0, 0, (12, 7, 5, 3, 2, 0, 2)),
+        ))),
+    "caldera": Score(176, 57, "fuzz", 0.,
+        Passage(((0, 1, 4, 6, 8, 10, 11, 14),), (
+            (0, 0, (0, 0, 7, 12, 10, 7, 5, 3)), (1, 4, (1, 1, 8, 13, 12, 8, 5, 1)),
+            (-2, 4, (10, 10, 5, 7, 10, 12, 14, 12)), (0, 3, (15, 12, 7, 3, 0, 3, 1, 0)),
+        )),
+        Passage(((0, 2, 5, 8, 11, 14), (0, 3, 6, 9, 10, 12, 15)), (
+            (-4, 4, (8, 12, 15, 20, 19, 15)), (-2, 4, (14, 10, 7, 5, 7, 10, 14)),
+            (0, 3, (15, 19, 24, 19, 15, 12)), (3, 4, (10, 7, 3, 7, 10, 15, 17)),
+            (1, 4, (13, 17, 20, 17, 13, 8)), (0, 3, (7, 10, 12, 15, 12, 7, 3)),
+            (-7, 3, (5, 8, 12, 17, 20, 17)), (-5, 4, (19, 14, 11, 7, 5, 2, 1)),
+        ))),
     "neon": Score(172, 69, "laser", 0.,
         Passage(((0, 2, 3, 6, 8, 11, 14),), (
             (0, 3, (12, 7, 12, 15, 14, 12, 7)), (-4, 4, (8, 3, 8, 12, 15, 12, 8)),
@@ -354,6 +378,16 @@ def solo(midi, seconds, voice):
     hz = 440 * 2 ** ((midi - 69) / 12)
     p = TAU * hz * t
     env = np.minimum(1, t * 270) * np.minimum(1, (seconds - t) * 28)
+    if voice == "fiddle":
+        p += .24 * np.sin(TAU * 5.75 * t) * np.minimum(1., 7 * t)
+        sympathy = np.sin(p * .996) * .42 + .19 * np.sin(p * 3.007)
+        bow = sum(np.sin(p * h) * np.exp(-t * .24 * h) / h for h in range(1, 9))
+        return env * np.minimum(1., 43 * t) * np.tanh(.93 * bow + sympathy)
+    if voice == "fuzz":
+        # Detuned power fifths through a soft-clipping amp.
+        p -= 1.15 * np.exp(-58 * t)
+        drive = np.sin(p) + .57 * np.sin(1.497 * p) + .29 * np.sin(p * 2.008)
+        return env * np.tanh(drive * 2.46) * np.exp(-2.8 * t)
     if voice == "bamboo":
         return env * bamboo(t, hz, midi, seconds)
     if voice in ("koto", "bend"):
@@ -469,6 +503,16 @@ def circuit_music(name, score):
         key = score.tonic + degree
         chord = [key, key + third, key + 7] if third else [key, key + 7, key + 12]
         bridge = 16 <= bar < 24
+        if name == "aurora":
+            for i, offset in enumerate((-12, -5)):
+                play(bass, q, solo(score.tonic + offset, tick * 16., "fiddle"), .118, -.62 + i * 1.24)
+            for j in (1, 6, 11):
+                play(lead, q + j, solo(chord[j % 3] + 12, 5.5 * tick, "ice"), .132, -.48 if j % 2 else .48)
+        elif name == "caldera":
+            for k in (0, 3, 6, 9, 12, 14):
+                play(rhythm, q + k, drum_skin(91 + 9 * (k % 5)), .37, .34 if k % 2 else -.34)
+                if not bridge:
+                    play(bass, q + k, solo(key - 12, 1.4 * tick, "fuzz"), .18, -.21)
         if name == "sakura":
             festival_drums(play, rhythm, bar)
             if bar % 4 == 3:

@@ -106,7 +106,30 @@ func (r *room) validCrew(proposal []assignment) bool {
 type driver struct {
 	seat                           *seat
 	mask, seq, lastInput, nextHorn int
+	base, nextCall                 int
 	input                          controls
+}
+
+func (p *driver) assigned() int {
+	if p.base != 0 {
+		return p.base
+	}
+	return p.seat.controls
+}
+
+// Rotate only the driver's in-race role. If a player is absent their
+// new controls are redistributed too. Rematches use the original roles.
+func (d *racer) rotate(tick int) {
+	first := d.crew[0].assigned()
+	for i, p := range d.crew {
+		p.input = controls{}
+		p.base = first
+		if i+1 < len(d.crew) {
+			p.base = d.crew[i+1].assigned()
+		}
+	}
+	d.swapTick = 0
+	d.reassign(tick)
 }
 
 // A disconnected player's reserved seat keeps the car in the race
@@ -121,7 +144,7 @@ func (d *racer) hasSeats(seats []*seat) bool {
 }
 
 func (r *room) drive(s *seat, cmd command) {
-	if r.race == nil || (r.race.phase != "countdown" && r.race.phase != "racing") {
+	if r.race == nil || s.watching() || (r.race.phase != "countdown" && r.race.phase != "racing") {
 		return
 	}
 	d := r.race.cars[s.team-1]
@@ -133,7 +156,19 @@ func (r *room) drive(s *seat, cmd command) {
 	case "horn":
 		if r.race.tick >= p.nextHorn {
 			p.nextHorn = r.race.tick + hornCooldown
+			d.honks++
 			r.broadcast(event{Type: "horn", ID: s.id})
+		}
+	case "call":
+		if len(d.crew) < 2 || r.race.tick < p.nextCall {
+			return
+		}
+		p.nextCall = r.race.tick + 60
+		payload := event{Type: "call", ID: s.id, Cue: cmd.Cue}.encode()
+		for _, teammate := range d.crew {
+			if teammate.seat.owner != nil {
+				teammate.seat.owner.send(payload)
+			}
 		}
 	case "reset":
 		if p.mask&recoverCar != 0 {
@@ -148,7 +183,7 @@ func (r *room) drive(s *seat, cmd command) {
 }
 
 func (d *racer) online() bool {
-	if d.seat.owner != nil {
+	if d.bot != nil || d.seat.owner != nil {
 		return true
 	}
 	for _, p := range d.crew {
@@ -179,7 +214,7 @@ func (d *racer) reassign(tick int) {
 	for _, p := range d.crew {
 		p.mask = 0
 		if p.seat.owner != nil {
-			p.mask = p.seat.controls
+			p.mask = p.assigned()
 			missing &^= p.mask
 			online[n] = p
 			n++

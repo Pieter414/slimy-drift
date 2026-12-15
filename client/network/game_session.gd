@@ -5,12 +5,14 @@ signal state_changed
 signal error_received(message: String)
 signal wave_received(player_id: int)
 signal horn_received(player_id: int)
+signal callout_received(player_id: int, word: String)
 signal snapshot_received(frame: Dictionary)
 signal ping_changed(ms: int)
 
 const Protocol := preload("res://client/network/lobby_protocol.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Rules := preload("res://client/game/rules.gd")
 const CONNECT_TIMEOUT_MS := 8_000
 const SNAPSHOT_TIMEOUT_MS := 4_000
 const RESUME_WINDOW_MS := 25_000
@@ -22,6 +24,11 @@ var player_id := 0
 var room_code := ""
 var capacity := 0
 var players: Array[Dictionary] = []
+var watchers: Array[Dictionary] = []
+var bots: Array[Dictionary] = []
+var spectating := false
+var options := Rules.DEFAULT.merged({"level": 1})
+var cup := {"round": 1, "rounds": 1, "standings": [], "played": []}
 var host_id := 0
 var phase := "lobby"
 var track_id := "tide"
@@ -34,7 +41,7 @@ var snapshot := {}
 var sequence := 0
 var finished: bool:
 	get:
-		return _finished
+		return _finished or spectating
 
 var _finished := false
 var _socket: WebSocketPeer
@@ -51,23 +58,26 @@ var _retry_delay := 0
 var _ping_seq := 0
 var _ping_sent_ms := -1
 var _next_ping_ms := 0
+var _next_call_ms := 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
-func create_room(player_name: String, car := "grt", paint := 0) -> void:
-	_begin({"type": "create", "name": player_name.strip_edges(), "car": car, "paint": paint})
+func create_room(player_name: String, car := "grt", paint := 0, style := 0) -> void:
+	_begin({"type": "create", "name": player_name.strip_edges(), "car": car, "paint": paint, "style": style})
 
 
-func join_room(player_name: String, code: String, car := "grt", paint := 0) -> void:
+func join_room(player_name: String, code: String, car := "grt", paint := 0, style := 0, watch := false) -> void:
 	_begin({
 		"type": "join",
 		"name": player_name.strip_edges(),
 		"code": code.strip_edges().to_upper(),
 		"car": car,
 		"paint": paint,
+		"style": style,
+		"watch": watch,
 	})
 
 
@@ -79,15 +89,31 @@ func team_id(seat := 0) -> int:
 	return Crew.team_id(players, player_id if seat == 0 else seat)
 
 
+func cars() -> Array[Dictionary]:
+	# Only humans own seats, send inputs and cast votes. Synthetic rivals are
+	# separate so a full set never interferes with the twenty-seat crew split.
+	var grid := Crew.cars(players)
+	for bot in bots:
+		var car: Dictionary = bot.duplicate()
+		car.bot = true
+		car.online = true
+		car.ready = true
+		car.team = car.id
+		car.members = []
+		car.member_names = PackedStringArray([car.name])
+		grid.append(car)
+	return grid
+
+
 func control_mask() -> int:
 	return Crew.effective(players, player_id) if state == "in_room" else 0
 
 
-func choose_car(model: String, paint: int) -> void:
+func choose_car(model: String, paint: int, style := 0) -> void:
 	if phase != "lobby" or state not in ["in_room", "reconnecting"]:
 		return
 	# Keep only the latest choice until the server confirms it in the roster.
-	_pending_car = {"type": "car", "car": model, "paint": paint}
+	_pending_car = {"type": "car", "car": model, "paint": paint, "style": style}
 	if state == "in_room":
 		_send(_pending_car)
 
@@ -100,7 +126,10 @@ func _sync_car(resumed: bool) -> void:
 		return
 	for player in players:
 		if player.id == player_id:
-			if player.car == _pending_car.car and player.paint == _pending_car.paint:
+			if (
+				player.car == _pending_car.car and player.paint == _pending_car.paint
+				and player.style == _pending_car.style
+			):
 				_pending_car = {}
 			elif resumed:
 				_send(_pending_car)
@@ -118,6 +147,33 @@ func set_rules(new_mode: String, enable_adaptive: bool) -> void:
 			error_received.emit(Protocol.ERROR_MESSAGES.too_many_players)
 			return
 		_send({"type": "rules", "mode": new_mode, "adaptive": enable_adaptive, "revision": revision})
+
+
+func set_options(draft: Dictionary) -> void:
+	if state != "in_room" or not is_host() or phase != "lobby":
+		return
+	if not Protocol.valid_options(draft):
+		error_received.emit(Protocol.ERROR_MESSAGES.invalid_options)
+		return
+	_send({
+		"type": "options", "revision": revision, "bots": int(draft.bots), "rounds": int(draft.rounds),
+		"mods": int(draft.mods), "swap": draft.swap, "level": int(draft.get("level", 1)),
+	})
+
+
+func vote(track: String) -> void:
+	if state == "in_room" and phase == "lobby" and Protocol.valid_vote(track):
+		_send({"type": "vote", "track": track})
+
+
+func tally() -> void:
+	if state == "in_room" and phase == "lobby" and is_host():
+		_send({"type": "tally", "revision": revision})
+
+
+func restart_cup() -> void:
+	if state == "in_room" and phase == "lobby" and is_host():
+		_send({"type": "restart", "revision": revision})
 
 
 func set_crew(assignments: Array) -> void:
@@ -178,6 +234,17 @@ func wave() -> void:
 func honk() -> void:
 	if state == "in_room" and phase in ["countdown", "racing"] and not finished:
 		_send({"type": "horn"})
+
+
+func callout(word: String) -> void:
+	var now := Time.get_ticks_msec()
+	if (
+		state != "in_room" or phase not in ["countdown", "racing"] or finished
+		or mode == "classic" or word not in Protocol.CALLOUTS or now < _next_call_ms
+	):
+		return
+	_next_call_ms = now + 1_000
+	_send({"type": "call", "cue": word})
 
 
 func leave_room() -> void:
@@ -373,6 +440,17 @@ func _receive(message: Variant) -> void:
 			room_code = message.code
 			capacity = int(message.capacity)
 			players.assign(message.players)
+			watchers.assign(message.get("watchers", []))
+			bots.assign(message.get("grid", []))
+			spectating = watchers.any(func(w): return w.id == player_id)
+			options = {
+				"bots": int(message.bots), "rounds": int(message.rounds),
+				"mods": int(message.mods), "swap": message.swap, "level": int(message.get("level", 1)),
+			}
+			cup = {
+				"round": int(message.round), "rounds": int(message.rounds),
+				"standings": message.get("standings", []), "played": message.get("played", []),
+			}
 			host_id = int(message.host)
 			track_id = message.track
 			laps = int(message.laps)
@@ -384,6 +462,7 @@ func _receive(message: Variant) -> void:
 				snapshot = {}
 				sequence = 0
 				_finished = false
+				_next_call_ms = 0
 			# A room announcement precedes the first race frame, including
 			# results. Roster changes alone must not keep a stalled race alive.
 			if phase == "lobby" or (phase == "results" and snapshot.get("phase") == "results"):
@@ -439,6 +518,15 @@ func _receive(message: Variant) -> void:
 			# The sender already played its own horn immediately on press.
 			if player_id != int(message.id):
 				horn_received.emit(int(message.id))
+		"call":
+			if (
+				state != "in_room" or phase not in ["countdown", "racing"] or spectating
+				or mode == "classic" or not Protocol.valid_id(message.get("id"))
+				or message.get("cue") not in Protocol.CALLOUTS or team_id(int(message.id)) != team_id()
+			):
+				_fail("invalid_message")
+				return
+			callout_received.emit(int(message.id), message.cue)
 		_:
 			_fail("invalid_message")
 
@@ -449,6 +537,8 @@ func _matches_roster(frame: Dictionary) -> bool:
 	for player in players:
 		seats |= 1 << (player.id - 1)
 		captains |= 1 << (player.team - 1)
+	for bot in bots:
+		captains |= 1 << (bot.id - 1)
 	for i in frame.acks.size():
 		if frame.acks[i] != 0 and not (seats & (1 << i)):
 			return false
@@ -497,6 +587,12 @@ func _reset() -> void:
 	_welcomed = false
 	player_id = 0
 	room_code = ""
+	watchers.clear()
+	bots.clear()
+	spectating = false
+	options = Rules.DEFAULT.merged({"level": 1})
+	cup = {"round": 1, "rounds": 1, "standings": [], "played": []}
+	_next_call_ms = 0
 	capacity = 0
 	host_id = 0
 	phase = "lobby"

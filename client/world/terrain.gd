@@ -17,6 +17,8 @@ const STRATA := {
 	"bali": ["89bc47", "977559", "725961", "574956", "614c50", "473047"],
 	"monaco": ["a5b6ca", "99858b", "dcc4ac", "a38575", "8a756d", "785861"],
 	"amalfi": ["d9bd94", "dfa680", "f1bc89", "ad7a69", "b97860", "8e6054"],
+	"aurora": ["dfffff", "94c3e9", "547bb4", "355591", "484897", "2b3275"],
+	"caldera": ["442038", "863245", "4f3056", "633053", "3c234a", "271c38"],
 }
 
 var bank := PackedVector3Array()
@@ -28,7 +30,7 @@ var _path: Path
 
 
 static func has_water(id: String) -> bool:
-	return id in ["tide", "neon", "paris", "bali", "monaco", "amalfi"]
+	return id in ["tide", "neon", "paris", "bali", "monaco", "amalfi", "aurora", "caldera"]
 
 
 func build(scene: Scenery) -> void:
@@ -189,6 +191,16 @@ func _elevation(p: Vector3, i: int) -> float:
 	var relief := sin(p.x * .11 + p.z * .07) * .45 + cos(p.z * .132 - p.x * .032) * .55
 	var road := _path.points[i].y
 	match _path.id:
+		"aurora":
+			if p.z < -206. or p.x < -188. or p.x > 228. or _path.is_gap(i, 2):
+				return WATER_Y - 3.
+			if absf(p.x) < 22. and p.z < -22.:
+				return WATER_Y - 3.
+			return road - 6.5 + minf(d, 26.) * (.08 + .56 * relief)
+		"caldera":
+			if d > 36. or _path.is_gap(i, 3) or relief < -.48:
+				return WATER_Y - 3.
+			return road - 9. + minf(d, 18.) * relief
 		"tide":
 			if _path.is_pier(i) or _path.is_gap(i, 4):
 				return WATER_Y - 3
@@ -274,6 +286,10 @@ func _land(scene: Scenery, edge_count: int) -> void:
 			continue
 		var tint: Color
 		match _path.id:
+			"aurora":
+				tint = Color("#cce7ff") if height > 8 else Color("#7daed7")
+			"caldera":
+				tint = Color("#572c4d") if height < 23 else Color("#873749")
 			"tide":
 				tint = Color("#e6ac78") if height < -3.4 else Color("#80be5a")
 			"mesa":
@@ -295,7 +311,7 @@ func _land(scene: Scenery, edge_count: int) -> void:
 			_:
 				tint = Color("#30736a") if height < 16 else Color("#4f867e")
 		tint = tint.darkened(scene.random.randf_range(0, .115))
-		if _path.id in ["monaco", "amalfi", "bali"]:
+		if _path.id in ["monaco", "amalfi", "bali", "aurora", "caldera"]:
 			# The convex hull can join opposite ends of a coastal boundary
 			# into a long, thin wall stretching out over the sea.
 			var a2 := _plane[faces[i]]
@@ -326,6 +342,14 @@ func _horizon(scene: Scenery) -> void:
 		var height := rng.randf_range(65, 137)
 		var lean := Vector3(rng.randf_range(-18, 18), 0, rng.randf_range(-18, 18))
 		match _path.id:
+			"aurora":
+				peaks.column(origin, height * .74, radius, radius * .4, Color("#414876"), 7, lean)
+				var cap := origin + lean + Vector3.UP * height * .74
+				peaks.column(cap, height * .33, radius * .43, radius * .06, Color("#d1e8ff"), 7, lean * .35)
+			"caldera":
+				peaks.column(origin, height * .8, radius * 1.28, radius * .32, Color("#60294c"), 8, lean)
+				var cap := origin + lean + Vector3.UP * height * .8
+				peaks.column(cap, height * .09, radius * .33, radius * .27, Color("#f6542f"), 8)
 			"bali", "monaco", "amalfi":
 				if origin.x < 20. or origin.z > 185.:
 					continue

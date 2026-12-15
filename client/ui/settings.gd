@@ -4,6 +4,7 @@ signal closed
 const UI := preload("res://client/ui/widgets.gd")
 const MobilePreview := preload("res://client/ui/touch_preview.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
+const ReleaseCheck := preload("res://client/game/release_check.gd")
 const TABS := ["Display", "Driving", "Controls", "Mobile", "Audio"]
 const MOBILE_TYPES := ["Buttons", "360° joystick", "Steering wheel", "Slide", "Gyro"]
 const MOBILE_HELP := [
@@ -16,10 +17,15 @@ const MOBILE_HELP := [
 var _rebinding := ""
 var _active_button: Button
 var _page := 0
+var _feed: ReleaseCheck
+var _version: Label
+var _check: Button
+var _latest := ""
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_feed = get_tree().get_first_node_in_group("release_check") as ReleaseCheck
 	for i in TABS.size():
 		var tab := UI.button(TABS[i], _select.bind(i), "Quiet", 49)
 		tab.add_theme_font_size_override("font_size", 18)
@@ -52,13 +58,16 @@ func _select(index: int) -> void:
 		0:
 			_choice("Graphics", "quality", ["Low", "Balanced", "High"])
 			_choice("3D resolution", "resolution", ["65%", "80%", "100%"])
+			_toggle("Auto resolution", "auto_resolution")
 			_choice("FPS limit", "frame_limit", ["30", "60", "90", "120", "Off"])
 			if OS.has_feature("pc"):
 				_toggle("VSync", "vsync")
 				_toggle("Fullscreen", "fullscreen")
 			_toggle("Show FPS", "show_fps")
 			_toggle("Tire effects", "effects")
-			_info("Lower the 3D resolution for smoother racing. Menus stay sharp.")
+			_info("Auto resolution adjusts the 3D view between 50% and your selected limit. It aims for 60 FPS, or 30 when capped at 30. Menus and HUD stay sharp.")
+			if _feed and _feed.available():
+				_update_controls()
 		1:
 			_choice("Camera", "camera", ["Chase", "Close", "Wide"])
 			_toggle("Rear-view mirror", "mirror")
@@ -99,6 +108,37 @@ func _select(index: int) -> void:
 			_slider("Engine", "engine")
 			_slider("Effects", "sfx")
 			_info("Rival engines and horns follow their cars. Try headphones to hear a pass on either side.")
+
+
+func _update_controls() -> void:
+	%Controls.add_child(UI.label("Updates   ·   v" + _feed.current.trim_prefix("v"), 22, true))
+	_toggle("Check at launch", "check_updates")
+	_latest = ""
+	_check = UI.button("Check for updates", _manual_check, "Quiet", 46)
+	_check.name = "CheckUpdates"
+	%Controls.add_child(_check)
+	_version = UI.label("Checks GitHub for stable releases. You choose when to download.", 17, false, UI.SUBTLE)
+	_version.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	%Controls.add_child(_version)
+
+
+func _manual_check() -> void:
+	if not _latest.is_empty():
+		if not _feed.open_release(_latest):
+			_version.text = "Open github.com/slimmy-drift/slimy-drift/releases in your browser."
+		return
+	if not _feed.checked.is_connected(_checked):
+		_feed.checked.connect(_checked, CONNECT_ONE_SHOT)
+	_version.text = "Checking GitHub…"
+	_feed.check(true)
+
+
+func _checked(tag: String, status: String) -> void:
+	if _page != 0 or not is_instance_valid(_version):
+		return
+	_version.text = status
+	_latest = tag
+	_check.text = "Check for updates" if tag.is_empty() else "Update via GitHub"
 
 
 func _gamepad_help() -> void:
@@ -156,7 +196,7 @@ func _mobile_help() -> void:
 
 func _apply(property: String, value: Variant) -> void:
 	Profile.set(property, value)
-	if property in ["quality", "resolution", "frame_limit", "vsync", "fullscreen"]:
+	if property in ["quality", "resolution", "auto_resolution", "frame_limit", "vsync", "fullscreen"]:
 		Profile.apply_graphics()
 	Profile.update()
 

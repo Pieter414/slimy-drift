@@ -9,6 +9,7 @@ const SportMesh := preload("res://client/vehicles/sport_mesh.gd")
 const UtilityMesh := preload("res://client/vehicles/utility_mesh.gd")
 const WheelMesh := preload("res://client/vehicles/wheel_mesh.gd")
 const Jelly := preload("res://client/vehicles/jelly_driver.gd")
+const Style := preload("res://client/game/driver_style.gd")
 const Effects := preload("res://client/vehicles/tyre_effects.gd")
 const PAINT := preload("res://client/vehicles/car_paint.gdshader")
 const SHADOW := preload("res://client/vehicles/contact_shadow.gdshader")
@@ -21,6 +22,7 @@ static var _shells: Dictionary[String, ArrayMesh] = {}
 static var _rims: Dictionary[String, ArrayMesh] = {}
 
 var _spec: Spec
+var _style := 0
 var _assembly: Node3D
 var _body: MeshInstance3D
 var _wheels: MultiMesh
@@ -62,10 +64,11 @@ static func prepare_meshes(model_id: String) -> void:
 	Jelly.prepare_mesh(model_id)
 
 
-func setup(model_id: String, paint: Color, preview: bool = false) -> void:
+func setup(model_id: String, paint: Color, preview: bool = false, style := 0) -> void:
 	if _assembly:
 		_assembly.free()
 	_spec = Spec.new(model_id)
+	_style = style
 	_preview = preview
 	_spin = 0.0
 	_steering = 0.0
@@ -88,6 +91,18 @@ func setup(model_id: String, paint: Color, preview: bool = false) -> void:
 	_paint.shader = PAINT
 	_paint.set_shader_parameter("paint", paint)
 	_paint.set_shader_parameter("pivot", _spec.pivot)
+	_paint.set_shader_parameter("livery", Style.read(style, "livery"))
+	_paint.set_shader_parameter("sticker", Style.read(style, "decal"))
+	_paint.set_shader_parameter("number", Style.read(style, "number"))
+	var deck := _spec.at(0.0).z
+	var badge := Vector3(0., .5 * (deck + _spec.floor_y), clampf(deck - _spec.floor_y - .25, .34, .52))
+	# Move the badge forward of the speedster's intake and the tow truck's
+	# toolbox. The third component sets its diameter in world metres.
+	if model_id == "papaya":
+		badge = Vector3(-.376, .46, .383)
+	elif model_id == "winch":
+		badge = Vector3(-.51, .777, .46)
+	_paint.set_shader_parameter("badge", badge)
 	_body = MeshInstance3D.new()
 	_body.name = "Chassis"
 	_body.mesh = _shells[_spec.id]
@@ -108,7 +123,7 @@ func setup(model_id: String, paint: Color, preview: bool = false) -> void:
 	_jelly = Jelly.new()
 	_jelly.name = "CoDriver"
 	_body.add_child(_jelly)
-	_jelly.setup(_spec, preview)
+	_jelly.setup(_spec, preview, style)
 	_tag_height = _spec.mount.y + _jelly.mesh.get_aabb().end.y + .10
 	_add_shadow()
 	set_effects(_effects_enabled)
@@ -172,7 +187,7 @@ func set_effects(enabled: bool) -> void:
 		_effects = Effects.new()
 		_effects.name = "TyreEffects"
 		_assembly.add_child(_effects)
-		_effects.setup(_spec)
+		_effects.setup(_spec, _style)
 	elif not enabled and is_instance_valid(_effects):
 		_effects.free()
 		_effects = null

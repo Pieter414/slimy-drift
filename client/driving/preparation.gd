@@ -10,26 +10,31 @@ signal progress(label: String, fraction: float)
 
 var track_id := ""
 var complete := false
+var reverse := false
 var _circuit: Circuit
 
 
-func prepare(id: String, model: String, paint: int) -> void:
+func prepare(id: String, model: String, paint: int, backwards := false, style := 0) -> void:
 	track_id = id
+	reverse = backwards
+	var track := Data.route(id, reverse)
 	# Present the loading state even when a procedural fallback is needed.
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var started := Time.get_ticks_msec()
 	_circuit = Circuit.new()
 	add_child(_circuit)
-	_circuit.build(Data.tracks[id], Profile.quality)
+	_circuit.build(track, Profile.quality)
 	var built := Time.get_ticks_msec()
 	var groups := _group_scenery()
-	var spawn_y: float = Data.tracks[id].heights[0]
+	var spawn_y: float = track.heights[0]
 	progress.emit("Painting the sky", 0.2)
 	await get_tree().process_frame
 	var camera := Camera3D.new()
 	add_child(camera)
-	camera.position = Vector3(0.0, spawn_y + 4.0, 12.0)
+	var sign_z := -1.0 if reverse else 1.0
+	camera.position = Vector3(0.0, spawn_y + 4.0, 12.0 * sign_z)
+	camera.rotation.y = PI if reverse else 0.0
 	camera.rotation.x = -0.23
 	camera.current = true
 	for i in groups.size():
@@ -52,15 +57,16 @@ func prepare(id: String, model: String, paint: int) -> void:
 	var vehicle := Vehicle.new()
 	add_child(vehicle)
 	vehicle.set_effects(Profile.effects)
-	vehicle.setup(model, Data.PAINTS[paint])
-	vehicle.position = Vector3(0, spawn_y, 5)
+	vehicle.setup(model, Data.PAINTS[paint], false, style)
+	vehicle.rotation.y = camera.rotation.y
+	vehicle.position = Vector3(0, spawn_y, 5 * sign_z)
 	progress.emit("Waking the co-driver", 0.75)
 	await get_tree().process_frame
 	if Profile.effects:
 		progress.emit("Testing the tires", 0.81)
 		await get_tree().process_frame
 		for i in 3:
-			vehicle.position.z -= 0.35
+			vehicle.position.z -= 0.35 * sign_z
 			vehicle.animate(1.0 / 60.0, 18, 0.3, 1, 0, true)
 		await get_tree().process_frame
 		vehicle.crash(0.7)

@@ -1,0 +1,423 @@
+extends RefCounted
+## A bounded 10 Hz record of what happened. No simulation, scripts or local
+## secrets travel with a replay. See docs/replays.md for the binary format.
+const Data := preload("res://client/game/catalog.gd")
+const Rules := preload("res://client/game/rules.gd")
+const Style := preload("res://client/game/driver_style.gd")
+const MAX_BYTES := 8 * 1024 * 1024
+const MAX_FRAMES := 18002
+const MAX_DURATION_MS := 1800000
+const GREEN_TICK := 540
+const SAMPLE_TICKS := 6
+const MAGIC := 0x31524453 # SDR1 in little-endian order.
+const HEADER := 20
+const DIGEST := 32
+const ROW := 6
+const CAR := 44
+const CONTINUOUS := [
+	"x", "y", "z", "vx", "vy", "vz", "pitch", "air", "fall", "steer", "drifting",
+	"progress", "throttle", "protect",
+]
+
+var track: Dictionary = {}
+var players: Array[Dictionary] = []
+var laps := 1
+var mods := 0
+var start_ms := 0
+var end_ms := 0
+var highlight_ms := -1
+var highlight_id := 0
+var date := ""
+var frames := 0
+
+var _stamp := 0
+var _stride := 0
+var _raw := PackedByteArray()
+var _slot := {}
+var _horns := 0
+var _last_tick := -1
+var _done := false
+var _best := 0.0
+var _recent := {}
+
+
+func begin(route: Dictionary, count: int, modifiers: int, roster: Array) -> void:
+	track = route
+	laps = count
+	mods = modifiers
+	_stamp = int(Time.get_unix_time_from_system())
+	date = Time.get_datetime_string_from_unix_time(_stamp) + "Z"
+	frames = 0
+	start_ms = 0
+	end_ms = 0
+	highlight_id = 0
+	highlight_ms = -1
+	_last_tick = -1
+	_horns = 0
+	_done = false
+	_best = 0.0
+	_recent.clear()
+	_raw = PackedByteArray()
+	_slot.clear()
+	players = []
+	_stride = ROW + CAR * roster.size()
+	if roster.is_empty() or roster.size() > 10 or count < 1 or count > 5 or mods < 0 or mods > 255:
+		return
+	for p in roster:
+		var entry := {
+			"id": int(p.id), "car": str(p.car), "name": str(p.name),
+			"paint": int(p.paint), "style": int(p.get("style", 0)),
+		}
+		if not _valid_entry(entry) or entry.id in _slot:
+			players.clear()
+			_slot.clear()
+			return
+		_slot[entry.id] = players.size()
+		players.append(entry)
+
+
+static func _printable(code: int) -> bool:
+	# Reject terminal controls, invalid Unicode scalars and direction overrides.
+	return (
+		code >= 32 and code <= 0x10ffff and (code < 127 or code > 159)
+		and (code < 0xd800 or code > 0xdfff) and (code < 0x2028 or code > 0x202e)
+		and (code < 0x2066 or code > 0x2069)
+	)
+
+
+static func _valid_entry(p: Dictionary) -> bool:
+	if (
+		p.id < 1 or p.id > 29 or not Data.cars.has(p.car) or p.paint < 0
+		or p.paint >= Data.PAINTS.size() or p.style < 0 or p.style > Style.MAX_STYLE
+		or p.name.length() > 64 or p.name.strip_edges().is_empty()
+	):
+		return false
+	for i in p.name.length():
+		if not _printable(p.name.unicode_at(i)):
+			return false
+	return true
+
+
+func horn(id: int) -> void:
+	if id in _slot and not _done:
+		_horns |= 1 << int(_slot[id])
+
+
+func capture(frame: Dictionary) -> void:
+	if _done or players.is_empty() or frame.cars.size() != players.size():
+		return
+	var tick := int(frame.tick)
+	var ms := int(frame.time_ms)
+	var final: bool = frame.get("phase", "") == "results"
+	if tick < GREEN_TICK or tick < _last_tick or ms < 0 or ms > MAX_DURATION_MS:
+		return
+	if not final and tick < _last_tick + SAMPLE_TICKS:
+		return
+	var replace := tick == _last_tick
+	if frames >= MAX_FRAMES and not replace:
+		return
+	# Never depend on the snapshot order. Co-drivers, bots and spectators
+	# can make car IDs sparse, and place changes continuously during a race.
+	var seen := 0
+	for s in frame.cars:
+		if s.id not in _slot or seen & (1 << int(_slot[s.id])):
+			return
+		seen |= 1 << int(_slot[s.id])
+	var offset := (frames - int(replace)) * _stride
+	if _raw.size() < offset + _stride:
+		# Grow geometrically rather than copying a long race at each sample.
+		_raw.resize(mini(MAX_FRAMES, maxi(64, 2 * frames)) * _stride)
+	if frames == 0:
+		start_ms = ms
+	if replace:
+		_horns |= _raw.decode_u16(offset + 4)
+	elif frames > 0:
+		_find_hit(frame.cars, ms, offset - _stride + ROW)
+	_raw.encode_u32(offset, ms)
+	_raw.encode_u16(offset + 4, _horns)
+	_horns = 0
+	for s in frame.cars:
+		_write_car(offset + ROW + int(_slot[s.id]) * CAR, s)
+	if not replace:
+		frames += 1
+	end_ms = ms
+	_last_tick = tick
+	_done = final
+
+
+func _find_hit(cars: Array, ms: int, last: int) -> void:
+	# A fall alone also sets crash to 1. Only a new hard hit credited by
+	# the simulation can nominate a nearby victim for the highlight.
+	for a in cars:
+		var prev := last + int(_slot[a.id]) * CAR
+		if int(a.hits) <= _raw.decode_u16(prev + 34) or ms - end_ms > 250:
+			continue
+		var victim := 0
+		var best := 0.0
+		for b in cars:
+			if a.id == b.id or b.crash <= 0.0:
+				continue
+			var dist := Vector3(a.x - b.x, a.y - b.y, a.z - b.z).length()
+			if dist > 5.0 + (ms - end_ms) * 0.13:
+				continue
+			var score: float = b.crash / (1.0 + 0.03 * dist)
+			if score > best:
+				best = score
+				victim = b.id
+		if victim:
+			_recent[victim] = {"at": ms, "power": best}
+	for car in cars:
+		if car.id not in _recent:
+			continue
+		var hit: Dictionary = _recent[car.id]
+		if ms - hit.at > 2500:
+			_recent.erase(car.id)
+			continue
+		var strength: float = hit.power
+		if car.fall > 0.0:
+			strength += 1.0
+			_recent.erase(car.id)
+		if strength > _best:
+			_best = strength
+			highlight_ms = hit.at
+			highlight_id = car.id
+
+
+func _write_car(p: int, s: Dictionary) -> void:
+	_raw.encode_s16(p, roundi(s.x * 50.0))
+	_raw.encode_s16(p + 2, roundi(s.y * 50.0))
+	_raw.encode_s16(p + 4, roundi(s.z * 50.0))
+	_raw.encode_s16(p + 6, roundi(s.vx * 256.0))
+	_raw.encode_s16(p + 8, roundi(s.vy * 256.0))
+	_raw.encode_s16(p + 10, roundi(s.vz * 256.0))
+	_raw.encode_s16(p + 12, roundi(wrapf(s.yaw, -PI, PI) * 10000.0))
+	_raw.encode_s16(p + 14, roundi(wrapf(s.pitch, -PI, PI) * 10000.0))
+	_raw.encode_u16(p + 16, roundi(s.air * 1000.0))
+	_raw.encode_u16(p + 18, roundi(s.fall * 1000.0))
+	_raw[p + 20] = roundi(s.crash * 255.0)
+	_raw.encode_s8(p + 21, roundi(s.steer * 127.0))
+	_raw[p + 22] = roundi(s.drifting * 255.0)
+	_raw[p + 23] = int(s.braking) | (int(s.offroad) << 1) | (int(s.get("handbrake", false)) << 2)
+	_raw[p + 24] = int(s.lap)
+	_raw[p + 25] = int(s.gate)
+	_raw[p + 26] = int(s.checkpoint)
+	_raw[p + 27] = int(s.place)
+	_raw.encode_u16(p + 28, int(s.recoveries))
+	_raw.encode_s32(p + 30, int(s.finish_ms))
+	_raw.encode_u16(p + 34, int(s.hits))
+	_raw.encode_u32(p + 36, int(s.drift))
+	_raw.encode_u16(p + 40, roundi(s.progress * 10000.0))
+	_raw.encode_s8(p + 42, roundi(s.get("throttle", 0.0) * 127.0))
+	_raw[p + 43] = roundi(s.protect * 100.0)
+
+
+func _read_car(p: int, id: int) -> Dictionary:
+	return {
+		"id": id, "x": _raw.decode_s16(p) / 50.0, "y": _raw.decode_s16(p + 2) / 50.0,
+		"z": _raw.decode_s16(p + 4) / 50.0, "vx": _raw.decode_s16(p + 6) / 256.0,
+		"vy": _raw.decode_s16(p + 8) / 256.0, "vz": _raw.decode_s16(p + 10) / 256.0,
+		"yaw": _raw.decode_s16(p + 12) / 10000.0, "pitch": _raw.decode_s16(p + 14) / 10000.0,
+		"air": _raw.decode_u16(p + 16) / 1000.0, "fall": _raw.decode_u16(p + 18) / 1000.0,
+		"crash": _raw[p + 20] / 255.0, "steer": _raw.decode_s8(p + 21) / 127.0,
+		"drifting": _raw[p + 22] / 255.0, "braking": bool(_raw[p + 23] & 1),
+		"offroad": bool(_raw[p + 23] & 2), "handbrake": bool(_raw[p + 23] & 4),
+		"lap": _raw[p + 24], "gate": _raw[p + 25], "checkpoint": _raw[p + 26],
+		"place": _raw[p + 27], "recoveries": _raw.decode_u16(p + 28),
+		"finish_ms": _raw.decode_s32(p + 30), "hits": _raw.decode_u16(p + 34),
+		"drift": _raw.decode_u32(p + 36), "progress": _raw.decode_u16(p + 40) / 10000.0,
+		"throttle": _raw.decode_s8(p + 42) / 127.0, "protect": _raw[p + 43] / 100.0,
+	}
+
+
+# First row whose timestamp is greater than time_ms, or frames if none.
+func _upper(time_ms: float) -> int:
+	var lo := 0
+	var hi := frames
+	while lo < hi:
+		var mid := (lo + hi) >> 1
+		if _raw.decode_u32(mid * _stride) <= time_ms:
+			lo = mid + 1
+		else:
+			hi = mid
+	return lo
+
+
+func at(time_ms: float) -> Dictionary:
+	if frames == 0:
+		return {}
+	var ms := clampf(time_ms, start_ms, end_ms)
+	var after := _upper(ms)
+	var offset := maxi(after - 1, 0) * _stride
+	var weight := 0.0
+	if after < frames:
+		var t := _raw.decode_u32(offset)
+		var gap := _raw.decode_u32(after * _stride) - t
+		# Hold through a missing network interval instead of drawing a shortcut.
+		if gap > 0 and gap <= 350:
+			weight = (ms - t) / gap
+	var cars: Array[Dictionary] = []
+	for i in players.size():
+		var p := offset + ROW + i * CAR
+		var s := _read_car(p, players[i].id)
+		if weight > 0.0 and s.recoveries == _raw.decode_u16(p + _stride + 28):
+			var b := _read_car(p + _stride, s.id)
+			for key in CONTINUOUS:
+				s[key] = lerpf(s[key], b[key], weight)
+			s.yaw = lerp_angle(s.yaw, b.yaw, weight)
+		cars.append(s)
+	return {"tick": GREEN_TICK + roundi(ms * 0.06), "time_ms": roundi(ms), "cars": cars}
+
+
+func horns_between(from_ms: float, to_ms: float) -> Array[int]:
+	var result: Array[int] = []
+	for i in range(_upper(from_ms), _upper(to_ms)):
+		var mask := _raw.decode_u16(i * _stride + 4)
+		if mask:
+			for j in players.size():
+				if mask & (1 << j):
+					result.append(players[j].id)
+	return result
+
+
+static func _checksum(bytes: PackedByteArray) -> PackedByteArray:
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(bytes)
+	return context.finish()
+
+
+func encode() -> PackedByteArray:
+	if frames < 1 or players.is_empty():
+		return PackedByteArray()
+	var bytes := PackedByteArray()
+	bytes.resize(HEADER)
+	bytes.encode_u32(0, MAGIC)
+	bytes.encode_u32(4, _stamp)
+	bytes.encode_u16(8, frames)
+	bytes[10] = track.id.length()
+	bytes[11] = track.record_id.length()
+	bytes[12] = mods
+	bytes[13] = laps
+	bytes[14] = players.size()
+	bytes[15] = highlight_id
+	bytes.encode_s32(16, highlight_ms)
+	bytes.append_array(track.id.to_ascii_buffer())
+	bytes.append_array(track.record_id.to_ascii_buffer())
+	for p in players:
+		var offset := bytes.size()
+		bytes.resize(offset + 8 + p.name.length() * 4)
+		bytes[offset] = p.id
+		bytes[offset + 1] = p.paint
+		bytes[offset + 2] = p.name.length()
+		bytes[offset + 3] = p.car.length()
+		bytes.encode_u32(offset + 4, p.style)
+		for j in p.name.length():
+			bytes.encode_u32(offset + 8 + j * 4, p.name.unicode_at(j))
+		bytes.append_array(p.car.to_ascii_buffer())
+	bytes.append_array(_raw.slice(0, _stride * frames))
+	bytes.append_array(_checksum(bytes))
+	return bytes
+
+
+func decode(bytes: PackedByteArray) -> bool:
+	# Check bounds independently of the checksum. Imported bytes may have
+	# been edited with a new checksum. Never deserialize Variants.
+	if bytes.size() < HEADER + DIGEST or bytes.size() > MAX_BYTES:
+		return false
+	var limit := bytes.size() - DIGEST
+	if bytes.decode_u32(0) != MAGIC or _checksum(bytes.slice(0, limit)) != bytes.slice(limit):
+		return false
+	var stamp := bytes.decode_u32(4)
+	var rows := bytes.decode_u16(8)
+	var flags := bytes[12]
+	var count := bytes[13]
+	var size := bytes[14]
+	var focus := bytes[15]
+	var marker := bytes.decode_s32(16)
+	if rows < 1 or rows > MAX_FRAMES or count < 1 or count > 5 or size < 1 or size > 10:
+		return false
+	var stride := ROW + CAR * size
+	var payload := limit - stride * rows
+	var offset := HEADER + bytes[10] + bytes[11]
+	if offset > payload:
+		return false
+	var key := bytes.slice(HEADER, HEADER + bytes[10]).get_string_from_ascii()
+	if key not in Data.tracks or key.length() != bytes[10]:
+		return false
+	var route := Data.route(key, bool(flags & Rules.REVERSE))
+	if bytes.slice(HEADER + bytes[10], offset) != route.record_id.to_ascii_buffer():
+		return false
+	var roster: Array[Dictionary] = []
+	var seen := {}
+	for i in size:
+		if offset + 8 > payload:
+			return false
+		var chars := bytes[offset + 2]
+		var length := bytes[offset + 3]
+		var end := offset + 8 + 4 * chars + length
+		if chars > 64 or end > payload:
+			return false
+		var p := {
+			"id": bytes[offset], "paint": bytes[offset + 1], "style": bytes.decode_u32(offset + 4),
+			"car": bytes.slice(end - length, end).get_string_from_ascii(), "name": "",
+		}
+		for j in chars:
+			var code := bytes.decode_u32(offset + 8 + j * 4)
+			if not _printable(code):
+				return false
+			p.name += String.chr(code)
+		if p.id in seen or p.car.length() != length or not _valid_entry(p):
+			return false
+		roster.append(p)
+		seen[p.id] = true
+		offset = end
+	if payload != offset or (focus == 0) != (marker == -1) or (focus != 0 and focus not in seen):
+		return false
+	if not _valid_rows(bytes, payload, rows, stride, size, count, marker):
+		return false
+	# Commit only after the complete payload has passed validation.
+	begin(route, count, flags, roster)
+	_raw = bytes.slice(payload, limit)
+	frames = rows
+	start_ms = _raw.decode_u32(0)
+	end_ms = _raw.decode_u32((frames - 1) * _stride)
+	_stamp = stamp
+	date = Time.get_datetime_string_from_unix_time(stamp) + "Z"
+	highlight_ms = marker
+	highlight_id = focus
+	_done = true
+	return true
+
+
+static func _valid_rows(
+	bytes: PackedByteArray, start: int, rows: int, stride: int, size: int, count: int, marker: int
+) -> bool:
+	var previous := -1
+	var found := marker == -1
+	for i in rows:
+		var offset := start + i * stride
+		var ms := bytes.decode_u32(offset)
+		if ms <= previous or ms > count * 360000 or bytes.decode_u16(offset + 4) >= (1 << size):
+			return false
+		if i > 0 and ms - previous < 99 and i < rows - 1:
+			return false
+		previous = ms
+		if ms == marker:
+			found = true
+		var places := 0
+		for j in size:
+			var p := offset + ROW + j * CAR
+			var place := bytes[p + 27]
+			var finish := bytes.decode_s32(p + 30)
+			if (
+				place < 1 or place > size or places & (1 << place)
+				or bytes[p + 21] == 128 or bytes[p + 42] == 128 or bytes[p + 23] > 7
+				or bytes[p + 24] < 1 or bytes[p + 24] > count
+				or bytes[p + 25] >= 8 or bytes[p + 26] >= 8
+				or bytes.decode_u16(p + 40) > count * 10000
+				or finish < -1 or finish > ms + 1
+				or bytes.decode_u16(p + 16) > 10000 or bytes.decode_u16(p + 18) > 1500
+			):
+				return false
+			places |= 1 << place
+	return found

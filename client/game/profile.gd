@@ -3,6 +3,8 @@ extends Node
 signal changed
 
 const Data := preload("res://client/game/catalog.gd")
+const Career := preload("res://client/game/career.gd")
+const Scaler := preload("res://client/game/resolution_scaler.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const PATH := "user://driver.cfg"
@@ -20,12 +22,20 @@ const ACTIONS := {
 var driver_name := ""
 var model := "grt"
 var paint := 0
+var career := Career.new()
+var _styles: Dictionary[String, int] = {}
+var style: int:
+	get:
+		return style_for(model)
+	set(value):
+		_styles[model] = career.wearable(value)
 var track := "tide"
 var laps := 3
 var rivals := 3
 var difficulty := 1
 var quality := 1
 var resolution := 2
+var auto_resolution := OS.has_feature("mobile") or OS.has_feature("web")
 var frame_limit := 1
 var vsync := true
 var fullscreen := false
@@ -49,12 +59,16 @@ var music := 45
 var sfx := 75
 var engine := 65
 var show_ghost := true
+var check_updates := true
+var skipped_release := ""
 var keys := DEFAULT_KEYS.duplicate()
 var persistent := DisplayServer.get_name() != "headless"
 var _saved := ConfigFile.new()
 var _timer: Timer
 var _applying := false
 var _shadow_quality := -1
+var _scaler := Scaler.new()
+var _sample_time := 0
 
 # Bounds also describe the on-disk settings schema. Unknown entries survive upgrades.
 const LIMITS := {
@@ -65,8 +79,13 @@ const LIMITS := {
 	"master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
 }
 const TOGGLES := [
-	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive", "tutorial_seen"
+	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive",
+	"tutorial_seen", "auto_resolution", "check_updates",
 ]
+
+
+func style_for(id: String) -> int:
+	return _styles.get(id, 0)
 
 
 func _ready() -> void:
@@ -93,6 +112,7 @@ func _ready() -> void:
 		if key is int and key > 0 and key < 0x2000000:
 			keys[action] = key
 	driver_name = str(_saved.get_value("driver", "name", "")).strip_edges().left(16)
+	skipped_release = str(_saved.get_value("driver", "skipped_release", "")).left(32)
 	if not OS.has_feature("web"):
 		var server := str(_saved.get_value("driver", "server", ""))
 		Endpoint.preferred = Endpoint.from_field(server, OS.is_debug_build())
@@ -102,6 +122,12 @@ func _ready() -> void:
 		model = "grt"
 	if not Data.tracks.has(track):
 		track = "tide"
+	career.load_from(_saved)
+	for car: String in Data.cars:
+		var choice: Variant = _saved.get_value("styles", car, 0)
+		if choice is int and choice:
+			_styles[car] = career.wearable(choice)
+	get_tree().node_added.connect(_configure_view)
 	apply_graphics()
 
 
@@ -111,7 +137,10 @@ func apply_graphics() -> void:
 	_applying = true
 	Engine.max_fps = FPS_LIMITS[frame_limit]
 	var viewport := get_viewport()
-	viewport.scaling_3d_scale = RESOLUTIONS[resolution]
+	_scaler.reset(RESOLUTIONS[resolution], FPS_LIMITS[frame_limit])
+	_sample_time = 0
+	_apply_scale()
+	set_process(auto_resolution and DisplayServer.get_name() != "headless")
 	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
 	if _shadow_quality != quality:
 		_shadow_quality = quality
@@ -129,6 +158,31 @@ func apply_graphics() -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	_applying = false
+
+
+func _configure_view(node: Node) -> void:
+	if node is SubViewport and node.is_in_group("race_resolution"):
+		node.scaling_3d_scale = _scaler.scale
+
+
+func _apply_scale() -> void:
+	get_viewport().scaling_3d_scale = _scaler.scale
+	get_tree().set_group(&"race_resolution", &"scaling_3d_scale", _scaler.scale)
+
+
+func _process(_delta: float) -> void:
+	# Ignore the menu's small showroom and the loading screen. The driving
+	# camera renders into the main viewport or the local split views.
+	if not get_viewport().get_camera_3d() and not get_tree().has_group(&"race_resolution"):
+		if _sample_time != 0:
+			_scaler.reset(RESOLUTIONS[resolution], FPS_LIMITS[frame_limit])
+			_sample_time = 0
+			_apply_scale()
+		return
+	var now := Time.get_ticks_usec()
+	if _sample_time and _scaler.sample((now - _sample_time) / 1e6):
+		_apply_scale()
+	_sample_time = now
 
 
 func has_touch_controls() -> bool:
@@ -176,11 +230,24 @@ func save() -> void:
 	for action in keys:
 		_saved.set_value("keys", action, keys[action])
 	_saved.set_value("driver", "name", driver_name)
+	_saved.set_value("driver", "skipped_release", skipped_release)
 	_saved.set_value("driver", "server", Endpoint.preferred)
 	_saved.set_value("driver", "model", model)
 	_saved.set_value("driver", "track", track)
+	for car in _styles:
+		_saved.set_value("styles", car, _styles[car])
+	career.save_to(_saved)
 	if _saved.save(PATH) != OK:
 		push_warning("Could not save driver settings")
+
+
+func log_race(
+	circuit: String, count: int, driver: Dictionary, player: Dictionary, grid: int,
+	online: bool, mode := ""
+) -> PackedStringArray:
+	var unlocked := career.record(circuit, count, driver, player, grid, online, mode)
+	save()
+	return unlocked
 
 
 func best_time(circuit: String, count: int, assisted := false) -> int:

@@ -1,0 +1,263 @@
+extends Control
+## Compact readouts for a single couch-race panel. Keep the driving line
+## clear. The route and driver tags reuse their full-screen counterparts.
+const UI := preload("res://client/ui/widgets.gd")
+const Drive := preload("res://client/driving/drive_model.gd")
+const Fleet := preload("res://client/driving/fleet.gd")
+const Data := preload("res://client/game/catalog.gd")
+const Crew := preload("res://client/game/crew.gd")
+const Rules := preload("res://client/game/rules.gd")
+const HUD := preload("res://client/ui/race_hud.gd")
+const Minimap := preload("res://client/ui/minimap.gd")
+const ACCENTS := [UI.HONEY, UI.MINT, Color("ffa9d4"), Color("83ddff")]
+const WEATHER := ["Clear", "Rain", "Snow", "Fog", "Wind"]
+const TAG_SCALE := 0.76
+const DARK := Color(0.09, 0.06, 0.20, 0.87)
+const ALERT := Color("ff9f82")
+var _seat := 0
+var _laps := 1
+var _mods := 0
+var _driver: Dictionary
+var _view: Dictionary
+var _frame: Dictionary
+var _leaders := [0, 0, 0]
+var _colors := {}
+var _names := {}
+var _tag_layer := Node2D.new()
+var _labels: Dictionary[int, HUD.NameTag] = {}
+var _path: PackedVector2Array
+var _jumps: Array[Dictionary] = []
+var _spacing := 0.0
+var _gate := ""
+var _jump := ""
+var _target_speed := 0
+var _jump_ok := false
+var _speed := 0
+var _wrong_time := 0.0
+var _camera := ""
+var _camera_left := 0.0
+var _map := Minimap.new()
+var _tone := UI.HONEY
+var _plate := UI.shape(DARK, 13)
+var _identity: StyleBoxFlat
+var _font := UI.STYLE.get_font("font", "Heading")
+var _padding := Vector4.ONE * 12
+
+
+func _ready() -> void:
+	name = "Dashboard"
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	# Negative z tags sit over the road texture but behind the instruments.
+	z_index = 256
+	_tag_layer.scale = Vector2.ONE * TAG_SCALE
+	add_child(_tag_layer)
+	add_child(_map)
+	resized.connect(_layout)
+
+
+func setup(index: int, track: Dictionary, players: Array[Dictionary], laps: int, mods: int) -> void:
+	_seat = index + 1
+	_tone = ACCENTS[index]
+	_identity = UI.shape(_tone, 9)
+	_laps = laps
+	_mods = mods
+	_path = track.path
+	_spacing = track.distance / _path.size()
+	for i in track.ramps.size():
+		var lip := int(track.ramps[i])
+		var bank := int(track.landings[i])
+		var length := _path[lip].distance_to(_path[bank])
+		_jumps.append({"lip": lip, "bank": bank, "target": Drive.ramp_target(length)})
+	_names = Crew.display_names(players, true)
+	for player in players:
+		_colors[player.id] = Data.PAINTS[player.paint]
+		var tag := HUD.NameTag.new(_names[player.id], _colors[player.id])
+		_tag_layer.add_child(tag)
+		_labels[player.id] = tag
+	_layout()
+
+
+func _layout() -> void:
+	if _path.is_empty():
+		return
+	var outer := get_parent().get_parent() as Control
+	var safe := Profile.safe_insets(outer)
+	var tile := get_parent() as Control
+	# Internal dividers need less padding than a monitor or phone edge.
+	_padding = Vector4(
+		safe.x if tile.position.x < 1 else 12.0,
+		safe.y if tile.position.y < 1 else 12.0,
+		safe.z if tile.position.x + size.x >= outer.size.x - 1 else 12.0,
+		safe.w if tile.position.y + size.y >= outer.size.y - 1 else 12.0
+	)
+	var side := clampf(size.y * .32, 92, 144)
+	var bounds := Rect2(_padding.x, size.y - _padding.w - side, side, side)
+	_map.scale = Vector2.ONE * 0.71
+	_map.layout(Rect2(Vector2.ZERO, bounds.size / _map.scale), _path, _jumps)
+	_map.position = bounds.position + _map.position * _map.scale
+	queue_redraw()
+
+
+func announce_camera(mode: int) -> void:
+	_camera = ["Chase", "Close", "Wide"][mode]
+	_camera_left = 0.85
+
+
+func sync(driver: Dictionary, target: Dictionary, frame: Dictionary, road: Dictionary, delta: float) -> void:
+	if _view.get("id", 0) != target.id:
+		_wrong_time = 0
+	_driver = driver
+	_view = target
+	_frame = frame
+	_map.sync(target, frame.cars, _colors)
+	_camera_left = maxf(0, _camera_left - delta)
+	_leaders.fill(0)
+	for car in frame.cars:
+		if car.place > 0 and car.place <= _leaders.size():
+			_leaders[car.place - 1] = car.id
+	var velocity := Vector2(target.vx, target.vz)
+	_speed = roundi(velocity.length() * 3.6)
+	var forward := velocity.dot(road.tangent)
+	_wrong_time = _wrong_time + delta if forward < -3.0 else 0.0
+	_approach(road, forward)
+	var next := _path[int(target.gate) * (_path.size() / Drive.GATES)]
+	var distance := roundi(next.distance_to(Vector2(target.x, target.z)))
+	_gate = "Ring %d/%d" % [target.gate, Drive.GATES]
+	if target.gate == 0:
+		_gate = "Finish" if target.lap == _laps else "Lap line"
+		if target.progress <= 0.0:
+			_gate = "Start line"
+	_gate += "   %d m" % distance
+	queue_redraw()
+
+
+func _approach(road: Dictionary, forward: float) -> void:
+	_jump = ""
+	if _view.air > 0 or _view.finish_ms != 0 or _wrong_time > 0.42:
+		return
+	for jump in _jumps:
+		var ahead := fposmod(jump.lip - road.segment - road.t, _path.size()) * _spacing
+		if ahead <= 80.0:
+			_target_speed = ceili((jump.target - Drive.ramp_boost_limit(_view.mass)) * 3.6)
+			_jump = "Jump  %d m" % ceili(ahead)
+			_jump_ok = forward * 3.6 >= _target_speed
+			break
+
+
+func project_tags(camera: Camera3D, vehicles: Dictionary, target: int) -> void:
+	# unproject_position is in physical viewport pixels. Convert to the
+	# scaled label canvas before pinning to the interpolated roof position.
+	var lens := camera.get_camera_transform()
+	var screen := camera.get_viewport().get_visible_rect()
+	var factor := size / screen.size / TAG_SCALE
+	for id in _labels:
+		var tag := _labels[id]
+		var car = vehicles[id]
+		if id == target or not car.visible:
+			tag.hide()
+			continue
+		var pose: Transform3D = car.get_global_transform_interpolated()
+		var pivot := pose * (Vector3.UP * Fleet.CENTER_HEIGHT)
+		var anchor: Vector3 = pivot + Vector3.UP * (car.tag_height() + 0.12 - Fleet.CENTER_HEIGHT)
+		var depth := lens.basis.z.dot(lens.origin - anchor)
+		if depth <= camera.near or depth > camera.far:
+			tag.hide()
+			continue
+		var tip := camera.unproject_position(anchor)
+		if not screen.has_point(tip) and not screen.has_point(camera.unproject_position(pivot)):
+			tag.hide()
+			continue
+		tag.pin(tip * factor, depth, size.x / TAG_SCALE)
+
+
+func _draw() -> void:
+	if _frame.is_empty():
+		return
+	var left := _padding.x
+	var right := size.x - _padding.z
+	var y := _padding.y
+	var bottom := size.y - _padding.w
+	var center := (left + right) * .5
+	var compact := right - left < 760.0
+	var width := 144.0 if compact else 174.0
+	var rows := mini(_leaders.size(), _names.size())
+	draw_style_box(_plate, Rect2(left, y, width, 51 + rows * 19))
+	draw_style_box(_identity, Rect2(left + 6, y + 6, 42, 30))
+	_text("P%d" % _seat, Vector2(left + 27, y + 21), 18, UI.INK)
+	var result := "%d / %d" % [_driver.place, _names.size()]
+	if _driver.finish_ms != 0:
+		result = "DNF" if _driver.finish_ms < 0 else "#%d  Done" % _driver.place
+	_text(result, Vector2(left + (width + 45) * .5, y + 21), 18, _tone)
+	for rank in rows:
+		var id: int = _leaders[rank]
+		if not id:
+			continue
+		var line := Vector2(left + 15, y + 52 + rank * 19)
+		_text(str(rank + 1), line, 14, UI.SOFT)
+		draw_circle(line + Vector2(16, 0), 4, _colors[id], true, -1, true)
+		var tint := _tone if id == _driver.id else UI.PAPER
+		draw_string(_font, line + Vector2(27, 5), _names[id], HORIZONTAL_ALIGNMENT_LEFT, width - 48, 14, tint)
+	if Profile.show_fps and _seat == 1:
+		_badge("%d FPS" % Engine.get_frames_per_second(), Vector2(left + width * .5, y + 73 + rows * 19), UI.PAPER)
+	var lap := "Lap   %d / %d" % [_view.lap, _laps]
+	draw_style_box(_plate, Rect2(right - 152, y, 152, 57))
+	_text(lap, Vector2(right - 76, y + 17), 18)
+	_text(_gate, Vector2(right - 76, y + 39), 14, UI.MINT)
+	draw_style_box(_plate, Rect2(right - 121, bottom - 45, 121, 45))
+	_text(str(_speed), Vector2(right - 83, bottom - 23), 28, _tone)
+	_text("km/h", Vector2(right - 31, bottom - 21), 15)
+	if not _jump.is_empty():
+		draw_style_box(_plate, Rect2(right - 121, bottom - 106, 121, 54))
+		_text(_jump, Vector2(right - 60, bottom - 91), 15)
+		_text("%d+ km/h" % _target_speed, Vector2(right - 60, bottom - 69), 17, UI.MINT if _jump_ok else UI.HONEY)
+	_status(center, y, bottom)
+	if _frame.phase == "countdown":
+		_flag(str(maxi(1, ceili(-_frame.time_ms / 1000.0))), UI.HONEY)
+	elif _frame.phase == "racing" and _frame.time_ms < 690:
+		_flag("GO!", UI.MINT)
+
+
+func _status(center: float, top: float, bottom: float) -> void:
+	var event := PackedStringArray()
+	var cue := UI.PAPER
+	if _mods & Rules.WEATHER:
+		event.append(WEATHER[Drive.weather(maxi(0, _frame.tick - 540))])
+	if _frame.phase == "racing":
+		if _mods & Rules.DEATH:
+			var left := 30 - floori(_frame.time_ms / 1000.0) % 30
+			event.append("Last out in %ds" % left)
+			if left <= 5:
+				cue = ALERT
+		elif _frame.remaining_ms < 30_000:
+			event.append("Finish in %ds" % ceili(_frame.remaining_ms / 1000.0))
+			cue = UI.HONEY
+	if event:
+		_badge("   ·   ".join(event), Vector2(center, top + 15), cue)
+	if _driver.id != _view.id:
+		_badge("Watching  " + _names[_view.id].left(12), Vector2(center, bottom - 17), UI.MINT)
+	elif _wrong_time > 0.42:
+		_badge("Wrong way", Vector2(center, bottom - 17), ALERT)
+	elif _camera_left > 0.0:
+		_badge(_camera, Vector2(center, bottom - 17), UI.PAPER)
+	elif _view.drifting > 0.12:
+		_badge("Drift   %d" % _view.drift, Vector2(center, bottom - 17), UI.MINT)
+
+
+func _badge(value: String, center: Vector2, tint: Color) -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 26
+	draw_style_box(_plate, Rect2(center.x - width * .5, center.y - 15, width, 30))
+	_text(value, center, 15, tint)
+
+
+func _flag(value: String, color: Color) -> void:
+	var center := Vector2(size.x * .5, size.y * .31)
+	draw_circle(center, 39, DARK, true, -1, true)
+	draw_arc(center, 37, 0, TAU, 56, color, 4, true)
+	_text(value, center, 31 if value.length() > 1 else 43, color)
+
+
+func _text(value: String, center: Vector2, pixels: int, color := UI.PAPER) -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	var origin := center - Vector2(width * .5, -pixels * .34)
+	draw_string(_font, origin.round(), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)

@@ -3,6 +3,7 @@ extends Node3D
 ## stays where it was emitted. No new nodes are spawned during a race.
 
 const Spec := preload("res://client/vehicles/car_spec.gd")
+const Style := preload("res://client/game/driver_style.gd")
 const SKID := preload("res://client/vehicles/skid.gdshader")
 const SMOKE := preload("res://client/vehicles/smoke.gdshader")
 const CAPACITY := 96
@@ -20,7 +21,7 @@ var _last := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _spec: Spec
 
 
-func setup(spec: Spec) -> void:
+func setup(spec: Spec, style := 0) -> void:
 	_spec = spec
 	var strip := PlaneMesh.new()
 	strip.size = Vector2.ONE
@@ -32,12 +33,15 @@ func setup(spec: Spec) -> void:
 	batch.visible_instance_count = 0
 	_marks.multimesh = batch
 	_rubber.shader = SKID
+	var color := Style.read(style, "skid")
+	if color:
+		_rubber.set_shader_parameter("ink", Style.TINTS[color])
 	_marks.material_override = _rubber
 	_marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_marks.top_level = true
 	add_child(_marks)
 	_marks.transform = Transform3D.IDENTITY
-	_add_emitters()
+	_add_emitters(Style.read(style, "smoke"))
 
 
 func _material() -> StandardMaterial3D:
@@ -48,7 +52,7 @@ func _material() -> StandardMaterial3D:
 	return mat
 
 
-func _add_emitters() -> void:
+func _add_emitters(color: int) -> void:
 	var puff := SphereMesh.new()
 	puff.radial_segments = 8
 	puff.rings = 3
@@ -59,7 +63,13 @@ func _add_emitters() -> void:
 	puff.material = mist
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.19, 1.0])
-	ramp.colors = PackedColorArray([Color("#c9ceef56"), Color("#f2edff8a"), Color("#fff9ff00")])
+	if color == 0:
+		ramp.colors = PackedColorArray([Color("#c9ceef56"), Color("#f2edff8a"), Color("#fff9ff00")])
+	else:
+		var tint: Color = Style.TINTS[color]
+		ramp.colors = PackedColorArray([
+			Color(tint, .48), Color(tint.lightened(.08), .60), Color(tint.lightened(.62), 0.),
+		])
 	var growth := Curve.new()
 	growth.add_point(Vector2(0, 0.414))
 	growth.add_point(Vector2(0.43, 0.9))

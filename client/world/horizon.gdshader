@@ -6,6 +6,7 @@ uniform vec3 glow : source_color;
 uniform vec3 disc : source_color;
 uniform vec3 direction;
 uniform bool night;
+uniform bool aurora;
 
 float sparkle(vec2 id) {
 	vec3 p = fract(vec3(id.xyx) * vec3(.1031, .1030, .0973));
@@ -22,6 +23,20 @@ void sky() {
 	tone += glow * .27 * exp(-11.0 * abs(radius - size));
 	if (night) {
 		vec2 sky_uv = vec2(atan(EYEDIR.x, EYEDIR.z), asin(EYEDIR.y)) * 64.0;
+		if (aurora) {
+			// Long folds of polar light above the ridge, with vertical rays.
+			float az = sky_uv.x / 64.0;
+			float y = sky_uv.y / 64.0;
+			for (int i = 0; i < 2; i++) {
+				float u = az + float(i) * 1.73 + y * 0.25;
+				float edge = 0.29 + float(i)*.18 + .11*sin(4.0*u + 1.4*sin(3.0*u)) + .035*sin(13.0*u);
+				float band = max(0.0, y - edge);
+				float rays = .77 + .13*sin(u*54.0) + .10*sin(191.0*u + 3.0*sin(45.0*u));
+				float intensity = rays * smoothstep(-.044, .036, y - edge) * exp(-band*8.0);
+				vec3 lights = mix(vec3(.035, .93, .62), vec3(.56, .16, .85), smoothstep(0., .21, band));
+				tone = mix(tone, lights, intensity * .85);
+			}
+		}
 		float star = sparkle(floor(sky_uv));
 		float offset = length(fract(sky_uv) - 0.5);
 		float intensity = (1.0 - smoothstep(.015, .112, offset)) * step(.966, star);

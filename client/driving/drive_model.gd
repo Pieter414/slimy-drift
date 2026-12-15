@@ -2,8 +2,12 @@ extends RefCounted
 ## Fixed-step XZ handling shared with server/drive.go. Yaw is Godot rotation.y.
 ## Use 1/60 s steps. Inputs are intentions, and the server owns race outcomes.
 
+const Rules := preload("res://client/game/rules.gd")
 const AXLE := 1.35 # Distance from the center of mass to either axle, in meters.
 const RADIUS := 1.05
+const TINY_SCALE := 0.62
+const LOW_GRAVITY := 11.0
+const WEATHER_TICKS := 15 * 60
 const GATES := 8
 const SHOULDER := 2.6
 const FALL_TIME := 1.35
@@ -22,6 +26,16 @@ static func grade_acceleration(slope: float) -> float:
 	return -ROAD_GRAVITY * slope / (1.0 + slope * slope)
 
 
+# Match server/drive.go. Race ticks start at zero on the green light.
+static func weather(race_tick: int) -> int:
+	return (maxi(0, race_tick) / WEATHER_TICKS + 1) % 5
+
+
+static func wind(race_tick: int) -> Vector2:
+	var t := race_tick / 60.0
+	return Vector2(1.14 * sin(t * 1.25), 0.84 * cos(t * 0.9))
+
+
 static func _right(direction: Vector2) -> Vector2:
 	return Vector2(-direction.y, direction.x)
 
@@ -36,6 +50,8 @@ static func spawn(position: Vector2, yaw: float) -> Dictionary:
 		"drifting": 0.0, "braking": false, "hits": 0, "mass": 1.0,
 		"drift": 0, "lap": 1, "checkpoint": 0, "gate": 0, "progress": 0.0,
 		"recoveries": 0, "finish_ms": 0, "place": 1,
+		"contacts": 0, "victims": 0, "airtime_ms": 0, "drift_ms": 0, "honks": 0,
+		"_victim_left": 0.0, "_drift_ticks": 0, "_air_ticks": 0, "_mods": 0,
 		"_gates": 0, "_previous": 0.99, "_points": 0.0, "_reset_wait": 0.0,
 	}
 
@@ -56,8 +72,11 @@ static func grid(path: PackedVector2Array, id: int, track: Dictionary = {}) -> D
 
 
 static func step(
-	s: Dictionary, car: Dictionary, throttle: float, steer: float, handbrake: bool, dt: float
+	s: Dictionary, car: Dictionary, throttle: float, steer: float, handbrake: bool, dt: float,
+	mods := 0, race_tick := 0
 ) -> void:
+	s._mods = mods
+	s._victim_left = maxf(0.0, s.get("_victim_left", 0.0) - dt)
 	s.mass = car.mass
 	s._last_pos = Vector2(s.x, s.z)
 	s._last_y = s.y
@@ -67,6 +86,10 @@ static func step(
 	if s.protect < 0.2:
 		s.crash = maxf(0.0, s.crash - 3.5 * dt)
 	if s.air > 0.0:
+		if s.fall <= 0.0:
+			s._air_ticks = int(s.get("_air_ticks", 0)) + 1
+			s.airtime_ms = int(s._air_ticks) * 1000 / 60
+		s._drift_ticks = 0
 		# A small amount of midair attitude control, but no tire forces.
 		var air_steer := 0.0 if s.fall > 0.0 else steer * 0.45
 		s.yaw_rate = lerpf(s.yaw_rate, -air_steer, 1.0 - exp(-4.0 * dt))
@@ -123,6 +146,15 @@ static func step(
 	var front_slip := atan2(lateral + AXLE * omega - wheel * longitudinal, rolling)
 	var rear_slip := atan2(lateral - AXLE * omega, rolling)
 	var grip: float = car.grip * ICE_GRIP * (0.18 if stunned else 1.0)
+	# Keep enough traction to crawl out of a hairpin after a spin.
+	var slip_factor := clampf((motion - 9.0) / 7.0, 0.0, 1.0)
+	if mods & Rules.ICE:
+		grip *= 1.0 - 0.82 * slip_factor
+	var conditions := weather(race_tick) if mods & Rules.WEATHER else 0
+	if conditions == 1:
+		grip *= 1.0 - 0.15 * slip_factor
+	elif conditions == 2:
+		grip *= 1.0 - 0.32 * slip_factor
 	if opposite:
 		grip *= 1.25
 	if s.offroad:
@@ -158,6 +190,10 @@ static func step(
 		longitudinal = sqrt(longitudinal * longitudinal + retained * maxf(0.0, side_energy - lateral * lateral))
 	s.vx = fx * longitudinal - fz * lateral
 	s.vz = fz * longitudinal + fx * lateral
+	if conditions == 4:
+		var gust := wind(race_tick) * clampf((motion - 4.0) / 8.0, 0.0, 1.0) * dt
+		s.vx += gust.x
+		s.vz += gust.y
 	s.x += dt * s.vx
 	s.z += dt * s.vz
 	# Broadside slides have almost no forward speed. Use travel speed to
@@ -167,6 +203,11 @@ static func step(
 	s.drifting = clampf((slip - 0.11) / 0.45, 0.0, 1.0) if travel > 6.0 and not stunned else 0.0
 	s._points = s.get("_points", s.drift) + s.drifting * travel * 10.0 * dt
 	s.drift = int(s._points)
+	if s.drifting > 0.0:
+		s._drift_ticks = int(s.get("_drift_ticks", 0)) + 1
+		s.drift_ms = maxi(s.get("drift_ms", 0), int(s._drift_ticks) * 1000 / 60)
+	else:
+		s._drift_ticks = 0
 
 
 static func nearest(s: Dictionary, path: PackedVector2Array, hint: int = -1) -> Dictionary:
@@ -270,6 +311,8 @@ static func reset_car(s: Dictionary, track: Dictionary, automatic := false) -> v
 	s.progress = float(cleared) / GATES
 	s.protect = 1.25
 	s.recoveries += 1
+	s._victim_left = 0.0
+	s._drift_ticks = 0
 	s._reset_wait = 2.0
 	s._previous = progress(path, near)
 
@@ -282,6 +325,9 @@ static func _impact(s: Dictionary, power: float, spin: float, stun: float) -> vo
 
 
 static func _begin_fall(s: Dictionary, offset: float, dt: float) -> void:
+	if s.get("_victim_left", 0.0) > 0.00001:
+		s.victims = int(s.get("victims", 0)) + 1
+		s._victim_left = 0.0
 	s.air = maxf(s.air, dt)
 	s.fall = dt
 	s.offroad = false
@@ -398,7 +444,8 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 	var offset := absf(near.offset)
 	if s.air > 0.0:
 		s.air += dt
-		s.vy -= GRAVITY * dt
+		var down := LOW_GRAVITY if int(s.get("_mods", 0)) & Rules.GRAVITY else GRAVITY
+		s.vy -= down * dt
 		s.y += s.vy * dt
 		if s.fall > 0.0:
 			s.fall += dt
@@ -428,7 +475,9 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 
 
 static func collide(a: Dictionary, b: Dictionary) -> float:
-	if a.fall > 0.0 or b.fall > 0.0 or a.protect > 0.5 or b.protect > 0.5 or absf(a.y - b.y) > 1.55:
+	var mods := int(a.get("_mods", 0))
+	var size := TINY_SCALE if mods & Rules.TINY else 1.0
+	if a.fall > 0.0 or b.fall > 0.0 or a.protect > 0.5 or b.protect > 0.5 or absf(a.y - b.y) > 1.55 * size:
 		return 0.0
 	# Capsule spines extend one meter from each center, with a rounded bumper.
 	var delta := Vector2(b.x - a.x, b.z - a.z)
@@ -437,16 +486,16 @@ static func collide(a: Dictionary, b: Dictionary) -> float:
 	var fa := forward(a.yaw)
 	var fb := forward(b.yaw)
 	var closest := delta
-	for end in [-1.0, 1.0]:
+	for end in [-size, size]:
 		var offset: Vector2 = delta - fa * end
-		var candidate := offset - fb * clampf(fb.dot(offset), -1.0, 1.0)
+		var candidate := offset - fb * clampf(fb.dot(offset), -size, size)
 		if candidate.length_squared() < closest.length_squared():
 			closest = candidate
 		offset = delta + fb * end
-		candidate = offset - fa * clampf(fa.dot(offset), -1.0, 1.0)
+		candidate = offset - fa * clampf(fa.dot(offset), -size, size)
 		if candidate.length_squared() < closest.length_squared():
 			closest = candidate
-	var overlap := 2.0 * RADIUS - closest.length()
+	var overlap := 2.0 * RADIUS * size - closest.length()
 	if overlap <= 0.0:
 		return 0.0
 	var normal := closest.normalized() if closest.length_squared() > 0.000001 else delta.normalized()
@@ -465,6 +514,8 @@ static func collide(a: Dictionary, b: Dictionary) -> float:
 	var hard: bool = closing >= 3.0 and a.protect <= 0.0 and b.protect <= 0.0
 	var power := clampf((closing - 1.5) / 13.5, 0.18, 1.0) if hard else 0.0
 	var impulse := closing * (1.17 + 0.74 * power)
+	if hard and mods & Rules.BUMPER:
+		impulse *= 3.0
 	a.vx -= normal.x * impulse * share
 	a.vz -= normal.y * impulse * share
 	b.vx += normal.x * impulse * (1.0 - share)
@@ -474,6 +525,12 @@ static func collide(a: Dictionary, b: Dictionary) -> float:
 			_ram(a, b, normal, power)
 		else:
 			_ram(b, a, -normal, power)
+	if mods & Rules.BUMPER:
+		for car in [a, b]:
+			var speed := sqrt(car.vx * car.vx + car.vz * car.vz)
+			if speed > 65.0:
+				car.vx *= 65.0 / speed
+				car.vz *= 65.0 / speed
 	return power
 
 
@@ -481,9 +538,14 @@ static func _ram(attacker: Dictionary, victim: Dictionary, normal: Vector2, powe
 	var side := _right(forward(victim.yaw)).dot(normal)
 	var direction := -1.0 if side > 0.0 else 1.0
 	var shove := clampf(attacker.mass / victim.mass, 0.65, 1.65) * power
+	if int(attacker.get("_mods", 0)) & Rules.BUMPER:
+		shove *= 3.0
 	var kick := _right(normal) * (direction * 4.5 * shove)
 	victim.vx += kick.x
 	victim.vz += kick.y
 	attacker.hits += 1
+	attacker.contacts = int(attacker.get("contacts", 0)) + 1
+	victim.contacts = int(victim.get("contacts", 0)) + 1
+	victim._victim_left = 2.5
 	_impact(attacker, 0.65 * power, -direction * power, 0.045 + 0.055 * power)
 	_impact(victim, power, direction * minf(8.2, 1.1 + 4.8 * shove), 0.12 + 0.22 * power)

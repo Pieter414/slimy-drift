@@ -7,6 +7,10 @@ const Spec := preload("res://client/vehicles/car_spec.gd")
 const SKIN := preload("res://client/vehicles/jelly.gdshader")
 const CENTER := Vector3(0, 0.31, 0)
 static var _meshes: Dictionary[String, ArrayMesh] = {}
+# Cap the preview cache. Repeatedly changing styles in the lobby cannot
+# permanently pin every hat, face, glasses and model combination.
+static var _outfits: Dictionary[String, ArrayMesh] = {}
+const OUTFIT_LIMIT := 24
 
 var _skin := ShaderMaterial.new()
 var _mount: Vector3
@@ -34,13 +38,27 @@ static func prepare_mesh(model: String) -> void:
 		_meshes[model] = JellyMesh.new().make(model)
 
 
-func setup(spec: Spec, preview: bool) -> void:
+static func _outfit(model: String, style: int) -> ArrayMesh:
+	# The first seven bits are the three co-driver slots. All custom hats
+	# can share geometry across cars. Stock hats belong to their own model.
+	var bits := style & 127
+	if bits == 0:
+		prepare_mesh(model)
+		return _meshes[model]
+	var key := (model if (bits & 7) == 0 else "") + "/" + str(bits)
+	if key not in _outfits:
+		if _outfits.size() >= OUTFIT_LIMIT:
+			_outfits.erase(_outfits.keys()[0])
+		_outfits[key] = JellyMesh.new().make(model, bits)
+	return _outfits[key]
+
+
+func setup(spec: Spec, preview: bool, style := 0) -> void:
 	_mount = spec.mount
 	_preview = preview
 	_yaw = PI if preview else 0.0
 	_phase = float(posmod(spec.id.hash(), 37)) / 37.0
-	prepare_mesh(spec.id)
-	mesh = _meshes[spec.id]
+	mesh = _outfit(spec.id, style)
 	_skin.shader = SKIN
 	_skin.set_shader_parameter("jelly", spec.jelly)
 	_skin.set_shader_parameter("base", spec.jelly_base)

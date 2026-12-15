@@ -2,6 +2,8 @@ extends RefCounted
 ## Rivals steer the same fixed-step cars as the player. Styles decide how to
 ## handle traffic. Everyone launches at green and can use the whole throttle.
 const Drive := preload("res://client/driving/drive_model.gd")
+const Rules := preload("res://client/game/rules.gd")
+const RETRY_LINES := [1.35, 0.0, -0.6, 0.6, -1.35]
 const CHILL := 0
 const WILD := 2
 const CORNER_ACCEL := 2.05 # m/s², including thrust angled into a powered drift
@@ -18,6 +20,9 @@ var _cooldown := 0.0
 var _track: Dictionary
 var _limits: PackedFloat32Array
 var _spacing: float
+var _retry_gate := -1
+var _retries := 0
+var _recoveries := 0
 
 
 func _init(seat: int, level: int, track: Dictionary, limits := PackedFloat32Array()) -> void:
@@ -88,9 +93,33 @@ func input_for(
 	# Let a trailing rival carry its extra tire grip into the bends.
 	# A leading car still needs enough speed to clear each jump.
 	target_speed *= 1.0 + 0.07 * maxf(0.0, s.get("assist", 0.0))
+	# Ease the pace in tight turns on low-grip cars. Keep the full
+	# speed plan above 18 m/s so the same cars can still clear gaps.
+	var grip: float = car.grip * (1.0 + 0.09 * minf(0.0, s.get("assist", 0.0)))
+	var margin := clampf((1.4 - grip) * 0.5, 0.0, 0.08)
+	var mods := int(s.get("_mods", 0))
+	if mods & (Rules.ICE | Rules.WEATHER):
+		margin = maxf(margin, 0.05)
+	target_speed *= 1.0 - margin * clampf((18.0 - target_speed) / 6.0, 0.0, 1.0)
+	if mods & Rules.GRAVITY:
+		# In low gravity a fast launch can overshoot the next turn.
+		for lip in _track.ramps:
+			if k >= lip - 18 and k <= lip:
+				target_speed = minf(target_speed, 16.0)
+	if _recoveries != s.recoveries:
+		if _retry_gate != s._gates:
+			_retries = 0
+		_retry_gate = s._gates
+		_retries += 1
+		_recoveries = s.recoveries
+		_opponent = {}
 	if not traffic.is_empty():
 		target_speed = minf(target_speed, _choose_line(s, traffic, speed, bend, dt))
-	target += Vector2(-dir.y, dir.x) * _lane
+	# Avoid repeating the same fall from a standing start after a reset.
+	var line := _lane
+	if _retry_gate == s._gates:
+		line = RETRY_LINES[_retries % RETRY_LINES.size()]
+	target += Vector2(-dir.y, dir.x) * line * (1.0 - 2.0 * margin)
 
 	# Aim the velocity vector through the next corner. The nose can point
 	# much further into the bend than the direction the tires actually travel.
@@ -145,7 +174,7 @@ func _choose_line(
 	var along: Vector2 = s.near.tangent
 	var right := Vector2(-along.y, along.x)
 	var attack: bool = (
-		_level == WILD and _cooldown == 0 and s.protect == 0 and speed > 7.0
+		_retry_gate != s._gates and _level == WILD and _cooldown == 0 and s.protect == 0 and speed > 7.0
 		and bend < 0.016 and absf(s.near.offset) < 3.8 and Drive.forward(s.yaw).dot(along) > 0.88
 	)
 	var best := INF

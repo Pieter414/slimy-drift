@@ -1,7 +1,7 @@
-"""Rebuild server/data/tracks.json from the corner and elevation plans below.
+"""Rebuild server/data/tracks.json and reverse.json from the circuit plans.
 
 Run from the project root, then run tools/bake_tracks.gd before export.
-All dimensions are metres, and every lap starts at (0, 0, 0) facing -Z.
+All dimensions are metres. Start at (0, 0, 0) facing -Z, or +Z in reverse.
 """
 from __future__ import annotations
 
@@ -201,6 +201,47 @@ PLANS = [
         ],
         [(51, 7), (580, 6), (1511, 7), (1628, 7)],
     ),
+    Plan(
+        "aurora", "Aurora Fjord", 4.25,
+        [
+            (0, -147, 16), (81, -204, 16), (88, -155, 12), (33, -118, 14),
+            (39, -66, 13), (133, -126, 16), (127, -203, 13), (182, -195, 14),
+            (212, -89, 20), (167, -36, 12), (125, -64, 12), (75, -25, 16),
+            (145, 2, 15), (207, -16, 16), (224, 70, 12), (157, 46, 13),
+            (111, 134, 16), (71, 114, 12), (117, 35, 12), (33, 5, 15),
+            (48, 147, 14), (-56, 180, 15), (-103, 110, 16), (-65, 57, 14),
+            (-71, -16, 12), (-130, 62, 17), (-172, 15, 13), (-96, -57, 13),
+            (-171, -136, 12), (-124, -168, 15), (-36, -93, 13), (-34, 106, 12),
+            (0, 116, 12),
+        ],
+        [
+            (0, 0), (120, 0), (397, 75), (479, 75), (691, 18), (809, 36),
+            (950, 4), (1124, 42), (1239, 42), (1463, 101), (1557, 101),
+            (1804, 47), (1920, 61), (2105, 14), (2221, 14), (2414, 48),
+            (2494, 48), (2674, 0),
+        ],
+        [(65, 7), (430, 5), (1491, 7), (2144, 5), (2447, 7)],
+    ),
+    Plan(
+        "caldera", "Caldera Run", 4.1,
+        [
+            (0, -150, 17), (59, -124, 17), (87, -190, 12), (164, -137, 13),
+            (201, -185, 14), (252, -159, 13), (218, -86, 13), (289, -115, 12),
+            (300, -52, 14), (227, -28, 15), (270, 38, 12), (214, 87, 14),
+            (201, -48, 14), (155, -92, 13), (98, -64, 14), (75, -94, 12),
+            (38, -59, 13), (54, 69, 13), (157, 43, 13), (159, 105, 14),
+            (63, 105, 14), (84, 166, 12), (203, 139, 13), (180, 193, 12),
+            (34, 205, 16), (3, 144, 13), (-61, 185, 14), (-94, 115, 17),
+            (-63, 68, 12), (-98, -42, 14), (-34, -79, 14), (-30, 102, 12), (0, 100, 12),
+        ],
+        [
+            (0, 0), (118, 0), (335, 55), (501, 20), (656, 60), (848, 10),
+            (934, 10), (1097, 35), (1254, 21), (1455, 64), (1578, 55),
+            (1745, 96), (1847, 96), (1960, 117), (2146, 65), (2224, 65),
+            (2340, 40), (2412, 40), (2569, 0),
+        ],
+        [(56, 7), (880, 6), (1781, 7), (2172, 7), (2360, 6)],
+    ),
 ]
 
 
@@ -308,7 +349,36 @@ def coordinate(value: float) -> float:
     return abs(rounded) if rounded == 0 else rounded
 
 
-def build(plan: Plan) -> dict:
+def reverse_lip(xz: list[complex], heights: list[float], gap: int,
+                suggested: int, spacing: float) -> int:
+    # Swap the approach and landing. A gap needs room to accelerate from
+    # a recovered checkpoint and the last grid row needs 29 m of pavement.
+    # In reverse an old landing often starts right after a hairpin. Put
+    # the lip farther down that straight to give heavy cars time to launch.
+    n = len(xz)
+    choices = []
+    for lip in range(suggested + 12, suggested - 13, -1):
+        start = lip - 6
+        end = lip + math.ceil(45 / spacing)
+        if end >= n or start < 0 or lip + gap > n - 12:
+            continue
+        if abs(lip - round(lip / (n // 8)) * (n // 8)) * spacing < 38:
+            continue
+        if abs(xz[end] - xz[start]) < (end - start) * spacing - .12:
+            continue
+        if all(y == heights[start] for y in heights[start:lip + math.ceil(30 / spacing)]):
+            choices.append(lip)
+    if not choices:
+        raise ValueError(f"Reverse jump needs a new approach near {suggested}")
+    # The fastest tested launch covers just under 21 samples. On the
+    # final straight, land before the line. Elsewhere keep a few extra
+    # segments to catch a slide before turning into the next bend.
+    if n - 21 in choices:
+        return n - 21
+    return choices[min(len(choices) - 1, gap // 2)]
+
+
+def build(plan: Plan, reverse: bool = False) -> dict:
     runs = sections(plan)
     length = sum(run.length for run in runs)
     count = round(length / (8 * 2.8)) * 8  # Eight gates on exact point indices.
@@ -331,13 +401,29 @@ def build(plan: Plan) -> dict:
             for i, p in enumerate(horizontal)
         ]
     ramps = [round(d / spacing) for d, _ in plan.ramps]
+    gaps = [gap for _, gap in plan.ramps]
+    if reverse:
+        # Reverse the bare road first. Reversing raised lips directly would
+        # require the car to scale a five-metre wall after each gap.
+        horizontal[1:] = reversed(horizontal[1:])
+        heights[1:] = reversed(heights[1:])
+        gaps.reverse()
+        if plan.id == "bali":
+            # The second approach is hemmed in by two tight turns. The
+            # span must fit a standing start from the previous ring.
+            gaps[1] = 6
+        ramps = [
+            reverse_lip(horizontal, heights, gap, count - lip - 10, spacing)
+            for lip, gap in zip(reversed(ramps), gaps)
+        ]
     ramp_starts = [lip - 6 for lip in ramps]
-    landings = [lip + gap for lip, (_, gap) in zip(ramps, plan.ramps)]
+    landings = [lip + gap for lip, gap in zip(ramps, gaps)]
     for start, lip, landing in zip(ramp_starts, ramps, landings):
         if min(abs(lip - i * count // 8) * spacing for i in range(9)) < 38:
             raise ValueError(f"Ramp too close to a gate in {plan.id}")
         end = lip + math.ceil(45 / spacing)
-        if any(y != heights[start] for y in heights[start:end]):
+        flat_end = lip + math.ceil(30 / spacing) if reverse else end
+        if any(y != heights[start] for y in heights[start:flat_end]):
             raise ValueError(f"Ramp needs a level landing in {plan.id}")
         if abs(horizontal[end] - horizontal[start]) < (end - start) * spacing - .12:
             raise ValueError(f"Ramp needs a straight approach in {plan.id}")
@@ -363,10 +449,8 @@ def build(plan: Plan) -> dict:
                 ramp_starts=ramp_starts, ramps=ramps, landings=landings, points=points)
 
 
-def main() -> None:
-    validate_difficulty(PLANS)
-    tracks = [build(plan) for plan in PLANS]
-    output = Path(__file__).resolve().parents[1] / "server/data/tracks.json"
+def write_catalog(output: Path, reverse: bool) -> None:
+    tracks = [build(plan, reverse) for plan in PLANS]
     # One point per line keeps coordinate diffs easy to review.
     lines = ["["]
     for i, track in enumerate(tracks):
@@ -378,6 +462,13 @@ def main() -> None:
         lines.append(",\n".join("      " + json.dumps(p) for p in points))
         lines.extend(["    ]", "  }," if i + 1 < len(tracks) else "  }"])
     output.write_text("\n".join(lines + ["]", ""]), encoding="utf-8", newline="\n")
+
+
+def main() -> None:
+    validate_difficulty(PLANS)
+    data = Path(__file__).resolve().parents[1] / "server/data"
+    write_catalog(data / "tracks.json", False)
+    write_catalog(data / "reverse.json", True)
 
 
 if __name__ == "__main__":

@@ -14,10 +14,10 @@ var _offsets := PackedFloat32Array()
 
 
 func _initialize() -> void:
-	for track: Dictionary in Catalog.tracks.values():
+	for track: Dictionary in Catalog.tracks.values() + Catalog.reversed.values():
 		_check_course(track)
 	if not _failed:
-		print("All %d circuits have clear drive lanes and drone flights" % Catalog.tracks.size())
+		print("All %d circuits have clear drive lanes and drone flights in both directions" % Catalog.tracks.size())
 	quit(1 if _failed else 0)
 
 
@@ -27,7 +27,7 @@ func _check_course(track: Dictionary) -> void:
 	var shoulder := edge + Path.SHOULDER - .32
 	_offsets = PackedFloat32Array([0., -2., 2., -edge, edge, -shoulder, shoulder])
 	_cameras.clear()
-	var flights := Vistas.shots(track.id)
+	var flights := Vistas.shots(track.id, track.reverse)
 	if not Vistas.FLIGHTS.has(track.id) or flights.size() != 3:
 		_fail("missing camera flight")
 	for shot: Array in flights:
@@ -103,5 +103,5 @@ func _hit(mesh: TriangleMesh, inverse: Transform3D, p: Vector3, low: float, high
 
 
 func _fail(reason: String) -> void:
-	push_error("%s: %s" % [_path.id, reason])
+	push_error("%s%s: %s" % [_path.id, " reverse" if _path.reverse else "", reason])
 	_failed = true

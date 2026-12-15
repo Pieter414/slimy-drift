@@ -15,10 +15,12 @@ const Seine := preload("res://client/world/seine.gd")
 const Bali := preload("res://client/world/bali.gd")
 const Monaco := preload("res://client/world/monaco.gd")
 const Amalfi := preload("res://client/world/amalfi.gd")
+const Aurora := preload("res://client/world/aurora.gd")
+const Caldera := preload("res://client/world/caldera.gd")
 const View := preload("res://client/world/track_view.gd")
 const CrashProps := preload("res://client/world/crash_props.gd")
 const BAKED_DIR := "res://client/world/baked"
-const BAKE_VERSION := 4  # Bump when changing meshes without changing the route.
+const BAKE_VERSION := 5  # Bump when changing meshes without changing the route.
 
 var props: CrashProps
 var _view: View
@@ -58,12 +60,12 @@ func set_next_gate(index: int) -> void:
 		_view.rings.set_shader_parameter("next_gate", index)
 
 
-static func baked_path(id: String) -> String:
-	return BAKED_DIR.path_join(id + ".scn")
+static func baked_path(id: String, reverse := false) -> String:
+	return BAKED_DIR.path_join(id + ("_reverse" if reverse else "") + ".scn")
 
 
 static func load_baked(track: Dictionary) -> View:
-	var path := baked_path(track.id)
+	var path := baked_path(track.id, track.get("reverse", false))
 	if not ResourceLoader.exists(path):
 		return null
 	var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
@@ -104,6 +106,8 @@ static func generate(track: Dictionary) -> View:
 		"bali": Bali.new().build(scene, terrain)
 		"monaco": Monaco.new().build(scene, terrain)
 		"amalfi": Amalfi.new().build(scene, terrain)
+		"aurora": Aurora.new().build(scene, terrain)
+		"caldera": Caldera.new().build(scene, terrain)
 	scene.finish()
 	view.light = atmosphere.light
 	view.clouds = atmosphere.clouds
