@@ -51,4 +51,10 @@ each car starts with its own settings. Time trials keep the base tuning.
 
 ![Front views of all eight new models alongside their names and top speeds](media/garage-v04.png)
 
-[Listen to passing cars in stereo](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Stereo-v0.4.0.mp4) · [Race rules](play.md#race-rules)
+## Listen to the cars in stereo
+
+Put on headphones and turn on the sound to follow each car as it passes.
+
+https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
+
+[Race rules](play.md#race-rules) · [Watch the trailer](../README.md#watch-the-trailer)

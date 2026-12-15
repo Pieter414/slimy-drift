@@ -1,6 +1,6 @@
 <h1 align="center">
-  <a href="https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Trailer-v0.4.0.mp4">
-    <img src="docs/media/slimmy-drift.png" width="100%" alt="Slimmy Drift — download the 46-second gameplay trailer">
+  <a href="#watch-the-trailer">
+    <img src="docs/media/slimmy-drift.png" width="100%" alt="Slimmy Drift — watch the gameplay trailer">
   </a>
 </h1>
 
@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest"><b>Download the game</b></a> ·
-  <a href="https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Trailer-v0.4.0.mp4">Trailer (MP4, 46s)</a> ·
+  <a href="#watch-the-trailer">Watch the trailer (1m 32s)</a> ·
   <a href="#start-playing">Quick start</a> ·
   <a href="docs/play.md#host-a-room">Host a room</a> ·
   <a href="docs/play.md#controls">Controls</a>
@@ -20,11 +20,13 @@
 co-drivers and ice-slick roads. Line up a jump, slide through the checkpoint
 and give your best friend just enough of a nudge to miss the next one.
 
-<p align="center">
-  <a href="https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Trailer-v0.4.0.mp4"><img src="docs/media/sakura.gif" width="608" alt="A blue coupe slides into an orange sports car on Sakura Ridge, tossing the slime co-drivers into the air"></a>
-  <br>
-  <em>Somebody called the inside line a little late.</em>
-</p>
+## Watch the trailer
+
+https://github.com/user-attachments/assets/9419b64f-58e1-4568-a2de-e6f91ee94b02
+
+**Turn on the sound.** At 0:02, Rusty sends Dash over the edge in Monaco.
+At 0:36, all ten cars are airborne in Bali. At 1:11, two friends get one
+steering wheel. All **10 circuits** and **14 cars** get a turn on screen.
 
 ## Start playing
 
@@ -42,9 +44,9 @@ matching, self-hosted server. No public server is bundled with the game.
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
 **First race?** Open **How to play**, then try a lap of Tidepool Bay with
-a few rivals. Brake while you’re still pointing straight. Watch the jump
-speed turn green before you hit the ramp. Press **R** to get back to
-your last ring if the road disappears under you.
+a few rivals. Carry speed uphill and brake early on the way down.
+Watch the jump speed turn green before you hit the ramp. Press **R** to
+get back to your last ring if the road disappears under you.
 
 | **Moonlight Pines** · A Mino squeezes past the tow truck | **Monaco Rush** · Countersteering above the marina |
 | :---: | :---: |
@@ -70,8 +72,14 @@ buttons, joystick, wheel, slider or gyro. Wear headphones to hear a rival pull
 alongside you before they lean on the horn.
 
 [Set up a room](docs/play.md#host-a-room) ·
-[Compare control layouts](docs/play.md#controls) ·
-[Hear the stereo pass-by (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Stereo-v0.4.0.mp4)
+[Compare control layouts](docs/play.md#controls)
+
+<details>
+<summary><strong>Hear the cars pass you in stereo (24s)</strong></summary>
+
+https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
+
+</details>
 
 ## Fourteen cars, fourteen horns
 
@@ -87,10 +95,16 @@ like to settle things in the first corner.
 
 ## Ten circuits, no guardrails
 
-[![Three cars clear a gap below the snowy peak and pagodas on Fuji Frost](docs/media/fuji.jpg)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Circuit-Tour-v0.4.0.mp4)
+[![Three cars clear a gap below the snowy peak and pagodas on Fuji Frost](docs/media/fuji.jpg)](docs/circuits.md#watch-the-circuit-tour)
 
-[**Download the one-minute circuit tour**](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Circuit-Tour-v0.4.0.mp4)
-· [Soundtrack sampler](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Soundtrack-v0.4.0.m4a)
+<details>
+<summary><strong>Watch the circuit tour with music (1m 02s)</strong></summary>
+
+https://github.com/user-attachments/assets/fbfa59d2-875c-4135-abab-a8399d910e4c
+
+</details>
+
+[Download the soundtrack sampler](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Soundtrack-v0.4.0.m4a)
 · [Route stats and full tracks](docs/circuits.md)
 
 Each circuit gets its own music, from the koto and drums on **Sakura Ridge**
@@ -105,6 +119,12 @@ four gaps. **Bali Breakers** packs in 17 turns tighter than a right angle.
 | [![Temple gates on the coast](client/world/previews/bali.png)](client/world/previews/bali.png) | [![The marina and its hillside circuit](client/world/previews/monaco.png)](client/world/previews/monaco.png) | [![Cliffside houses above the sea](client/world/previews/amalfi.png)](client/world/previews/amalfi.png) |
 
 ## One more lap?
+
+<p align="center">
+  <a href="#watch-the-trailer"><img src="docs/media/sakura.gif" width="608" alt="A blue coupe slides into an orange sports car on Sakura Ridge, tossing the slime co-drivers into the air"></a>
+  <br>
+  <em>Somebody called the inside line a little late.</em>
+</p>
 
 Pass the rings in order. **First across the final line wins.** Recovering
 costs only the time it takes to get back on the road. Bumps and drift points
@@ -143,6 +163,7 @@ Version 0.4.0 uses [protocol v4](docs/protocol.md).
 - Check [project conventions](AGENTS.md) to find which files own each feature.
 
 The cars, slime passengers, scenery and music are original. The trailer
-combines gameplay and staged shots rendered with the game’s models.
+mixes gameplay, replays of server-simulated crashes and staged shots
+rendered with the game’s models.
 [Godot](client/GODOT_LICENSE.txt) powers the client. The
 [Nunito font](client/ui/fonts/OFL.txt) is distributed under the SIL Open Font License.
