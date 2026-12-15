@@ -40,6 +40,9 @@ Engines change pitch and volume as you drive.
 | Chevvy Caramo | Lemon | 105 | 4.77 | 1.88 | 1.62 | 1,070 | [Engine](../client/audio/vehicles/sting_engine.wav) · [Horn](../client/audio/vehicles/sting_horn.wav) |
 | **Average** | | **100** | **5.00** | **2.00** | **1.50** | **1,000** | |
 
+Speeds in the table are for level roads. Expect to lose speed uphill and
+gain it downhill. A long descent can take you past the listed speed.
+
 **Adaptive racing** can adjust speed, grip and steering during a race.
 Solo rivals match your base acceleration and top speed. In online rooms
 each car starts with its own settings. Time trials keep the base tuning.

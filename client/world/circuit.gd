@@ -79,7 +79,8 @@ static func load_baked(track: Dictionary) -> View:
 
 static func _layout_hash(track: Dictionary) -> int:
 	# Keep the graphics aligned with the simulation after editing tracks.json.
-	return hash([BAKE_VERSION, track.id, track.half_width, track.points, track.ramps, track.get("landings", [])])
+	return hash([BAKE_VERSION, track.id, track.half_width, track.points,
+		track.ramp_starts, track.ramps, track.landings])
 
 
 ## Always regenerate from source when baking, even if a prior export exists.

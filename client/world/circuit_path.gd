@@ -3,11 +3,12 @@ extends RefCounted
 
 const SHOULDER := 2.6
 const GATES := 8
-const RAMP_SEGMENTS := 6
+const LANDING_MARKS := 6
 
 var id: String
 var half_width: float
 var count: int
+var ramp_starts := PackedInt32Array()
 var ramps := PackedInt32Array()
 var landings := PackedInt32Array()
 var points := PackedVector3Array()
@@ -19,6 +20,7 @@ var _flat := PackedVector2Array()
 func _init(track: Dictionary) -> void:
 	id = track.id
 	half_width = track.half_width
+	ramp_starts = PackedInt32Array(track.ramp_starts)
 	ramps = PackedInt32Array(track.ramps)
 	landings = PackedInt32Array(track.get("landings", []))
 	for raw: Variant in track.points:
@@ -53,9 +55,9 @@ func gate(index: int) -> int:
 
 
 func ramp_step(index: int) -> int:
-	for lip in ramps:
-		if index >= lip - RAMP_SEGMENTS and index < lip:
-			return index - lip + RAMP_SEGMENTS
+	for i in ramps.size():
+		if index >= ramp_starts[i] and index < ramps[i]:
+			return index - ramp_starts[i]
 	return -1
 
 
@@ -70,7 +72,7 @@ func is_gap(index: int, margin := 0) -> bool:
 
 func landing_step(index: int) -> int:
 	for bank in landings:
-		if index >= bank and index < bank + RAMP_SEGMENTS:
+		if index >= bank and index < bank + LANDING_MARKS:
 			return index - bank
 	return -1
 

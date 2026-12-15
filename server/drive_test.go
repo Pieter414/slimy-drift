@@ -31,6 +31,51 @@ func TestForwardAndReverse(t *testing.T) {
 	}
 }
 
+func TestRoadGravity(t *testing.T) {
+	for name, track := range tracks {
+		for i, road := range track.segments {
+			artificial := false
+			for j, start := range track.RampStarts {
+				if i >= start && i < track.Landings[j] {
+					artificial = true
+					break
+				}
+			}
+			if artificial || road.rise == 0 {
+				if road.roadAccel != 0 {
+					t.Fatalf("%s segment %d: gravity on flat road, ramp or gap", name, i)
+				}
+				continue
+			}
+			if road.roadAccel*road.rise >= 0 || math.Abs(road.roadAccel) > .7 {
+				t.Fatalf("%s segment %d: unexpected acceleration %.3f for grade %.3f", name, i, road.roadAccel, road.slope)
+			}
+			pos := road.start.add(road.delta.mul(.5))
+			near := track.project(pos, float64(i)/float64(len(track.segments)))
+			// Rotating or reversing the car must not change the direction of gravity.
+			for _, speed := range []float64{-10, 0, 10} {
+				vel := road.tangent.mul(speed)
+				b := body{pos: pos, lastPos: pos, vel: vel, yaw: speed}
+				b.surface(track, near)
+				angle := math.Atan(road.slope)
+				want := -roadGravity * math.Sin(angle) * math.Cos(angle) * dt
+				if speed == 0 {
+					want = 0
+				}
+				if b.vel.sub(vel.add(road.tangent.mul(want))).length() > 1e-10 ||
+					math.Abs(b.vy-b.vel.dot(road.tangent)*road.slope) > 1e-10 {
+					t.Fatalf("%s segment %d: speed %.1f, got %v, expected change %.6f along the road", name, i, speed, b.vel, want)
+				}
+			}
+			flight := body{pos: pos, lastPos: pos, vel: road.tangent, air: dt, y: near.height + 5}
+			flight.surface(track, near)
+			if flight.vel != road.tangent || flight.vy != -gravity*dt {
+				t.Fatalf("%s segment %d: road grade affected flight", name, i)
+			}
+		}
+	}
+}
+
 func TestBrakingDoesNotPowerAChangeOfDirection(t *testing.T) {
 	for name, car := range cars {
 		for _, sign := range []float64{-1, 1} {
@@ -394,8 +439,10 @@ func testSpeedPlan(track *circuit) []float64 {
 		a := s.start.sub(track.segments[(i+n-3)%n].start)
 		b := track.segments[(i+3)%n].start.sub(s.start)
 		curvature := math.Abs(angle(a, b)) / (3 * spacing)
-		speed := clamp(.24/max(.001, curvature), 4.5, 23)
-		limits[(i+n-5)%n] = speed * speed
+		speed := max(.24/max(.001, curvature), 4.5)
+		// Leave cornering margin on a descent. Apply the straight-line
+		// limit last so the driver can carry speed on an open downhill.
+		limits[(i+n-5)%n] = min(23*23, speed*speed*clamp(1-s.roadAccel, .4, 1))
 	}
 	// Squared speed changes by 2ad under constant acceleration.
 	for j := range 2 * n {

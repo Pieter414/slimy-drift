@@ -28,15 +28,17 @@ type segment struct {
 	start, delta, tangent vec
 	lengthSquared         float64
 	height, rise, slope   float64
+	roadAccel             float64
 }
 
 type circuit struct {
-	ID        string
-	HalfWidth float64 `json:"half_width"`
-	Points    [][3]float64
-	Ramps     []int
-	Landings  []int
-	segments  []segment
+	ID         string
+	HalfWidth  float64 `json:"half_width"`
+	Points     [][3]float64
+	RampStarts []int `json:"ramp_starts"`
+	Ramps      []int
+	Landings   []int
+	segments   []segment
 }
 
 type projection struct {
@@ -78,18 +80,19 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 			len(path.Points) < gateCount || len(path.Points)%gateCount != 0 {
 			panic(fmt.Sprintf("invalid or duplicate track %q", path.ID))
 		}
-		if len(path.Landings) != 0 && len(path.Landings) != len(path.Ramps) {
+		if len(path.RampStarts) != len(path.Ramps) || len(path.Landings) != len(path.Ramps) {
 			panic(fmt.Sprintf("unpaired ramp on %s", path.ID))
 		}
 		for j, lip := range path.Ramps {
 			if lip < 1 || lip >= len(path.Points)-1 {
 				panic(fmt.Sprintf("invalid ramp index %d on %s", lip, path.ID))
 			}
-			if len(path.Landings) == 0 {
-				continue
+			start := path.RampStarts[j]
+			if start < 0 || start >= lip || j > 0 && start < path.Landings[j-1] {
+				panic(fmt.Sprintf("invalid ramp start %d on %s", start, path.ID))
 			}
 			bank := path.Landings[j]
-			if bank <= lip || bank >= len(path.Points) || j > 0 && lip <= path.Landings[j-1] {
+			if bank <= lip || bank >= len(path.Points) {
 				panic(fmt.Sprintf("invalid ramp gap %d to %d on %s", lip, bank, path.ID))
 			}
 			for k := lip; k < bank; k++ {
@@ -106,10 +109,18 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit) {
 			if length < 0.001 {
 				panic(fmt.Sprintf("zero length segment %d on %s", j, path.ID))
 			}
+			slope := (q[1] - p[1]) / length
 			path.segments = append(path.segments, segment{
 				start: start, delta: delta, tangent: delta.mul(1 / length), lengthSquared: delta.dot(delta),
-				height: p[1], rise: q[1] - p[1], slope: (q[1] - p[1]) / length,
+				height: p[1], rise: q[1] - p[1], slope: slope, roadAccel: gradeAcceleration(slope),
 			})
+		}
+		// A raised ramp and the guide across its gap aren't natural hills.
+		// Keep the geometric slope for pitch and the separate launch model.
+		for j, start := range path.RampStarts {
+			for k := start; k < path.Landings[j]; k++ {
+				path.segments[k].roadAccel = 0
+			}
 		}
 		tracks[path.ID] = path
 	}

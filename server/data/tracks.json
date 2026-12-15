@@ -3,6 +3,7 @@
     "id": "tide",
     "name": "Tidepool Bay",
     "half_width": 5.5,
+    "ramp_starts": [13, 231],
     "ramps": [19, 237],
     "landings": [24, 243],
     "points": [
@@ -604,6 +605,7 @@
     "id": "mesa",
     "name": "Soda Mesa",
     "half_width": 5.2,
+    "ramp_starts": [263, 353, 544],
     "ramps": [269, 359, 550],
     "landings": [274, 365, 556],
     "points": [
@@ -1221,6 +1223,7 @@
     "id": "grove",
     "name": "Moonlight Pines",
     "half_width": 5.0,
+    "ramp_starts": [95, 245, 574],
     "ramps": [101, 251, 580],
     "landings": [108, 257, 586],
     "points": [
@@ -1862,6 +1865,7 @@
     "id": "neon",
     "name": "Midnight Bayshore",
     "half_width": 4.55,
+    "ramp_starts": [15, 195, 526, 705],
     "ramps": [21, 201, 532, 711],
     "landings": [28, 207, 539, 718],
     "points": [
@@ -2607,6 +2611,7 @@
     "id": "sakura",
     "name": "Sakura Ridge",
     "half_width": 4.45,
+    "ramp_starts": [67, 238, 329, 729],
     "ramps": [73, 244, 335, 735],
     "landings": [80, 251, 341, 742],
     "points": [
@@ -3376,6 +3381,7 @@
     "id": "paris",
     "name": "Seine Sprint",
     "half_width": 4.4,
+    "ramp_starts": [13, 392, 535, 623],
     "ramps": [19, 398, 541, 629],
     "landings": [26, 405, 547, 636],
     "points": [
@@ -4073,6 +4079,7 @@
     "id": "fuji",
     "name": "Fuji Frost",
     "half_width": 4.25,
+    "ramp_starts": [9, 124, 425, 758],
     "ramps": [15, 130, 431, 764],
     "landings": [21, 137, 438, 771],
     "points": [
@@ -4874,6 +4881,7 @@
     "id": "bali",
     "name": "Bali Breakers",
     "half_width": 4.35,
+    "ramp_starts": [13, 310, 536, 602],
     "ramps": [19, 316, 542, 608],
     "landings": [26, 322, 549, 614],
     "points": [
@@ -5627,6 +5635,7 @@
     "id": "monaco",
     "name": "Monaco Rush",
     "half_width": 4.3,
+    "ramp_starts": [14, 307, 395, 572],
     "ramps": [20, 313, 401, 578],
     "landings": [27, 320, 408, 584],
     "points": [
@@ -6380,6 +6389,7 @@
     "id": "amalfi",
     "name": "Amalfi Dive",
     "half_width": 4.15,
+    "ramp_starts": [12, 202, 535, 577],
     "ramps": [18, 208, 541, 583],
     "landings": [25, 214, 548, 590],
     "points": [

@@ -8,12 +8,18 @@ const GATES := 8
 const SHOULDER := 2.6
 const FALL_TIME := 1.35
 const GRAVITY := 20.0
+const ROAD_GRAVITY := 2.0 # Gentler than airborne gravity so every car can climb.
 const ICE_GRIP := 0.23
 const BRAKE := 13.0 # m/s² before drag. Slow down well before a corner.
 
 
 static func forward(yaw: float) -> Vector2:
 	return Vector2(-sin(yaw), -cos(yaw))
+
+
+static func grade_acceleration(slope: float) -> float:
+	# Horizontal component of the downhill pull, with slope = tan(angle).
+	return -ROAD_GRAVITY * slope / (1.0 + slope * slope)
 
 
 static func _right(direction: Vector2) -> Vector2:
@@ -407,6 +413,13 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 	if offset > track.half_width + SHOULDER:
 		_begin_fall(s, near.offset, dt)
 		return
+	# Pull along the road even while sliding sideways or reversing. Fade
+	# below walking pace so a stopped car stays put at a checkpoint.
+	if s.air == 0.0 and track.road_accel[i] != 0.0:
+		var change: float = track.road_accel[i] * minf(1.0, velocity.length() / 2.0) * dt
+		s.vx += near.tangent.x * change
+		s.vz += near.tangent.y * change
+		along += change
 	s.air = 0.0
 	s.y = height
 	s.vy = along * slope

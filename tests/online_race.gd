@@ -184,7 +184,9 @@ func _speed_plan(track: Dictionary) -> PackedFloat32Array:
 		var a := path[i] - path[i - 3]
 		var b := path[(i + 3) % n] - path[i]
 		var curve := absf(a.angle_to(b)) / (3.0 * SPACING)
-		limits[posmod(i - 5, n)] = clampf(0.24 / maxf(0.001, curve), 4.5, 23.0) ** 2
+		var speed := maxf(0.24 / maxf(0.001, curve), 4.5)
+		var margin := clampf(1.0 - track.road_accel[i], 0.4, 1.0)
+		limits[posmod(i - 5, n)] = minf(23.0 ** 2, speed * speed * margin)
 	for j in 2 * n:
 		var i := j % n
 		var k := (i + 1) % n

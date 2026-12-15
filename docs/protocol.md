@@ -5,7 +5,9 @@ the room, clock, cars, collisions, checkpoints and results. Clients send driving
 inputs and render the latest server state. The host can configure and start a
 race. A host change has no effect on the simulation.
 
-Use matching v4 clients and servers. This version includes a synchronized
+Use the same release on the client and server so prediction matches the
+authoritative physics. Version 0.4.1 adds road gravity without changing the
+v4 wire format. This protocol includes a synchronized
 course flyover, 20 seat acknowledgments, nine paints and an untimed
 recovery counter. Version 3 clients receive `version_mismatch`.
 
@@ -267,6 +269,21 @@ separately. A car can face backward while it continues sliding down the road.
   the prediction clock by up to 7 ticks along their velocity. This offset
   changes by at most 0.08 m per tick, fades between 14 and 36 m and freezes
   on stalls. It never changes collision or scoring data.
+
+### Road grades
+
+The server, local races and online prediction use the same road force.
+For each segment, divide its elevation change by its horizontal length
+to get grade `s`. Project downhill gravity onto the horizontal road tangent
+with `-2s / (1 + s²)` m/s². Apply it once per grounded tick after tire
+forces and collisions, before deriving vertical speed. The direction follows
+the road even during slides and reverse driving. Scale by `min(speed / 2, 1)`
+for horizontal speed in m/s to keep stopped cars at rest.
+
+Each `ramp_starts[i]` marks the first segment of a raised launch ramp.
+The road force is zero from there through the gap, resuming at
+`landings[i]`. Ramp markings use the same indices. A car in flight only
+uses airborne gravity, including the tick it touches down.
 
 ### Jumps, falls and recovery
 

@@ -43,11 +43,14 @@ static func speed_plan(track: Dictionary) -> PackedFloat32Array:
 		var a := path[i] - path[i - 3]
 		var b := path[(i + 3) % n] - path[i]
 		var curvature := absf(a.angle_to(b)) / (3.0 * spacing)
-		limits[posmod(i - turn_in, n)] = CORNER_ACCEL / maxf(curvature, 0.001)
+		# A steeper descent leaves less time to rotate on the ice.
+		var corner := CORNER_ACCEL - 0.55 * maxf(0.0, track.road_accel[i])
+		limits[posmod(i - turn_in, n)] = corner / maxf(curvature, 0.001)
 	# A second pass handles the seam at the finish line.
 	for j in range(2 * n - 1, -1, -1):
 		var i := j % n
-		var next := limits[(i + 1) % n] + 2.0 * BRAKE_DECEL * spacing
+		var decel := BRAKE_DECEL - maxf(0.0, track.road_accel[i])
+		var next := limits[(i + 1) % n] + 2.0 * decel * spacing
 		var ramp := ramps.find(i)
 		if ramp >= 0:
 			# Allow for a second without brakes. Keep enough speed to clear
@@ -95,13 +98,20 @@ func input_for(
 	var moving := velocity.normalized() if speed > 3.0 else front
 	var error := moving.angle_to(delta)
 	var curvature := 2.0 * sin(error) / maxf(delta.length(), 3.0)
-	var lateral := curvature * speed * speed
+	var grade: float = _track.road_accel[k]
+	# On downhill switchbacks the centerline may straighten while the
+	# car is still sliding. Limit throttle until our own line straightens.
+	if grade > 0.0:
+		target_speed = minf(target_speed, sqrt(1.4 / maxf(0.001, absf(curvature) * grade)))
+	# Only ask the tires for the force the slope isn't already providing.
+	var lateral := curvature * speed * speed - moving.cross(near.tangent) * grade
 	var desired := clampf(lateral / 1.94, -1.32, 1.32)
 	var slide := moving.angle_to(front)
 	var rate := clampf(curvature * speed, -1.1, 1.1)
 	# With the car sideways, some power goes into cornering. Unwind
 	# the slide when braking so the tires can slow the car down.
 	var push := maxf(0.0, lateral * sin(slide) * 0.87)
+	push -= moving.dot(near.tangent) * grade
 	var throttle := clampf((target_speed - speed) * 0.2 + minf(push / car.accel, 0.95), -1.0, 1.0)
 	desired *= 1.0 + 1.33 * minf(0.0, throttle)
 	var steer := clampf((desired - slide) * 4.4 + rate * 2.0 - s.steer * 0.16, -1.0, 1.0)

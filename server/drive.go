@@ -5,14 +5,15 @@ import "math"
 // Keep the fixed-step model in sync with client/driving/drive_model.gd.
 // Coordinates are XZ meters. Godot's positive Y rotation turns left.
 const (
-	dt       = 1.0 / 60
-	axle     = 1.35 // meters from the center of mass to each axle
-	radius   = 1.05
-	shoulder = 2.6
-	gravity  = 20.0
-	fallTime = 1.35
-	iceGrip  = .23
-	brake    = 13.0 // m/s² before drag
+	dt          = 1.0 / 60
+	axle        = 1.35 // meters from the center of mass to each axle
+	radius      = 1.05
+	shoulder    = 2.6
+	gravity     = 20.0
+	roadGravity = 2.0 // Reduced so every car can still climb.
+	fallTime    = 1.35
+	iceGrip     = .23
+	brake       = 13.0 // m/s² before drag
 )
 
 type vec struct{ x, z float64 }
@@ -26,6 +27,12 @@ func (v vec) length() float64         { return math.Sqrt(v.dot(v)) }
 func forward(yaw float64) vec         { return vec{-math.Sin(yaw), -math.Cos(yaw)} }
 func clamp(x, lo, hi float64) float64 { return min(hi, max(lo, x)) }
 func wrap(x, period float64) float64  { return x - period*math.Floor(x/period) }
+
+// The simulation tracks horizontal speed. Project gravity down the road
+// and then onto XZ, with slope = tan(angle).
+func gradeAcceleration(slope float64) float64 {
+	return -roadGravity * slope / (1 + slope*slope)
+}
 
 type controls struct {
 	throttle  float64
@@ -294,6 +301,13 @@ func (b *body) surface(track *circuit, near projection) {
 	if offset > track.HalfWidth+shoulder {
 		b.beginFall(near.offset)
 		return
+	}
+	// Use the road tangent even in reverse and sideways. Fade below walking
+	// pace so a stopped car stays put at a checkpoint.
+	if accel := track.segments[near.segment].roadAccel; b.air == 0 && accel != 0 {
+		change := accel * min(1, b.vel.length()/2) * dt
+		b.vel = b.vel.add(near.tangent.mul(change))
+		along += change
 	}
 	b.air, b.y, b.vy = 0, near.height, along*near.slope
 	b.pitch = math.Atan(near.slope * forward(b.yaw).dot(near.tangent))

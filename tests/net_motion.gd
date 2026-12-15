@@ -40,6 +40,7 @@ func _initialize() -> void:
 	Data.tracks.straight = {
 		"path": PackedVector2Array([Vector2(0, 10), Vector2(0, -1500), Vector2(500, -1500), Vector2(500, 10)]),
 		"heights": PackedFloat32Array([0, 0, 0, 0]), "half_width": 100.0,
+		"road_accel": PackedFloat32Array([0, 0, 0, 0]),
 	}
 	_traffic("Jitter", DELAY, 8)
 	_traffic("233 ms bursts", BURSTS, 12)

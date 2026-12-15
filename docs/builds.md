@@ -95,7 +95,7 @@ Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
 python -m unittest discover -s tools -p test_release.py
-python tools/release.py v0.4.0
+python tools/release.py v0.4.1
 ```
 
 The packager checks the exported game data, version and empty public server

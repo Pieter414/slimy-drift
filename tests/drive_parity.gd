@@ -5,12 +5,12 @@ const Data := preload("res://client/game/catalog.gd")
 
 
 func _initialize() -> void:
-	var segments: Array = JSON.parse_string(OS.get_environment("SLIMMY_PARITY_INPUTS"))
+	var replay: Dictionary = JSON.parse_string(OS.get_environment("SLIMMY_PARITY_INPUTS"))
 	var out := {}
 	for model in Data.cars.values():
 		var state := Drive.spawn(Vector2.ZERO, 0.0)
 		var samples: Array = []
-		for part in segments:
+		for part in replay.segments:
 			for tick in int(part.frames):
 				Drive.step(state, model, part.throttle, part.steer, part.handbrake, 1.0 / 60.0)
 			samples.append(_sample(state))
@@ -30,6 +30,12 @@ func _initialize() -> void:
 		samples.append(_sample(state))
 		Drive.reset_car(state, track)
 		samples.append(_sample(state))
+		for index in replay.grades[track.id]:
+			state = _approach(track.points, int(index), 12.0)
+			for tick in 12:
+				_tick(state, track)
+				if tick in [5, 11]:
+					samples.append(_sample(state))
 		for lip in track.ramps:
 			var i := int(lip)
 			for trial in [["grt", 10.0], ["bison", 12.0], ["bison", 16.5], ["bison", 19.0], ["grt", 26.0]]:

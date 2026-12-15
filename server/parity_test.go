@@ -33,7 +33,13 @@ func TestGodotParity(t *testing.T) {
 		{18, .85, -.65, false}, {64, .9, 0, false}, {360, -1, 0, false},
 		{60, -1, -.8, false}, {60, 0, 0, false},
 	}
-	raw, err := json.Marshal(segments)
+	// Select the same stretch of road for both engines, even if a slope is
+	// close enough to the cutoff for float32 rounding to change the choice.
+	grades := make(map[string][2]int)
+	for id, track := range tracks {
+		grades[id] = [2]int{gradeSegment(t, track, 1), gradeSegment(t, track, -1)}
+	}
+	raw, err := json.Marshal(map[string]any{"segments": segments, "grades": grades})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +119,27 @@ func TestGodotParity(t *testing.T) {
 		r.recover(&d)
 		check(id, 3, d.body)
 		sample := 4
+		for _, i := range grades[id] {
+			road := c.segments[i]
+			b = approach(road, 12)
+			flat := b
+			for tick := range 12 {
+				step()
+				flat.drive(model, controls{})
+				if tick == 5 || tick == 11 {
+					check(id, sample, b)
+					sample++
+				}
+			}
+			if b.air != 0 || b.offroad || c.nearest(b.pos).segment != i {
+				t.Fatalf("%s left grade segment %d", id, i)
+			}
+			// Agreement alone cannot catch gravity missing on both sides.
+			loss := flat.vel.length() - b.vel.length()
+			if loss*math.Copysign(1, road.slope) < .01 {
+				t.Fatalf("%s segment %d slope %.3f: expected a signed speed loss, got %.6f m/s", id, i, road.slope, loss)
+			}
+		}
 		for _, lip := range c.Ramps {
 			for _, trial := range []struct {
 				car   string
@@ -136,4 +163,24 @@ func TestGodotParity(t *testing.T) {
 	check("impact", 0, a)
 	check("impact", 1, b)
 	t.Logf("compared %d samples, largest absolute difference %.9f", checked, maxError)
+}
+
+// Twelve ticks at 12 m/s cover roughly 2.4 m. Leave a segment of clearance
+// at each end of a jump so the approach starts on the natural road too.
+func gradeSegment(t *testing.T, c *circuit, direction float64) int {
+	t.Helper()
+next:
+	for i, s := range c.segments[:len(c.segments)-1] {
+		if s.slope*direction < .12 || s.lengthSquared < 2.6*2.6 {
+			continue
+		}
+		for j, start := range c.RampStarts {
+			if start-1 <= i && i <= c.Landings[j] {
+				continue next
+			}
+		}
+		return i
+	}
+	t.Fatalf("no natural grade in direction %g on %s", direction, c.ID)
+	return -1
 }

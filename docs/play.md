@@ -113,6 +113,9 @@ Amalfi Dive for the narrowest road.
 - Collect the seven **lit rings** in order and cross the lap line. The map
   shows the next gate, jump gaps and colored cars. The running order lists
   the names, with your row in gold. Each rival has a tag over its roof.
+- **Carry speed uphill and brake earlier downhill.** Gravity affects every
+  circuit. On a long descent you can pick up speed with your foot off the
+  gas. A stopped car stays put, even after recovering on a steep hill.
 - Line up straight before a ramp and watch the speed target turn green.
   The lip gives slower cars a small boost. Approach too slowly or sideways
   and you can still drop into the gap.
@@ -132,6 +135,8 @@ Amalfi Dive for the narrowest road.
   10% respectively. The HUD shows the current top-speed change. The host can
   turn it off in the lobby. For solo, use **Settings → Driving → Adaptive rivals**.
   Solo time trials always use fixed stats. Assisted records are kept separately.
+  Version 0.4.1 starts a new set of best times and ghosts for hill physics.
+  Older records stay on disk.
 - There are no guardrails. Grass slows you down. Go past it and you can
   cartwheel through a palm tree or bounce off the water. A fall or
   **Recover** returns you to the last valid ring. The race clock keeps

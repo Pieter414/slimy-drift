@@ -331,11 +331,11 @@ def build(plan: Plan) -> dict:
             for i, p in enumerate(horizontal)
         ]
     ramps = [round(d / spacing) for d, _ in plan.ramps]
+    ramp_starts = [lip - 6 for lip in ramps]
     landings = [lip + gap for lip, (_, gap) in zip(ramps, plan.ramps)]
-    for lip, landing in zip(ramps, landings):
+    for start, lip, landing in zip(ramp_starts, ramps, landings):
         if min(abs(lip - i * count // 8) * spacing for i in range(9)) < 38:
             raise ValueError(f"Ramp too close to a gate in {plan.id}")
-        start = lip - 6
         end = lip + math.ceil(45 / spacing)
         if any(y != heights[start] for y in heights[start:end]):
             raise ValueError(f"Ramp needs a level landing in {plan.id}")
@@ -359,7 +359,8 @@ def build(plan: Plan) -> dict:
             if abs(p - horizontal[j]) < 2 * (plan.half_width + 2.6) + 3:
                 raise ValueError(f"Insufficient road clearance at {i}, {j} in {plan.id}")
     print(f"{plan.name}: {count} points, {length:.0f} m, {spacing:.2f} m apart, ramps {ramps}")
-    return dict(id=plan.id, name=plan.name, half_width=plan.half_width, ramps=ramps, landings=landings, points=points)
+    return dict(id=plan.id, name=plan.name, half_width=plan.half_width,
+                ramp_starts=ramp_starts, ramps=ramps, landings=landings, points=points)
 
 
 def main() -> None:

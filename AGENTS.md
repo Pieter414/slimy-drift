@@ -39,7 +39,9 @@ floppy slime co-drivers original. There are no guardrails.
   synchronized. Match `server/balance.go` and `client/driving/balance.gd`
   and keep adaptive races separate from fixed time-trial records.
 - Match physics in `server/drive.go` and `client/driving/drive_model.gd`.
-  The parity test compares sample states. Keep visual suspension, camera,
+  The parity test covers climbs and descents on every circuit. Use the shared
+  ramp start and landing indices to separate road gravity from jump physics.
+  Keep visual suspension, camera,
   effects and slime reactions independent of the authoritative simulation.
 - Both sides read `server/data/`. Edit the plans in `tools/generate_tracks.py`
   and run it to rebuild the track JSON. Rendering lives in `client/world/`.
