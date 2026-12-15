@@ -25,14 +25,19 @@ unset STORE_B64 STORE_PASSWORD STORE_ALIAS
 python3 tools/project.py export "$PLATFORM"
 if [[ "$PLATFORM" == Android ]]; then
   signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-  apk=build/android/SlimmyDrift.apk
-  "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/slimmy-signer.txt"
-  fingerprint=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/slimmy-signer.txt")
-  [[ "$fingerprint" =~ ^[[:xdigit:]]{64}$ ]]
+  if [[ ! -x "$signer" ]]; then
+    echo "::error::Android Build Tools did not provide apksigner"
+    exit 1
+  fi
+  echo "Verifying the Android package with $signer"
+  fingerprint=$(python3 tools/verify_android.py "$signer" build/android/SlimmyDrift.apk)
   if [[ -n "$key" ]]; then
     expected=$(keytool -exportcert -keystore "$key" -alias "$GODOT_ANDROID_KEYSTORE_RELEASE_USER" \
       -storepass:env GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD | sha256sum | cut -d' ' -f1)
-    [[ "$expected" == "$fingerprint" && -s build/android/release.sha256 ]]
+    if [[ "$expected" != "$fingerprint" || ! -s build/android/release.sha256 ]]; then
+      echo "::error::The APK has the wrong signing key or is missing its build checksum."
+      exit 1
+    fi
     if [[ -n "${SIGNER_SHA256:-}" && "${SIGNER_SHA256,,}" != "$fingerprint" ]]; then
       echo "::error::The APK signer changed. Check ANDROID_SIGNER_SHA256 and the release keystore."
       exit 1
