@@ -75,6 +75,9 @@ static func unlocks(titles: PackedStringArray) -> Control:
 	var rows := []
 	for title in titles:
 		var item := {"title": title, "name": "New cosmetic", "detail": "Available in the garage"}
+		if title == Career.MASTERY_TITLE:
+			item.name = "Wheels   ·   " + Style.CHOICES.rim[3]
+			item.detail = "+%d XP for mastering this car" % Career.Progression.MASTERY_XP
 		for reward in Career.REWARDS:
 			if reward.title == title:
 				var slot: String = reward.slot
@@ -128,6 +131,9 @@ static func cup(series: Dictionary, seat_id: int) -> Control:
 	var table: Array = series.standings
 	var final: bool = series.round >= series.rounds
 	var caption := "Final points" if final else "Points after round %d of %d" % [series.round, series.rounds]
+	var teams: Array = series.get("team_scores", [])
+	if teams.size() == 2:
+		caption += "     ·     Mint  %d     Cherry  %d" % [teams[0], teams[1]]
 	var title := _line(caption + "    ·    Wins break ties", 19, UI.PURPLE)
 	block.add_child(UI.centered(title))
 	var names := {}

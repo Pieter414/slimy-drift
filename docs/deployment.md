@@ -1,14 +1,14 @@
 # Hosting a game night
 
 The game runs on one Go process with a WebSocket at `/ws`. A single HTTPS
-site serves the browser files and proxies that path. Native players type
+site serves the browser files and proxies that path and the optional `/api/sync` service. Native players type
 the same hostname in **Play online**. No hostname is selected in this repo.
 The examples below are a runbook for a future deployment. GitHub Actions
 and the local test commands do not connect to a VPS.
 
-## Upgrade to 0.6.0
+## Upgrade to 0.7.0
 
-Use [**protocol 6**](protocol.md) on the server and every racing client. Mixed versions can
+Use [**protocol 7**](protocol.md) on the server and every racing client. Mixed versions can
 fail with `version_mismatch` or `invalid_message` if an older server receives
 new fields. Plan the switch between events. Restarting the server discards
 all rooms, reservations and Grand Prix standings. Keep the previous server
@@ -22,6 +22,31 @@ WebSocket endpoint is required for custom circuits, practice or voice.
 The server validates each Workshop layout and distributes the code to room
 members. [Replay files](replays.md) and profile backups stay on players'
 devices unless shared.
+
+### Optional saves and friends' boards
+
+Compose mounts the named `slimmy-saves` volume at `/data`. The server
+stores a profile only when a player creates or updates a cloud save. To
+disable this feature, set `CLOUD_DIR=` in `.env` and recreate the server.
+A standalone binary starts with the service disabled. To enable it, set
+`CLOUD_DIR` to a writable private directory outside the Web root. Use one
+writer per directory. The container runs as UID 65532.
+
+- Back up the volume separately from the game binaries. Stop writes during a
+  consistent backup of all saves and boards. Restore permissions for the
+  server user before restarting. Keep the volume on upgrade. Removing
+  volumes with `down -v` erases these saves.
+- The operator can read the data. Serve `POST /api/sync` over HTTPS. Keep
+  request bodies, key material, files and backups private. Friends see the
+  name and chosen time trials a player publishes. Board times come from
+  player devices and are suitable for friendly competition.
+- Give players the [save and board guide](play.md#cloud-saves-and-friends).
+  Each private save key grants control over one profile. A board invite
+  grants access to the board. There is no password recovery service.
+- Plan disk space for up to `CLOUD_LIMIT` accounts and the same number
+  of boards. The service limits profile payloads to 128 KiB and accepts
+  at most four concurrent sync requests. Repeated guest requests share
+  the per-address admission controls. Monitor storage and quota errors.
 
 ### What travels through the server
 
@@ -119,11 +144,14 @@ uses process environment variables. It does not parse `.env` itself.
 | `HOST_PORT` | 8787 | Compose host loopback port. Match the Nginx upstream when changing it. |
 | `WEB_PORT` | 8080 | Loopback browser preview only. |
 | `LISTEN_ADDR` | `127.0.0.1:8787` | Direct Go listener. The container uses `:8787` internally. |
-| `ROOM_CAPACITY` | 20 | Maximum human seats per room, from 2 to 20. Classic caps at 10. Pairs and Trios can use all 20 seats. Spectators and disconnected reservations count toward this limit. |
+| `ROOM_CAPACITY` | 20 | Maximum human seats per room, from 2 to 20. Classic caps at 10. Pairs, Trios and their Blind modes can use all 20 seats. Spectators and disconnected reservations count toward this limit. |
 | `MAX_ROOMS` | 128 | In-memory room limit, from 1 to 65536. |
 | `MAX_CONNECTIONS` | 512 | Concurrent socket limit, from 1 to 65536. Leave spare slots for reconnects. |
 | `ALLOWED_ORIGINS` | empty | Same-origin browser handshake by default. Set exact comma-separated HTTP(S) origins, without a path, wildcard or trailing slash. |
 | `TRUST_PROXY` | false | Accept replacement headers only from an immediate private or loopback peer. |
+| `SERVER_REGION` | empty | Room browser label. Up to 24 printable ASCII characters. |
+| `CLOUD_DIR` | `/data` in Compose, empty for a direct run | Writable private save directory. Set empty to disable sync. |
+| `CLOUD_LIMIT` | 1024 | Maximum saves and maximum boards, each 1–32768. |
 
 Native endpoint priority is `-- --server-url=wss://play.example.com/ws`,
 `SLIMMY_SERVER_URL`, saved server field, then `slimmy/network/server_url` in
@@ -156,8 +184,7 @@ Each operation advances 1, 8 or 64 full Pairs rooms by 50 ms. Each room
 contains 20 seats sharing 10 cars. The benchmark includes
 three physics steps, encoding the snapshot and queueing it for every driver.
 Compare `ns/op` with that 50,000,000 ns budget. The `payload-MB/s` column counts
-total outbound game data per simulated second across all rooms. A local
-protocol 6 run used roughly 1.85 MB/s for one full Pairs room. The 64-room
+total outbound game data per simulated second across all rooms. Measure with the current build and the rules you expect to use. The 64-room
 case exercises 1,280 simulated seats and bypasses socket admission limits.
 Allow extra capacity for incoming controls, framing, TLS, network latency
 optional voice and the Web download. Those costs are outside this benchmark.
@@ -176,12 +203,16 @@ exceed ten cars, even when a group joins between rounds.
 - Use `docker compose ps`, `docker compose logs --tail=100 server` and
   `docker compose exec server /slimmy-server healthcheck`. The Go listener
   serves liveness at `/healthz` and readiness at `/readyz`. The public site
-  only forwards `/ws` to it.
+  forwards `/ws` and `/api/sync` to it.
 - The service logs aggregate room, seat, connection and rejected upgrade
-  counts every minute. Monitor memory, CPU, network egress and disconnects.
+  counts every minute. Each interval reports WebSocket and voice bytes in
+  both directions, simulation steps and catch-up resets. Monitor memory,
+  CPU, network egress and disconnects.
   The Compose resource caps are starting limits. Load test the target host
   before promising a player capacity.
-- Share codes privately. There are no user accounts or permanent identities.
+- Rooms start private. Hosts can list them on this server. A listed code is
+  visible to people browsing that server. Unlisting stops new listings and
+  leaves existing codes usable. Race seats are temporary.
   Anyone with a code and an available seat can join setup or watch a running
   race, including results. A spectator can become host if every racer goes
   offline. Tokens are connection credentials. Keep them in memory and out of

@@ -11,6 +11,8 @@ uniform float detached = 0.0;
 uniform float eyes = 1.0;
 uniform float mouth = 1.0;
 uniform float surprised = 0.0;
+// Exhilaration, braking, post-impact eye wobble and sideways glance.
+uniform vec4 reaction;
 
 varying float height;
 varying vec3 light_normal;
@@ -19,11 +21,20 @@ void vertex() {
 	float part = UV.x;
 	if (part > 1.5 && part < 2.5) {
 		VERTEX.y = 0.358 + (VERTEX.y - 0.358) * eyes;
-		VERTEX.x += (VERTEX.x - sign(VERTEX.x) * 0.156) * 0.18 * surprised;
+		float side = sign(VERTEX.x);
+		float dx = VERTEX.x - side * 0.156;
+		// Lift both brows during a long slide. On the brakes the inner
+		// corners pinch together instead. Each eye rolls independently.
+		VERTEX.y += reaction.x * (0.020 - dx * dx * 6.6);
+		VERTEX.y += side * (reaction.y * dx * 0.66 + reaction.z * 0.034);
+		VERTEX.x += dx * 0.18 * surprised + reaction.w * 0.022;
+		VERTEX.z -= side * reaction.w * 0.008;
 	} else if (part > 2.5 && part < 3.5) {
 		VERTEX.y = 0.249 + (VERTEX.y - 0.249) * mouth;
 		VERTEX.y -= VERTEX.x * VERTEX.x * 7.6 * surprised;
 		VERTEX.x *= 1.0 - 0.32 * surprised;
+		VERTEX.y += VERTEX.x * VERTEX.x * (reaction.x * 1.9 - reaction.y * 4.5);
+		VERTEX.x *= 1.0 + reaction.x * 0.15 - reaction.y * 0.25;
 	} else if (part > 4.5 && part < 5.5) {
 		// Stretch and pivot each hand around a soft shoulder. The inner
 		// end stays tucked into the body when the hands fly up.

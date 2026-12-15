@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -23,10 +24,13 @@ type ipBudget struct {
 }
 
 type service struct {
-	cfg      config
-	lobby    *lobby
-	stopping chan struct{}
-	drained  chan struct{}
+	cloud                    *cloudStore
+	rx, tx, voiceRX, voiceTX atomic.Uint64
+	frames, skips            atomic.Uint64
+	cfg                      config
+	lobby                    *lobby
+	stopping                 chan struct{}
+	drained                  chan struct{}
 
 	mu       sync.Mutex
 	budgets  map[netip.Addr]*ipBudget
@@ -35,8 +39,10 @@ type service struct {
 }
 
 func newService(c config) *service {
+	rooms := newLobby(c.maxRooms, c.capacity)
+	rooms.region = c.region
 	return &service{
-		cfg: c, lobby: newLobby(c.maxRooms, c.capacity),
+		cfg: c, lobby: rooms, cloud: newCloud(c.cloudDir, c.cloudLimit),
 		stopping: make(chan struct{}), drained: make(chan struct{}),
 		budgets: make(map[netip.Addr]*ipBudget),
 	}
@@ -119,13 +125,19 @@ func (s *service) logStats() {
 	s.lobby.mu.Lock()
 	rooms, seats := len(s.lobby.rooms), len(s.lobby.sessions)
 	s.lobby.mu.Unlock()
+	// Payload totals for the last reporting interval (normally one minute).
+	// No room identifiers, addresses, driver details or credentials.
 	slog.Info("lobby status", "connections", active, "rooms", rooms, "seats", seats,
-		"rejected_upgrades_total", rejected)
+		"rejected_upgrades_total", rejected, "ws_received_bytes", s.rx.Swap(0),
+		"ws_sent_bytes", s.tx.Swap(0), "voice_received_bytes", s.voiceRX.Swap(0),
+		"voice_sent_bytes", s.voiceTX.Swap(0), "simulation_steps", s.frames.Swap(0),
+		"catchup_resets", s.skips.Swap(0))
 }
 
 func (s *service) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", s.upgrade)
+	mux.HandleFunc("POST /api/sync", s.syncCloud)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok\n"))
 	})
@@ -187,7 +199,9 @@ func (s *service) read(conn *websocket.Conn, p *peer) string {
 			return ""
 		}
 		ctx = context.Background()
+		s.rx.Add(uint64(len(data)))
 		if kind == websocket.MessageBinary {
+			s.voiceRX.Add(uint64(len(data)))
 			if !voiceLimit.Allow() {
 				return "rate_limited"
 			}
@@ -239,6 +253,8 @@ func (s *service) write(conn *websocket.Conn, p *peer) {
 			if err != nil {
 				return
 			}
+			s.tx.Add(uint64(len(data)))
+			s.voiceTX.Add(uint64(len(data)))
 		case <-s.stopping:
 			conn.Close(websocket.StatusServiceRestart, "server_restart")
 			return
@@ -261,6 +277,7 @@ func (s *service) write(conn *websocket.Conn, p *peer) {
 			if writeText(conn, data) != nil {
 				return
 			}
+			s.tx.Add(uint64(len(data)))
 		}
 	}
 }

@@ -57,7 +57,7 @@ func _run() -> void:
 
 
 func _catalog() -> void:
-	_check(Data.tracks.size() == 18 and Data.cars.size() == 24, "all circuits and garage models")
+	_check(Data.tracks.size() == 28 and Data.cars.size() == 40, "all circuits and garage models")
 	var titles: Array[String] = []
 	for id in Data.tracks:
 		var song: String = root.get_node("Sound").track_title(id)
@@ -131,6 +131,8 @@ func _watch(race: Node) -> void:
 	_check(bounds.position.y > hud.size.y * 0.65 and bounds.end.y < hud.size.y, "watch bar below view")
 	_check(not bounds.intersects(hud._speed) and not bounds.intersects(hud._mirror_bounds), "clear mirror and dash")
 	watch._previous.pressed.emit()
+	await process_frame
+	_check(not watch.get_global_rect().intersects(hud._speed), "manual spectator mode clears dash")
 	_check(race._view.id == 10, "wrap backwards")
 	watch._fast.pressed.emit()
 	_check(sim.fast_finish, "fast finish is opt-in")

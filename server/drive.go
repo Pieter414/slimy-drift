@@ -44,6 +44,9 @@ type controls struct {
 }
 
 type body struct {
+	VehicleState
+	tune                       int
+	fridge                     bool
 	pos, vel                   vec
 	lastPos                    vec
 	lastY                      float64
@@ -97,6 +100,8 @@ func weatherForces(tick int) (loss, windFactor float64) {
 }
 
 func (b *body) drive(car *carSpec, in controls) {
+	b.Tune = b.tune
+	b.fridge = car.ID == "fridge"
 	b.mass = car.Mass
 	b.capsule = car.Capsule
 	b.forklift = car.ID == "fork"
@@ -108,6 +113,7 @@ func (b *body) drive(car *carSpec, in controls) {
 	}
 	b.lastPos = b.pos
 	b.lastY = b.y
+	b.mechanics(car, in.throttle)
 	b.victimTicks = max(0, b.victimTicks-1)
 	b.protect = max(0, b.protect-dt)
 	b.stun = max(0, b.stun-dt)
@@ -136,7 +142,7 @@ func (b *body) drive(car *carSpec, in controls) {
 	if math.Abs(in.steer) < .01 {
 		response = 19
 	}
-	b.steer += (in.steer - b.steer) * (1 - math.Exp(-response*dt))
+	b.steer += (clamp(in.steer+b.Pull, -1, 1) - b.steer) * (1 - math.Exp(-response*dt))
 
 	f := forward(b.yaw)
 	longitudinal, lateral := b.vel.dot(f), b.vel.dot(f.right())
@@ -160,6 +166,8 @@ func (b *body) drive(car *carSpec, in controls) {
 		drive = brake * in.throttle
 	} else if in.throttle < 0 {
 		drive *= .60
+	} else if b.Tune%6 != 0 || b.mods&damageMask != 0 {
+		drive *= b.torque(motion, car.Speed)
 	}
 	// Rated speed limits powered slides. Coasting preserves momentum.
 	drag := car.Accel * math.Pow(motion/car.Speed, 3) * (.1 + .9*max(0, in.throttle))
@@ -181,7 +189,7 @@ func (b *body) drive(car *carSpec, in controls) {
 	}
 	transfer := 0.0
 	if longitudinal != 0 {
-		transfer = clamp(-thrust*math.Copysign(1, longitudinal)*.0018, -.035, .055)
+		transfer = clamp(-thrust*math.Copysign(1, longitudinal)*[3]float64{.0018, .0058, .0008}[b.Tune/18], -.085, .105)
 	}
 
 	// Single-track tire forces from front and rear slip angles. The steering
@@ -197,6 +205,9 @@ func (b *body) drive(car *carSpec, in controls) {
 	slip := clamp((motion-9)/7, 0, 1)
 	if b.mods&blackIce != 0 {
 		grip *= 1 - .82*slip
+	}
+	if b.Slime > 0 {
+		grip *= 1 - .84*clamp(motion/8, 0, 1)*min(1, float64(b.Slime)/45)
 	}
 	if b.dirt > 0 && !b.offroad {
 		// Mud sticks to the tires on the way back onto the road. Keep
@@ -218,8 +229,9 @@ func (b *body) drive(car *carSpec, in controls) {
 	if b.offroad {
 		grip *= 1.5
 	}
-	front := -grip * clamp(frontSlip*rolling, -9, 9) * (1 + transfer)
-	rear := -grip * clamp(rearSlip*rolling, -9, 9) * (1 - transfer)
+	frontGrip, rearGrip := b.axleGrip(car.Layout, in.throttle, lateral, transfer)
+	front := -grip * clamp(frontSlip*rolling, -9, 9) * frontGrip
+	rear := -grip * clamp(rearSlip*rolling, -9, 9) * rearGrip
 	target := wheel * longitudinal / (2 * axle)
 	if b.mods&missingWheel != 0 {
 		// Less side bite at the rear and a small tug toward the bare
@@ -227,7 +239,7 @@ func (b *body) drive(car *carSpec, in controls) {
 		rear *= .52
 		target += .085 * max(0, in.throttle) * clamp(longitudinal/12, -1, 1)
 	}
-	assist := 1.35
+	assist := [3]float64{1.35, 0, 2.7}[b.Tune/6%3]
 	if sliding {
 		// Locked rear wheels allow full rotations even as the chassis
 		// swings past sideways and longitudinal speed changes sign.
@@ -281,10 +293,19 @@ func (b *body) drive(car *carSpec, in controls) {
 		slip := math.Atan2(math.Abs(lateral), max(1, math.Abs(longitudinal)))
 		b.drifting = clamp((slip-.11)/.45, 0, 1)
 	}
+	if b.drifting > .12 {
+		b.Streak++
+	} else {
+		b.Streak = 0
+	}
 }
+
+func (b *body) combo() float64 { return float64(1 + min(4, b.Streak/90)) }
 
 func (b *body) impact(power, spin, stun float64) {
 	b.crash, b.spin, b.stun, b.protect = power, spin, stun, .50
+	b.damage(power, spin)
+	b.Streak = 0
 }
 
 func (b *body) beginFall(offset float64) {
@@ -339,7 +360,7 @@ func (b *body) rampContact(track *circuit, near projection, along float64) bool 
 		lip := track.segments[k]
 		before := b.lastPos.sub(lip.start).dot(lip.tangent)
 		after := b.pos.sub(lip.start).dot(lip.tangent)
-		if b.air == 0 && along >= 8 && math.Abs(near.offset) <= track.HalfWidth &&
+		if b.air == 0 && along >= 8 && math.Abs(near.offset) <= b.laneWidth(track) &&
 			before <= 0 && after >= 0 && after > before {
 			if bank != k {
 				span := track.segments[bank].start.sub(lip.start).length()
@@ -348,6 +369,11 @@ func (b *body) rampContact(track *circuit, near projection, along float64) bool 
 				along += boost
 			}
 			b.air, b.y, b.vy = dt, lip.height, clamp(along*.28, 5.5, 9)
+			if track.bidirectional {
+				// Equal opposing lips need the whole second of lift previously
+				// supplied in part by the lower landing bank.
+				b.vy = 10.2
+			}
 			b.offroad = false
 			b.pitch = math.Atan2(b.vy, along)
 			return true
@@ -383,6 +409,8 @@ func (b *body) surface(track *circuit, near projection) {
 		down := gravity
 		if b.mods&lowGravity != 0 {
 			down = 11
+		} else if b.hazards && track.ID == "orbit" && b.elapsed%720 >= 360 {
+			down = 15
 		}
 		b.vy -= down * dt
 		b.y += b.vy * dt
@@ -407,6 +435,7 @@ func (b *body) surface(track *circuit, near projection) {
 		b.beginFall(near.offset)
 		return
 	}
+	b.repair(track, near)
 	// Use the road tangent even in reverse and sideways. Fade below walking
 	// pace so a stopped car stays put at a checkpoint.
 	if accel := track.segments[near.segment].roadAccel; !near.shortcut && b.air == 0 && accel != 0 {
@@ -419,9 +448,23 @@ func (b *body) surface(track *circuit, near projection) {
 		b.vel = b.vel.mul(max(.5, 1+.045*b.vy))
 		along = b.vel.dot(near.tangent)
 	}
+	if b.mods&bouncySuspension != 0 && b.air > 0 && b.vy-along*near.slope < -4 {
+		// Rebound relative to the moving contact patch. Never exceed
+		// the incoming energy or endlessly pogo on a flat road.
+		restitution := [3]float64{.46, .36, .56}[b.Tune/18]
+		b.y, b.air = near.height, dt
+		b.vy = min(6., (along*near.slope-b.vy)*restitution)
+		b.pitch = math.Atan2(b.vy, max(8, b.vel.length()))
+		return
+	}
 	b.air, b.y, b.vy = 0, near.height, along*near.slope
 	b.pitch = math.Atan(near.slope * forward(b.yaw).dot(near.tangent))
-	b.offroad = offset > track.HalfWidth
+	// The mint service area is paved, even though it's on the shoulder.
+	b.offroad = b.Pit == 0 && offset > b.laneWidth(track)
+}
+
+func (b *body) laneWidth(track *circuit) float64 {
+	return track.HalfWidth * (1 - .11*float64(b.Narrow))
 }
 
 // The stock car is a 4.1 m capsule with a two-metre spine. A microcar
@@ -431,7 +474,12 @@ func (b *body) dimensions(scale float64) (spine, bumper float64) {
 	if b.capsule[0] == 0 {
 		return scale, radius * scale
 	}
-	return (b.capsule[0] - b.capsule[1]) * scale, b.capsule[1] * scale
+	spine, bumper = (b.capsule[0]-b.capsule[1])*scale, b.capsule[1]*scale
+	if b.fridge && b.drifting > .35 {
+		// The fridge's swinging door can catch the next lane.
+		bumper += .55 * scale
+	}
+	return
 }
 
 func collide(a, b *body) {

@@ -4,8 +4,10 @@ signal selected(track_id: String, laps: int)
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Events := preload("res://client/driving/events.gd")
 var _track := ""
 var _laps := 0
+var _minimum := 1
 var _preview: TextureRect
 var _title: Label
 var _count: Label
@@ -31,7 +33,9 @@ func _ready() -> void:
 	add_child(UI.labeled("Laps", _lap_row))
 
 
-func display(id: String, laps: int, editable := true) -> void:
+func display(id: String, laps: int, editable := true, minimum := 1, event := "") -> void:
+	_minimum = minimum
+	_lap_row.get_parent().visible = not Events.platform(event)
 	_track = id
 	_laps = laps
 	var route: Dictionary = Data.route(id)
@@ -40,6 +44,15 @@ func display(id: String, laps: int, editable := true) -> void:
 	_caption.text = "%s  ·  %.2f km  ·  %s" % [
 		Data.ROUTES.get(id, "Workshop"), route.distance * 0.001, Data.jump_count(route),
 	]
+	if event == "arena":
+		_caption.text = "Shrinking arena  ·  Survive for %d s" % Events.DURATIONS.arena
+	elif event == "seek":
+		var hide_time := Events.HIDE / 60
+		_caption.text = "Giant playground  ·  %d s to hide, %d s to seek" % [hide_time, Events.DURATIONS.seek - hide_time]
+	elif event == "tandem":
+		_caption.text = "Tandem  ·  Finish or score for %d s" % Events.DURATIONS.tandem
+	elif event == "infection":
+		_caption.text = "Infection  ·  Finish or survive %d s" % Events.DURATIONS.infection
 	_preview.texture = Data.preview(id)
 	for line in [_track_row, _lap_row]:
 		line.get_node("Previous").disabled = not editable
@@ -54,7 +67,7 @@ func _cycle_track(direction: int) -> void:
 
 
 func _cycle_laps(direction: int) -> void:
-	selected.emit(_track, 1 + posmod(_laps - 1 + direction, 5))
+	selected.emit(_track, _minimum + posmod(_laps - _minimum + direction, 6 - _minimum))
 
 
 func compact(enabled: bool) -> void:

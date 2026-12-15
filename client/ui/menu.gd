@@ -12,6 +12,8 @@ const Data := preload("res://client/game/catalog.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Courses := preload("res://client/ui/course_picker.gd")
 const RulePicker := preload("res://client/ui/rule_picker.gd")
+const Events := preload("res://client/driving/events.gd")
+const EventPicker := preload("res://client/ui/event_picker.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Planner := preload("res://client/ui/championship.gd")
 const CouchSetup := preload("res://client/ui/couch_setup.gd")
@@ -27,6 +29,10 @@ var _seats := {}
 var _options := Rules.DEFAULT.duplicate()
 var _local_options := Rules.DEFAULT.duplicate()
 var _rules: Button
+var _event: Button
+var event_picker: EventPicker
+var drill_page: Control
+var _drill_request := {}
 var _local_rivals := -1
 var _from_room := false
 var _course: Courses
@@ -84,9 +90,10 @@ func _home() -> void:
 	other.add_child(UI.expand(_icon_button("Settings", "settings", open_settings.emit, "Quiet", 55)))
 	%Page.add_child(other)
 	var party := UI.row(12)
-	var couch := _icon_button("Local play", "gamepad", _couch, "Quiet", 55)
-	couch.name = "Local"
-	party.add_child(UI.expand(couch))
+	if not Profile.handheld:
+		var couch := _icon_button("Local play", "gamepad", _couch, "Quiet", 55)
+		couch.name = "Local"
+		party.add_child(UI.expand(couch))
 	var replay := _icon_button("Replays", "replay", open_replays.emit, "Quiet", 55)
 	replay.name = "Replays"
 	party.add_child(UI.expand(replay))
@@ -122,6 +129,9 @@ func _header(title: String) -> void:
 
 
 func _couch() -> void:
+	if Profile.handheld:
+		_home()
+		return
 	_begin("seats")
 	_header("Local play")
 	var setup := CouchSetup.new()
@@ -134,6 +144,7 @@ func _couch() -> void:
 
 
 func _solo(local := false) -> void:
+	local = local and not Profile.handheld
 	_local = local
 	_begin("solo")
 	%Page.add_theme_constant_override("separation", 8)
@@ -142,11 +153,28 @@ func _solo(local := false) -> void:
 		_local_rivals = mini(Profile.rivals if _local_rivals < 0 else _local_rivals, _max_rivals())
 	else:
 		%Car.display()
+	if local and not _seats.shared:
+		_local_options.swap = false
+		if _local_options.get("event") == "relay":
+			Events.choose(_local_options, "")
+	elif local:
+		_local_options.mods &= ~Events.blocked(_local_options.get("event", ""), true)
 	_header("Local play" if local else "Solo race")
 	_course = Courses.new()
 	%Page.add_child(_course)
 	_course.selected.connect(_choose_course)
-	_course._preview.custom_minimum_size.y = 128
+	_course._preview.custom_minimum_size.y = 94
+	_event = UI.button("", _events, "", 46)
+	_event.name = "Event"
+	_event.add_theme_font_size_override("font_size", 20)
+	var event_row := UI.row(7)
+	event_row.add_child(UI.expand(_event))
+	if not local:
+		var drill := UI.button("Practice", _drills, "Quiet", 46)
+		drill.add_theme_font_size_override("font_size", 17)
+		drill.name = "Practice"
+		event_row.add_child(drill)
+	%Page.add_child(event_row)
 	_rules = UI.button("Race rules", _edit_rules, "Quiet", 47)
 	_rules.name = "RaceRules"
 	_rules.add_theme_font_size_override("font_size", 19)
@@ -198,9 +226,63 @@ func _close_plan() -> void:
 	_plan.grab_focus()
 
 
+func _drills() -> void:
+	if _local or drill_page:
+		return
+	drill_page = preload("res://client/ui/drill_setup.gd").new()
+	drill_page.course = Profile.track
+	drill_page.canceled.connect(_close_drill)
+	drill_page.launch.connect(func(selection: Dictionary):
+		_drill_request = selection
+		_close_drill()
+		play_solo.emit()
+		_drill_request = {}
+	)
+	$Stage.hide()
+	add_child(drill_page)
+
+
+func _close_drill() -> void:
+	drill_page.queue_free()
+	drill_page = null
+	$Stage.show()
+	UI.focus(_event)
+
+
+func _events() -> void:
+	$Stage.hide()
+	var opts := _local_options if _local else _options
+	event_picker = EventPicker.new()
+	event_picker.current = opts.get("event", "")
+	event_picker.shared = _local and _seats.shared
+	event_picker.couch = _local
+	event_picker.canceled.connect(_close_event)
+	event_picker.selected.connect(func(id: String):
+		Events.choose(opts, id, _local and _seats.shared)
+		if Events.needs_rivals(id) and (not _local or _seats.shared):
+			if _local:
+				_local_rivals = maxi(1, _local_rivals)
+			else:
+				Profile.rivals = maxi(1, Profile.rivals)
+		_close_event()
+		_update_rivals()
+	)
+	add_child(event_picker)
+
+
+func _close_event() -> void:
+	event_picker.queue_free()
+	event_picker = null
+	$Stage.show()
+	_event.grab_focus()
+
+
 func _edit_rules() -> void:
 	$Stage.hide()
-	picker.open(_local_options if _local else _options, _local and _seats.shared)
+	var opts := _local_options if _local else _options
+	var config := race_config()
+	picker.set_grid(config.drivers.size(), maxi(1, config.devices.size()), config.bots)
+	picker.open(opts, config.shared)
 
 
 func _save_rules(options: Dictionary) -> void:
@@ -225,7 +307,7 @@ func race_config() -> Dictionary:
 	config.laps = Profile.laps
 	config.bots = _local_rivals if _local else Profile.rivals
 	config.level = Profile.difficulty
-	config.adaptive = Profile.adaptive
+	config.adaptive = Profile.adaptive and not Events.platform(config.get("event", ""))
 	config.shared = _local and _seats.shared
 	config.swap = config.shared and config.swap
 	config.devices = _seats.devices.duplicate() if _local else []
@@ -236,6 +318,9 @@ func race_config() -> Dictionary:
 	if config.shared:
 		config.drivers[0].name = "P1 + P2" if config.devices.size() == 2 else "P1 + P2 + P3"
 		config.drivers.resize(1)
+	if not _drill_request.is_empty() and not _local:
+		config.merge({"drill": _drill_request, "bots": 0, "rounds": 1, "adaptive": false,
+			"laps": 2, "swap": false, "event": "", "mods": 0, "schedule": []}, true)
 	return config
 
 
@@ -254,12 +339,21 @@ func _change_level(direction: int) -> void:
 
 func _update_rivals() -> void:
 	var config := race_config()
+	var minimum := Rules.minimum_laps(config)
+	Profile.laps = maxi(Profile.laps, minimum)
+	_course.display(Profile.track, Profile.laps, true, minimum, config.get("event", ""))
 	var bots := int(config.bots)
-	_rivals.get_node("Value").text = str(bots) if bots else ("None" if _local else "Time trial")
+	var id: String = config.get("event", "")
+	_event.text = "Event   ·   " + Events.title(id)
+	_event.tooltip_text = Events.tip(id)
+	var missing: bool = Events.needs_rivals(id, config.mods) and bots + config.drivers.size() < 2
+	%Page.get_node("Start").disabled = missing
+	var time_trial: bool = not _local and id.is_empty() and not config.mods
+	_rivals.get_node("Value").text = str(bots) if bots else ("Time trial" if time_trial else "None")
 	_level.get_node("Value").text = DIFFICULTY[Profile.difficulty] if bots else "Off"
 	for key in ["Previous", "Next"]:
 		_level.get_node(key).disabled = bots == 0
-	var adaptive: bool = Profile.adaptive and (bots > 0 or config.drivers.size() > 1)
+	var adaptive: bool = config.adaptive and (bots > 0 or config.drivers.size() > 1)
 	var record := Profile.best_time(Profile.track, Profile.laps, adaptive, bots > 0)
 	var rule := "Adaptive" if adaptive else ("Fixed" if bots or _local else "Time trial")
 	var series := "GP × %d" % config.rounds if config.rounds > 1 else "Single"
@@ -274,6 +368,12 @@ func _update_rivals() -> void:
 		_best.text = "%s   ·   %s" % [rule, "Shared car" if config.shared else "Split screen"]
 	else:
 		_best.text = rule + "   ·   " + ("Best " + Data.format_time(record) if record else "Brake early on ice.")
+	if missing:
+		_best.text = "Add a rival for " + Events.rival_requirement(id, config.mods)
+	elif Events.platform(id):
+		_best.text = Events.title(id) + "   ·   Adaptive off"
+	elif id != "":
+		_best.text = Events.title(id) + ("   ·   No lap records" if not _local else "   ·   Local play")
 	Profile.update()
 
 
@@ -286,7 +386,6 @@ func _choose_course(track: String, laps: int) -> void:
 			opts.erase("schedule")
 	Profile.track = track
 	Profile.laps = laps
-	_course.display(track, laps)
 	_update_rivals()
 
 
@@ -445,7 +544,11 @@ func _choose() -> void:
 
 
 func back() -> void:
-	if planner:
+	if drill_page:
+		_close_drill()
+	elif event_picker:
+		_close_event()
+	elif planner:
 		planner.back()
 	elif picker.visible:
 		picker.back()

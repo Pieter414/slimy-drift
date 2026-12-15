@@ -1,6 +1,10 @@
 extends Camera3D
 ## The camera follows the direction of travel partway into a slide.
 const RoadSurface := preload("res://client/driving/road_surface.gd")
+const Instruments := preload("res://client/driving/cockpit.gd")
+const Vehicle := preload("res://client/vehicles/vehicle.gd")
+const COCKPIT := 3
+const VEHICLE_BITS := ((1 << 10) - 1) << 1
 ## A split-screen driver can cycle their own lens without changing anyone
 ## else's view or writing the shared single-player preference.
 var mode_override := -1
@@ -17,6 +21,8 @@ var _recoveries := 0
 var _grade := 0.0
 var _traffic := 0.0
 var _rng := RandomNumberGenerator.new()
+var _inside := false
+var _instruments: Instruments
 
 
 func _ready() -> void:
@@ -30,13 +36,31 @@ func hit(power: float) -> void:
 
 
 func reset_follow() -> void:
+	_leave_cockpit()
+	cull_mask |= VEHICLE_BITS
 	_target_id = -1
 	_started = false
 	_falling = false
 	_shake = 0.0
 
 
-func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool, cars: Array) -> void:
+func follow(
+	s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool, cars: Array, fleet: Node = null
+) -> void:
+	var mode: int = mode_override if mode_override >= 0 else Profile.camera
+	var cockpit: bool = mode == COCKPIT and s.fall <= 0. and fleet != null
+	if fleet:
+		cull_mask = fleet.camera_mask(cull_mask, s.id, cockpit)
+	if cockpit:
+		_dashboard(s, fleet.vehicles[s.id], grade, delta, rear)
+		return
+	if _inside:
+		_leave_cockpit()
+		_started = false
+	# Switch to a chase shot for a tumble, including a first frame
+	# received partway through a fall after a replay cut or reconnect.
+	if mode == COCKPIT:
+		mode = 0
 	if _target_id != s.id:
 		_target_id = s.id
 		_started = false
@@ -71,7 +95,6 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool,
 	_rear = rear
 	_started = true
 	var direction := Vector3(-sin(_yaw), 0, -cos(_yaw)) * (-1.0 if rear else 1.0)
-	var mode: int = mode_override if mode_override >= 0 else Profile.camera
 	var distance: float = [6.6, 4.95, 8.3][mode]
 	var height: float = [3.35, 2.55, 4.6][mode]
 	# Give a closing rival room to enter the shot before the bump. Pull up
@@ -103,6 +126,51 @@ func follow(s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool,
 	fov = lerpf(fov, 62 + pace * 10, 1.0 - exp(-4 * delta)) if not snap else 62.0
 
 
+func _leave_cockpit() -> void:
+	_inside = false
+	if _instruments:
+		_instruments.hide()
+
+
+func _dashboard(s: Dictionary, vehicle: Vehicle, grade: float, dt: float, rear: bool) -> void:
+	if not _instruments:
+		var panel := CanvasLayer.new()
+		panel.layer = 1
+		add_child(panel)
+		_instruments = Instruments.new()
+		panel.add_child(_instruments)
+	var snap: bool = not _inside or _target_id != s.id or rear != _rear or _recoveries != s.recoveries
+	_inside = true
+	_target_id = s.id
+	_recoveries = s.recoveries
+	_rear = rear
+	_started = true
+	_falling = false
+	_shake = 0. if snap else move_toward(_shake, 0., dt * 3.2)
+	var speed := Vector2(s.vx, s.vz).length()
+	var eye := vehicle.to_global(vehicle.eye())
+	eye.y = maxf(eye.y, vehicle.global_position.y + .35)
+	if Profile.shake and _shake > 0.:
+		eye += Vector3(_rng.randf_range(-.054,.054), _rng.randf_range(-.046,.046), 0.) * _shake
+	# Body heading is essential here. Following velocity hides the slip
+	# angle and causes a second camera swing as the tyres regain grip.
+	_yaw = float(s.yaw) + (PI if rear else 0.)
+	var pitch := atan(grade)
+	if s.air > 0.:
+		pitch = clampf(atan2(s.vy, maxf(speed, 4.)), -.41, .31)
+	_grade = pitch if snap else lerpf(_grade, pitch, 1. - exp(-11. * dt))
+	var roll := float(s.get("roll", 0.))
+	var orientation := Basis.from_euler(Vector3(_grade * (-1. if rear else 1.) - .048,
+		_yaw, roll * (-1. if rear else 1.)))
+	global_transform = Transform3D(orientation, eye)
+	fov = 74. + 6. * clampf(speed / 33., 0., 1.)
+	_instruments.visible = not rear
+	if not rear:
+		_instruments.update(s.steer, speed, s.get("heat", 0.), vehicle.color)
+	if snap:
+		reset_physics_interpolation()
+
+
 ## X is the pullback factor for traffic. Y keeps the camera high until a
 ## following car lands, using the same vertical smoothing as the driver.
 static func _approach(s: Dictionary, direction: Vector3, cars: Array) -> Vector2:
@@ -126,7 +194,7 @@ static func _approach(s: Dictionary, direction: Vector3, cars: Array) -> Vector2
 
 
 func limit_to_road(track: Dictionary, hint: int) -> void:
-	if _falling:
+	if _falling or _inside:
 		return
 	# Keep the lens clear of roadside scenery and the back of steep crests.
 	var p := global_position

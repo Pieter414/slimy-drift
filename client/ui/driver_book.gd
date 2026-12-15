@@ -8,23 +8,36 @@ const Showroom := preload("res://client/ui/showroom.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const CareerPanel := preload("res://client/ui/career_panel.gd")
-const TABS := ["Body", "Slime", "Effects", "Stats", "Unlocks", "History"]
-const SLOTS := [
-	["livery", "decal", "number"],
-	["hat", "face", "glasses"],
-	["smoke", "skid", "horn"],
-]
-const TIPS := [
-	"Drag the car to see both doors.",
-	"Each car has its own slime outfit.",
-	"Smoke and skid colors appear on slides.",
-]
+const Pad := preload("res://client/ui/sticker_pad.gd")
+const TABS := ["Body", "Slime", "Effects", "Stats", "Unlocks", "History", "Trim", "Plate", "Stickers", "Goals"]
+const CUSTOMIZE := [0, 1, 2, 6, 7, 8]
+const CAREER := [3, 4, 5, 9]
+const SLOTS := {
+	0: ["livery", "decal", "number"],
+	1: ["hat", "face", "glasses"],
+	2: ["smoke", "skid", "horn"],
+	6: ["kit", "wing", "rim"],
+	7: ["first", "second", "number"],
+	8: ["decal", "move_x", "move_y"],
+}
+const TIPS := {
+	0: "Drag the car to see both doors.",
+	1: "Each car has its own slime outfit.",
+	2: "Smoke and skid colors appear on slides.",
+	6: "These parts change the look of the car. Handling stays the same.",
+	7: "Add initials to print your race number on the plate.",
+	8: "Drag the dot to place a sticker on both sides.",
+}
 var _showroom: Showroom
 var _tab := 0
 var _draft := 0
 var _preview := 0
-var _tabs := UI.row(8)
-var _form := UI.column(12)
+var _tabs := GridContainer.new()
+var _order: Array
+var _form := UI.column(9)
+var _scene := 0
+var _pad: Pad
+var _plate: Label
 var _hint: Label
 var _save: Button
 var _choices := {}
@@ -40,19 +53,24 @@ func open(showroom: Showroom, tab := 0) -> void:
 	name = "DriverBook"
 	_showroom = showroom
 	_draft = Profile.style
-	add_theme_constant_override("separation", 16)
+	_scene = Profile.garage_scene
+	add_theme_constant_override("separation", 11)
 	custom_minimum_size = Vector2(390, 506)
-	var editing := tab < 3
+	var editing := tab in CUSTOMIZE
 	var head := UI.row()
 	head.add_child(UI.expand(UI.label("Customize" if editing else "Career", 34, true)))
 	var close := _action("Back", back)
 	close.name = "Back"
 	head.add_child(close)
 	add_child(head)
-	var offset := 0 if editing else 3
-	for i in 3:
-		var index := i + offset
+	_order = CUSTOMIZE if editing else CAREER
+	_tabs.columns = 3 if editing else 4
+	_tabs.add_theme_constant_override("h_separation", 6)
+	for index: int in _order:
 		var button := _action(TABS[index], _select.bind(index))
+		button.custom_minimum_size.y = 44
+		if not editing:
+			button.add_theme_font_size_override("font_size", 17)
 		button.name = TABS[index]
 		_tabs.add_child(UI.expand(button))
 	add_child(_tabs)
@@ -69,7 +87,7 @@ func open(showroom: Showroom, tab := 0) -> void:
 	else:
 		_showroom.display(true)
 	_select(tab)
-	UI.focus(_tabs.get_child(tab % 3))
+	UI.focus(_tabs.get_child(_order.find(tab)))
 
 
 func back() -> void:
@@ -79,22 +97,24 @@ func back() -> void:
 
 
 func gamepad_cycle(direction: int) -> void:
-	var offset := 0 if _tab < 3 else 3
-	_select(offset + posmod(_tab + direction, 3))
-	_tabs.get_child(_tab % 3).grab_focus()
+	var index := posmod(_order.find(_tab) + direction, _order.size())
+	_select(_order[index])
+	_tabs.get_child(index).grab_focus()
 
 
 func _select(tab: int) -> void:
 	Sound.stop_preview()
 	_tab = tab
-	for i in 3:
-		_tabs.get_child(i).theme_type_variation = "" if i == tab % 3 else "Quiet"
+	_pad = null
+	_plate = null
+	for i in _order.size():
+		_tabs.get_child(i).theme_type_variation = "" if _order[i] == tab else "Quiet"
 	UI.clear(_form)
 	_choices.clear()
-	if _tab >= 3:
+	if _tab in CAREER:
 		var panel := CareerPanel.new()
 		_form.add_child(panel)
-		panel.open(_tab - 3)
+		panel.open(CAREER.find(_tab))
 		return
 	_form.add_child(UI.centered(UI.label(Data.cars[Profile.model].name, 23, true, UI.PURPLE)))
 	for slot: String in SLOTS[_tab]:
@@ -113,6 +133,19 @@ func _select(tab: int) -> void:
 		_form.add_child(_action("Try a tumble", _tumble))
 	elif tab == 2:
 		_form.add_child(_action("Test horn", _honk))
+	elif tab == 6:
+		var room := UI.arrows("", _scenery.bind(-1), _scenery.bind(1), 17)
+		room.name = "Decor"
+		_form.add_child(UI.labeled("Garage", room, 100))
+		_scenery(0)
+	elif tab == 7:
+		_plate = UI.centered(UI.label("", 24, true, UI.INK))
+		_plate.add_theme_stylebox_override("normal", UI.shape(UI.HONEY, 12, 2, 5))
+		_form.add_child(_plate)
+	elif tab == 8:
+		_pad = Pad.new()
+		_pad.moved.connect(_place)
+		_form.add_child(_pad)
 	var box := PanelContainer.new()
 	box.add_theme_stylebox_override("panel", UI.shape(UI.SOFT, 16, 0, 7))
 	_hint = UI.centered(UI.label("", 17, true, UI.PURPLE))
@@ -125,13 +158,31 @@ func _select(tab: int) -> void:
 	_refresh()
 
 
+func _scenery(direction: int) -> void:
+	_scene = posmod(_scene + direction, Showroom.Room.NAMES.size())
+	_form.find_child("Decor", true, false).get_node("Value").text = Showroom.Room.NAMES[_scene]
+	_showroom.scenery(_scene)
+
+
+func _place(x: int, y: int) -> void:
+	# Moving a decal on a stock car immediately previews a star.
+	if not Style.read(_draft, "decal"):
+		_draft = Style.replace(_draft, "decal", 1)
+	_draft = Style.replace(Style.replace(_draft, "move_x", x), "move_y", y)
+	_preview = _draft
+	_refresh()
+
+
 func _step(slot: String, step: int) -> void:
 	# Only the last inspected slot may temporarily include a locked choice.
 	var index := posmod(Style.read(_preview, slot) + step, Style.count(slot))
 	_preview = Style.replace(_draft, slot, index)
-	var lock := Profile.career.requirement(slot, index)
+	var lock := Profile.career.requirement(slot, index, Profile.model)
 	if lock.is_empty():
 		_draft = _preview
+		if slot in ["move_x", "move_y"] and not Style.read(_draft, "decal"):
+			_place(Style.read(_draft, "move_x"), Style.read(_draft, "move_y"))
+			return
 	_refresh(lock)
 	if slot == "horn":
 		_honk()
@@ -146,6 +197,9 @@ func _refresh(lock: Dictionary = {}) -> void:
 				label.text = "#%d" % index if index else "Stock"
 			"horn":
 				label.text = Data.cars[Style.HORNS[index]].name if index else "Stock"
+				label.add_theme_font_size_override("font_size", 14 if label.text.length() > 17 else 18)
+			"first", "second":
+				label.text = Style.INITIALS[index] if index else "Blank"
 			_:
 				label.text = Style.CHOICES[slot][index]
 		label.add_theme_color_override("font_color", UI.INK)
@@ -159,6 +213,11 @@ func _refresh(lock: Dictionary = {}) -> void:
 		tip = "Turn on Tire effects in Display to see these colors during races."
 	if not lock.is_empty():
 		tip = "Preview only  ·  " + lock.goal + " to unlock."
+	if _pad:
+		_pad.select(Style.offset(_preview))
+	if _plate:
+		var text := Style.plate(_preview)
+		_plate.text = "Stock" if text.is_empty() else text
 	_hint.text = tip
 	_save.disabled = not lock.is_empty()
 	_showroom.preview(_preview, _tab)
@@ -183,5 +242,6 @@ func _apply() -> void:
 	if _save.disabled:
 		return
 	Profile.style = _draft
+	Profile.garage_scene = _scene
 	Profile.update()
 	back()

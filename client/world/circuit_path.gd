@@ -8,6 +8,7 @@ const LANDING_MARKS := 6
 var id: String
 var custom: bool
 var reverse: bool
+var two_way: bool
 var half_width: float
 var count: int
 var ramp_starts := PackedInt32Array()
@@ -29,6 +30,7 @@ func _init(track: Dictionary) -> void:
 	shortcuts = track.get("shortcuts", [])
 	crossings = track.get("crossings", [])
 	reverse = track.get("reverse", false)
+	two_way = track.get("two_way", false)
 	half_width = track.half_width
 	ramp_starts = PackedInt32Array(track.ramp_starts)
 	ramps = PackedInt32Array(track.ramps)
@@ -108,7 +110,8 @@ func viaduct(index: int) -> bool:
 		var k := 1 if reverse else 2
 		return i >= ramps[k] - 15 and i < landings[k] + (11 if reverse else 17)
 	var p := points[i]
-	return id in ["neon", "port", "junction", "jakarta", "kitchen", "dragon"] or (
+	return id in ["neon", "port", "junction", "jakarta", "kitchen", "dragon",
+		"shibuya", "bath", "airport", "build", "bedroom", "orbit"] or (
 		id == "paris" and p.x > 16. and p.x < 108.
 	)
 

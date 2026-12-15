@@ -9,6 +9,11 @@ import wave
 import numpy as np
 from scipy.signal import butter, sosfilt
 
+if __package__:
+    from . import compose_routes7
+else:
+    import compose_routes7
+
 OUT = Path(__file__).resolve().parents[1] / "client/audio"
 SR = 32000
 TAU = 2 * np.pi
@@ -20,6 +25,7 @@ TITLES = {
     "aurora": "Northern Lights", "caldera": "Lava Rush",
     "swiss": "Fondue Rally", "jakarta": "Lampu Hijau", "dragon": "Cloud Pavilion",
     "kitchen": "Whisk Taker", "port": "Heavy Freight", "junction": "Unlimited Loops",
+    **compose_routes7.TITLES,
 }
 
 
@@ -237,6 +243,7 @@ class Score:
 # Each tune has a four-bar hook and a contrasting eight-bar response.
 # The instrumental break and final chorus return to the opening harmony.
 SCORES = {
+    **compose_routes7.scores(Score, Passage),
     "aurora": Score(144, 64, "fiddle", .045,
         # A high string melody winds around a low open E and B drone.
         Passage(((0, 3, 5, 6, 8, 11, 12),), (
@@ -446,6 +453,35 @@ def solo(midi, seconds, voice):
     hz = 440 * 2 ** ((midi - 69) / 12)
     p = TAU * hz * t
     env = np.minimum(1, t * 270) * np.minimum(1, (seconds - t) * 28)
+    if voice == "drop":
+        # Ringing bubbles rise abruptly in pitch as their volume shrinks.
+        p += 5.2 * np.exp(-48*t)
+        return env * (.91*np.sin(p) + .36*np.sin(2*p)) * np.exp(-8.1*t)
+    if voice in ("bone", "rivets", "toybox"):
+        ratio, decay = {"bone": (2.83, 10.2), "rivets": (1.41, 6.2), "toybox": (3.986, 4.3)}[voice]
+        y = np.sin(p) + .56*np.sin(ratio*p)*np.exp(-21*t)
+        y += .32*np.sin((ratio + .013)*p)*np.exp(-9*t)
+        y += .32*noise(t, 1800, 8600, np.random.default_rng(956 + midi))*np.exp(-101*t)
+        return env * np.tanh(y) * np.exp(-decay*t)
+    if voice == "silk":
+        p += .56*np.sin(TAU*5.2*t) * np.minimum(1., t*8.)
+        y = sum(np.sin(j*p * (1 + .00025*j*j))/j**.71 for j in range(1, 9))
+        pick = np.sin(TAU*847*t) * np.exp(-33*t)
+        return env * np.tanh(y + .24*pick) * np.exp(-5.6*t)
+    if voice == "neon":
+        y = np.sin(p + .71*np.sin(3*p)*np.exp(-9*t))
+        return env * np.tanh(1.27*y + .41*np.sin(.996*p) + .25*np.sin(2.01*p))
+    if voice == "orbit":
+        p += .33*np.sin(TAU*4.8*t)
+        return env * np.sin(p + 1.82*np.cos(2*p)*np.exp(-7*t)) * np.exp(-2.7*t)
+    if voice == "airfoil":
+        attack = 1 - np.exp(-43*t)
+        y = np.sin(p) + .36*np.sin(2.007*p) + .27*np.sin(.998*p)
+        return env * attack * np.tanh(y + .31*np.sin(3*p)*attack)
+    if voice == "roar":
+        p += .55*np.sin(TAU*19*t) * np.exp(-5*t)
+        y = np.sin(p) + .52*np.sin(1.99*p) + .32*np.sin(3*p)
+        return env * np.tanh(1.42*y + .26*np.sin(.5*p)) * np.exp(-1.83*t)
     if voice == "alphorn":
         # Soft lip attack followed by a brightening, slightly unstable column.
         pressure = 1 - np.exp(-t * 25)
@@ -548,9 +584,11 @@ def festival_drums(play, rhythm, bar):
 def circuit_melody(name, score, play, tick, bus, bar, onsets, pitches):
     q = bar * 16
     bridge = 16 <= bar < 24
-    plucked = score.voice in ("koto", "mandolin", "bronze", "mallet")
+    plucked = score.voice in ("koto", "mandolin", "bronze", "mallet", "bone", "silk",
+                              "toybox", "rivets", "drop", "orbit")
     volume = {"sakura": .58, "fuji": .412, "bali": .44, "kitchen": .53,
-              "dragon": .33, "port": .34, "swiss": .45}.get(name, .36)
+              "dragon": .33, "port": .34, "swiss": .45, "stone": .67, "build": .52,
+              "bath": .54, "wall": .54, "bedroom": .49, "airport": .43}.get(name, .36)
     for i, (start, pitch) in enumerate(zip(onsets, pitches, strict=True)):
         if bridge and i % 2:
             continue
@@ -580,6 +618,12 @@ def circuit_melody(name, score, play, tick, bus, bar, onsets, pitches):
             pan = (.38 if i % 2 else -.32) * (-1 if bar % 2 else 1)
         elif name == "junction" and bridge:
             kind = "laser"
+        elif name == "himalaya" and (bridge or bar % 4 == 2):
+            kind = "bamboo"
+        elif name in ("bath", "bedroom", "orbit"):
+            pan = .28 * (-1)**(bar + i)
+        elif name == "wall" and bridge:
+            kind = "bow"
         level = .9 * volume if kind == "bamboo" and key > 76 else volume
         play(bus, q + start, solo(key, length, kind), level, pan)
         if name == "amalfi" and duration >= 2:
@@ -633,6 +677,53 @@ def landmark_part(name, play, tick, rhythm, bass, lead, bar, chord):
         if bar % 4 == 3:
             for i, pitch in enumerate((24, 22, 19, 15)):
                 play(lead, q + 12 + i, solo(57 + pitch, tick, "laser"), .15)
+    elif name == "himalaya":
+        play(bass, q, solo(chord[0] - 12, tick * 16, "alphorn"), .16, -.26)
+        for i in (0, 7, 12):
+            play(lead, q + i, solo(chord[i % 3] + 12, tick*7, "bronze"), .22, .31)
+    elif name == "shibuya":
+        for i in (1, 3, 6, 10, 12, 15):
+            play(bass, q + i, solo(chord[i % 3] - 12, tick*1.4, "arcade"), .14, (-1)**i * .57)
+        if bar % 4 == 3:
+            play(lead, q + 14, solo(chord[0] + 12, tick*2, "laser"), .17)
+    elif name == "bath":
+        for i in (1, 5, 9, 12, 14, 15):
+            play(lead, q + i, solo(chord[i % 3] + 12, tick*2.3, "drop"), .17, (-1)**(i//2) * .61)
+        play(bass, q, solo(chord[0] - 12, tick*8, "pan"), .16)
+    elif name == "airport":
+        # A two-note boarding chime answers every other phrase.
+        if bar % 2 == 0:
+            for i, pitch in enumerate((chord[2], chord[0])):
+                play(lead, q + 8 + 3*i, solo(pitch + 12, tick*6, "ice"), .24, .34 - i*.68)
+        play(bass, q, solo(chord[2] - 12, tick*14, "brass"), .106, .22)
+    elif name == "wall":
+        for i in (0, 3, 8, 10, 14):
+            play(rhythm, q + i, taiko(101 + i), .36, .21 if i % 2 else -.26)
+        for i in (5, 7, 10, 12):
+            play(lead, q + i, solo(chord[i % 3], tick*4, "silk"), .24, .45)
+    elif name == "build":
+        for i in (0, 3, 4, 7, 10, 12, 15):
+            play(rhythm, q + i, drum_skin(79 + 6*(i % 4)), .36, -.32)
+            play(bass, q + i, solo(chord[0] - 12, tick*1.46, "fuzz"), .16, .32)
+    elif name == "bedroom":
+        for i in (0, 3, 6, 10, 12, 15):
+            play(lead, q + i, solo(chord[(i//2) % 3] + 12, tick*5., "toybox"), .22, (-1)**i * .46)
+        if bar % 2:
+            play(bass, q + 6, solo(chord[0], tick*6., "reed"), .11, -.26)
+    elif name == "orbit":
+        for i in range(0, 16, 2):
+            play(lead, q + i, solo(chord[(i//2) % 3], tick*5., "orbit"), .15, .73*np.sin(i*.36))
+        play(bass, q, solo(chord[0] - 12, tick*16., "wind"), .15)
+    elif name == "stone":
+        for i in (0, 3, 4, 6, 10, 11, 13, 15):
+            play(rhythm, q + i, drum_skin(97 + 18*(i % 3)), .5, (-1)**i*.42)
+        for i in (2, 8, 12):
+            play(bass, q + i, solo(chord[(i//2) % 3] - 12, tick*3.1, "bone"), .41)
+    elif name == "dino":
+        for i in (0, 1, 5, 6, 8, 10, 12, 13):
+            play(rhythm, q + i, taiko(69 + i*4), .44, .43 if i % 2 else -.41)
+        for i in (0, 8) if bar % 2 else (0, 6, 11):
+            play(bass, q + i, solo(chord[0] - 12, tick*4., "roar"), .24)
 
 
 def circuit_music(name, score):
@@ -953,10 +1044,16 @@ def horn(interval, bend, blasts):
 
 
 def vehicles():
+    if __package__:
+        from . import compose_cars7
+    else:
+        import compose_cars7
+
     (OUT / "vehicles").mkdir(parents=True, exist_ok=True)
     for model, spec in MOTORS.items():
         sample(f"vehicles/{model}_engine", engine(spec))
         sample(f"vehicles/{model}_horn", horn(*HORNS[model]))
+    compose_cars7.render()
 
 
 if __name__ == "__main__":

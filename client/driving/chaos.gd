@@ -2,6 +2,7 @@ extends RefCounted
 ## Vehicle interactions. Local races update every car before steering.
 ## Prediction reads remote state but never moves or scores an opponent.
 const Rules := preload("res://client/game/rules.gd")
+const Mechanics := preload("res://client/driving/mechanics.gd")
 const STEP := 1.0 / 60.0
 
 
@@ -60,8 +61,27 @@ static func _charge(s: Dictionary, cars: Array) -> void:
 
 
 static func interactions(cars: Array, mods: int) -> void:
+	if mods & Rules.SHRINKING:
+		var stage := 0
+		for state in cars:
+			stage = maxi(stage, int(state.lap) - 1)
+		for state in cars:
+			state.narrow = mini(4, stage)
 	for state in cars:
 		_charge(state, cars)
+	if mods & (Rules.SLIME | Rules.CARGO | Rules.DAMAGE_MASK | Rules.MAGNET | Rules.REPULSION):
+		for i in cars.size():
+			var a: Dictionary = cars[i]
+			if a.finish_ms != 0:
+				continue
+			for j in range(i + 1, cars.size()):
+				var b: Dictionary = cars[j]
+				if b.finish_ms != 0:
+					continue
+				if mods & (Rules.MAGNET | Rules.REPULSION):
+					_magnet(a, b, mods, true)
+				_dodge(a, b, true)
+				_dodge(b, a, true)
 	if not mods & Rules.SHARED_FATE:
 		return
 	for i in cars.size() - 1:
@@ -79,6 +99,13 @@ static func predict(s: Dictionary, cars: Array, slot: int, mods: int) -> void:
 	# Only replay the local side of an interaction against the latest
 	# immutable authority sample. Remote contacts never run on the client.
 	_charge(s, cars)
+	if mods & (Rules.SLIME | Rules.CARGO | Rules.DAMAGE_MASK | Rules.MAGNET | Rules.REPULSION):
+		for other in cars:
+			if other.id == s.id or other.finish_ms != 0:
+				continue
+			if mods & (Rules.MAGNET | Rules.REPULSION):
+				_magnet(s, other, mods, false)
+			_dodge(s, other, false)
 	if not mods & Rules.SHARED_FATE:
 		return
 	for i in [slot - 1, slot]:
@@ -114,5 +141,59 @@ static func blast(s: Dictionary, cars: Array, tick: int) -> bool:
 		other.spin = -3.5 * turn * power
 		other.stun = 0.13 * power
 		other.protect = 0.50
+		Mechanics.damage(other, other.crash, other.spin)
 		other._victim_left = 2.5
 	return true
+
+
+static func _magnet(a: Dictionary, b: Dictionary, mods: int, authoritative: bool) -> void:
+	if a.fall > 0 or b.fall > 0 or a.protect > 0.5 or b.protect > 0.5 or absf(a.y - b.y) > 3.0:
+		return
+	var dx: float = b.x - a.x
+	var dz: float = b.z - a.z
+	var d2 := dx * dx + dz * dz
+	if d2 < 0.01 or d2 > 324.0:
+		return
+	var distance := sqrt(d2)
+	var force := 0.0
+	if mods & Rules.MAGNET:
+		force += 4.5 * (1.0 - distance / 18.0)
+	if mods & Rules.REPULSION:
+		force -= 11.0 * maxf(0.0, 1.0 - distance / 9.0)
+	var speed := sqrt(minf(a.vx * a.vx + a.vz * a.vz, b.vx * b.vx + b.vz * b.vz))
+	force *= minf(1.0, speed / 4.0)
+	var impulse := force * STEP / distance
+	a.vx += dx * impulse / a.mass
+	a.vz += dz * impulse / a.mass
+	if authoritative:
+		b.vx -= dx * impulse / b.mass
+		b.vz -= dz * impulse / b.mass
+
+
+static func _dodge(s: Dictionary, source: Dictionary, authoritative: bool) -> void:
+	if s.air > 0.0 or s.protect > 0.5:
+		return
+	var trail: Array = source.get("trail", [])
+	if not trail.is_empty() and absf(s.y - trail[1]) < 2.0:
+		var dx: float = s.x - trail[0]
+		var dz: float = s.z - trail[2]
+		var along: float = dx * trail[3] + dz * trail[4]
+		if along >= -1.0 and along <= 7.0 and absf(dz * trail[3] - dx * trail[4]) <= 1.1:
+			s.slime = Mechanics.SLIPPERY_TICKS
+	var item: Array = source.get("debris", [])
+	if item.is_empty() or s.protect > 0.0 or absf(s.y - item[2]) >= 1.6:
+		return
+	var x: float = s.x - item[1]
+	var z: float = s.z - item[3]
+	if x * x + z * z > 1.55 * 1.55 or s.vx * s.vx + s.vz * s.vz < 9.0:
+		return
+	var side := -1.0 if x * cos(s.yaw) - z * sin(s.yaw) < 0.0 else 1.0
+	s.vx = s.vx * 0.76 + 2.0 * side * cos(s.yaw)
+	s.vz = s.vz * 0.76 - 2.0 * side * sin(s.yaw)
+	s.crash = 0.33
+	s.spin = -side * 1.55
+	s.stun = 0.12
+	s.protect = 0.5
+	s.streak = 0
+	if authoritative:
+		source.debris = []

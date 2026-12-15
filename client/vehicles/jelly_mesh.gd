@@ -200,6 +200,102 @@ func _tiara() -> void:
 func _crown(model: String) -> void:
 	# The tip spring carries a different little silhouette on every car.
 	match model:
+		"civic":
+			# Stiff little ears and the tiny striped hairband between them.
+			for s: float in [-1., 1.]:
+				var edge := Vector2(.177*s, .586)
+				prism([edge + Vector2(.162*s,-.052), edge + Vector2(.114*s,.223),
+					edge + Vector2(-.092*s,.036)], -.035, .131, NAVY)
+				prism([edge + Vector2(.12*s,.003), edge + Vector2(.105*s,.159),
+					edge + Vector2(-.026*s,.041)], .098, .021, ROSE)
+			box(Vector3(.031,.62,.169),Vector3(.308,.082,.103),IVORY)
+			oval(Vector3(.042,.621,.223),Vector3(.033,.033,.018),ROSE,8,4)
+		"rotary":
+			# A triangular rotor on a brass stand.
+			var middle := Vector3(.043,.825,.032)
+			box(middle-Vector3.UP*.112,Vector3(.041,.147,.046),GOLD)
+			prism([Vector2(-.126,.926),Vector2(.039,.683),Vector2(.205,.926)],0.,.071,NAVY)
+			ring(middle+Vector3.BACK*.042,Vector3.RIGHT*.071,Vector3.UP*.071,.58,GOLD)
+		"rally":
+			# Knitted winter cap with a yellow bobble.
+			oval(Vector3(.043,.701,0.),Vector3(.301,.173,.261),NAVY,12,5)
+			oval(Vector3(.043,.638,0.),Vector3(.341,.074,.302),GOLD,12,4)
+			oval(Vector3(.06,.897,0.),Vector3.ONE*.082,GOLD,8,4)
+		"evo":
+			# Three standing hair tufts follow the roof fins.
+			for i in 3:
+				oval(Vector3(.054,.766-.029*i,.134-.124*i),Vector3(.07,.174-.023*i,.081),
+					ROSE if i != 1 else IVORY,8,4,Basis(Vector3.RIGHT,-.324))
+		"bug":
+			# Racing monocle and top hat.
+			oval(Vector3(.014,.673,0.),Vector3(.304,.039,.271),NAVY,12,4)
+			box(Vector3(.014,.767,0.),Vector3(.32,.213,.322),NAVY)
+			box(Vector3(.014,.731,0.),Vector3(.333,.054,.333),CYAN)
+		"firenza":
+			var tie := Basis(Vector3.BACK,.139)
+			oval(Vector3(.023,.719,0.),Vector3(.35,.118,.282),ROSE,12,5,tie)
+			oval(Vector3(.091,.848,0.),Vector3(.052,.032,.038),ROSE,8,4)
+			box(Vector3(.137,.71,.242),Vector3(.075,.124,.038),GOLD,tie)
+		"banso":
+			# Wind-up key from a tin car.
+			box(Vector3(.061,.798,0.),Vector3(.062,.253,.051),NAVY)
+			for s: float in [-1.,1.]:
+				ring(Vector3(.054+s*.102,.9,.048),Vector3.RIGHT*.119,Vector3.UP*.114,.58,GOLD)
+		"safari":
+			oval(Vector3(.05,.639,0.),Vector3(.38,.035,.324),GOLD,12,4)
+			oval(Vector3(.05,.675,0.),Vector3(.261,.154,.242),IVORY,12,6)
+			oval(Vector3(.05,.678,0.),Vector3(.291,.057,.266),ORANGE,12,4)
+			box(Vector3(.031,.693,.264),Vector3(.064,.067,.028),NAVY)
+		"bajaj":
+			# A tiny roof sign.
+			oval(Vector3(.039,.699,0.),Vector3(.255,.067,.179),NAVY)
+			box(Vector3(.039,.78,.011),Vector3(.343,.136,.131),GOLD)
+			for i in range(-1,2):
+				box(Vector3(.039+.092*i,.783,.078),Vector3(.048,.078,.018),NAVY)
+		"medic":
+			# Blue cap and heartbeat pin.
+			oval(Vector3(.018,.685,0.),Vector3(.291,.142,.248),IVORY)
+			box(Vector3(.02,.694,.212),Vector3(.273,.11,.04),NAVY)
+			beam(Vector3(-.081,.693,.243),Vector3(.021,.733,.243),.017,.019,CYAN)
+			beam(Vector3(.021,.733,.243),Vector3(.039,.654,.243),.017,.019,CYAN)
+			beam(Vector3(.039,.654,.243),Vector3(.125,.69,.243),.017,.019,CYAN)
+		"loo":
+			for p: Vector3 in [Vector3(-.072,.767,.086),Vector3(.101,.825,.064),
+					Vector3(.161,.726,-.122),Vector3(.232,.939,.086)]:
+				_drop(p, .061 if p.y > .89 else .117)
+		"fridge":
+			# Pink ice pop in a paper wrapper.
+			box(Vector3(.067,.782,0.),Vector3(.041,.273,.042),GOLD)
+			box(Vector3(.067,.88,0.),Vector3(.189,.231,.138),ROSE)
+			oval(Vector3(.067,.997,0.),Vector3(.096,.081,.071),ROSE)
+			box(Vector3(.02,.927,.074),Vector3(.022,.147,.01),IVORY)
+		"trans":
+			_conductor(NAVY, GOLD)
+			box(Vector3(-.263,.457,.011),Vector3(.167,.104,.095),NAVY)
+			beam(Vector3(-.307,.488,.01),Vector3(-.337,.909,.01),.018,.022,NAVY)
+		"metro":
+			_conductor(IVORY, CYAN)
+			for s: float in [-1.,1.]:
+				beam(Vector3(.041,.793,-.041),Vector3(.033+.172*s,.918,-.074),.039,.037,NAVY)
+				oval(Vector3(.033+.178*s,.918,-.074),Vector3.ONE*.066,CYAN,8,4)
+		"angkot":
+			# A bright folded bandana, tied at the side.
+			oval(Vector3(.014,.626,-.021),Vector3(.313,.062,.277),CYAN,12,4)
+			oval(Vector3(.293,.623,.063),Vector3.ONE*.086,NAVY,8,4)
+			for s: float in [-1.,1.]:
+				oval(Vector3(.389,.624+.083*s,.054),Vector3(.138,.061,.059),
+					CYAN,8,4,Basis(Vector3.BACK,s*.681))
+		"flint":
+			# A bone hairpin and a row of tiny rocky scales.
+			var a := Vector3(-.183,.697,.103)
+			var b := Vector3(.218,.799,.103)
+			beam(a,b,.069,.057,IVORY)
+			for p: Vector3 in [a,b]:
+				for s: float in [-1.,1.]:
+					oval(p+Vector3.UP*.042*s,Vector3.ONE*.066,IVORY,7,4)
+			for j in 3:
+				oval(Vector3(.053,.797-.054*j,-.031-.089*j),
+					Vector3(.119,.151-.023*j,.081),ORANGE if j%2 else GOLD,7,4)
 		"sprint":
 			oval(
 				Vector3(-0.045, 0.748, 0),
@@ -394,6 +490,13 @@ func _crown(model: String) -> void:
 				Basis(Vector3.BACK, -0.485)
 			)
 			oval(Vector3(0.16, 0.834, 0.008), Vector3(0.015, 0.019, 0.014), SPARKLE, 7, 4)
+
+
+func _conductor(cloth: Color, band: Color) -> void:
+	oval(Vector3(.041,.67,.172),Vector3(.263,.038,.199),NAVY,12,4)
+	oval(Vector3(.041,.724,0.),Vector3(.302,.129,.276),cloth,12,5)
+	oval(Vector3(.041,.69,0.),Vector3(.312,.041,.287),band,12,4)
+	ring(Vector3(.041,.739,.268),Vector3.RIGHT*.061,Vector3.UP*.061,.0,GOLD,8)
 
 
 func _headset() -> void:

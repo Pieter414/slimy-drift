@@ -73,7 +73,7 @@ func TestWakeAndDirt(t *testing.T) {
 }
 
 func TestSwitchesAndMissingWheel(t *testing.T) {
-	if allMods != 65535 {
+	if allMods != (1<<27)|(1<<26-1) || validMods(damageMask) || !validMods(allMods) {
 		t.Fatalf("invalid options mask %d", allMods)
 	}
 	braking := body{vel: vec{0, -19}}

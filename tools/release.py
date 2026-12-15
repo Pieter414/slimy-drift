@@ -147,6 +147,18 @@ def archive(output, files, executable=None):
                         dest.addfile(info, src)
 
 
+def android_filename(folder):
+    # The signing job verifies the certificate. Bind its release-mode marker
+    # to the exact APK so a stale file can't label another build as release.
+    marker = folder / "release.sha256"
+    if not marker.exists():
+        return "android-debug.apk"
+    digest = hashlib.sha256(required(folder / "SlimmyDrift.apk").read_bytes()).hexdigest()
+    if marker.read_text(encoding="ascii").strip() != digest:
+        raise ValueError("Mixed Android package and signing marker")
+    return "android.apk"
+
+
 def clients(build, output, tag):
     licenses = {"licenses/" + Path(name).name: ROOT / name for name in LICENSES}
     for platform, binary, extension in (("windows", "SlimmyDrift.exe", "zip"),
@@ -167,7 +179,7 @@ def clients(build, output, tag):
             raise ValueError("Mixed Web export or custom launch arguments")
     archive(output("web.zip"), {**web, **licenses})
     for source, target in (("macos/SlimmyDrift.zip", "macos.zip"),
-                            ("android/SlimmyDrift.apk", "android-debug.apk")):
+                            ("android/SlimmyDrift.apk", android_filename(build / "android"))):
         path = output(target)
         shutil.copyfile(required(build / source), path)
         check_bundle(path, tag, mac=target == "macos.zip")

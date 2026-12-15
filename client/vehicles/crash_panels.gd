@@ -58,6 +58,8 @@ class Piece:
 
 var hood := Piece.new()
 var bumper := Piece.new()
+var tyre := Piece.new()
+var _wheel: MeshInstance3D
 var angles := Vector2.ZERO
 var density := 2:
 	set(value):
@@ -84,6 +86,9 @@ func _init(spec: Spec, body: MeshInstance3D, paint: ShaderMaterial) -> void:
 func reset() -> void:
 	hood.state = Piece.State.INTACT
 	bumper.state = Piece.State.INTACT
+	tyre.state = Piece.State.INTACT
+	if _wheel:
+		_wheel.hide()
 	angles = Vector2.ZERO
 	_loose = Vector2.ZERO
 	_swing = Vector2.ZERO
@@ -91,6 +96,43 @@ func reset() -> void:
 	_body.extra_cull_margin = 0.
 	_paint.set_shader_parameter("panel_state", Vector4.ZERO)
 	_paint.set_shader_parameter("fork_lift", 0.)
+
+
+func lose_tyre(point: Vector3, rubber: Mesh, velocity: Vector3) -> void:
+	if not density or tyre.state != Piece.State.INTACT:
+		return
+	# Use a single reusable piece. World-space motion remains independent of
+	# the moving car and the mesh keeps its paint and spectator layer.
+	if not _wheel:
+		_wheel = MeshInstance3D.new()
+		_wheel.name = "LooseWheel"
+		_wheel.mesh = rubber
+		_wheel.material_override = _paint
+		_wheel.layers = _body.layers
+		_wheel.top_level = true
+		_body.add_child(_wheel)
+	var pose := _body.global_transform
+	var right := 1. if point.x > 0 else -1.
+	var facing := pose.basis.orthonormalized()
+	var road := Plane(facing.y, pose.origin + facing.y * _spec.radius)
+	tyre.launch(pose, point, road, true,
+		velocity * .77 + facing * Vector3(5.6 * right, 7.1, 1.6),
+		facing * Vector3(12., 1.1, -4.1 * right))
+	# The shared wheel mesh faces +X. Keep its rim outboard when the
+	# left tyre detaches, just as on the axle before contact.
+	if point.x < 0.:
+		tyre.basis *= Basis(Vector3.UP, PI)
+	_wheel.global_transform = Transform3D(tyre.basis, tyre.center)
+	_wheel.reset_physics_interpolation()
+	_wheel.show()
+
+
+func drop_bumper() -> void:
+	# Authoritative debris has its own track prop, including after a seek.
+	if bumper.state == Piece.State.LOST:
+		return
+	bumper.state = Piece.State.LOST
+	_paint.set_shader_parameter("panel_state", Vector4(angles.x, angles.y, hood.state, bumper.state))
 
 
 func hit(
@@ -134,6 +176,13 @@ func hit(
 
 
 func animate(delta: float, pose: Transform3D, lateral: float, speed: float) -> void:
+	if tyre.state == Piece.State.FLYING:
+		# Use the car as the distance origin, with world axes for the
+		# detached mesh. Otherwise tyres disappear far from world zero.
+		var flight := tyre.advance(delta, Transform3D(Basis.IDENTITY, pose.origin))
+		_wheel.visible = tyre.state == Piece.State.FLYING and density > 0
+		if _wheel.visible:
+			_wheel.global_transform = Transform3D(flight.basis, tyre.center)
 	if _fork_time > 0.:
 		_fork_time = maxf(0., _fork_time - delta)
 		var lift := smoothstep(0., .39, _fork_time) * smoothstep(0., .1, .58 - _fork_time)

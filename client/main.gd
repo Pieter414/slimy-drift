@@ -1,14 +1,17 @@
 extends Node
 ## Owns navigation. A dropped socket can move a driver back to the invite
 ## form without a race having to own or recreate that connection.
+const Social := preload("res://client/network/social.gd")
 const Lobby := preload("res://client/ui/lobby.tscn")
 const Options := preload("res://client/ui/settings.tscn")
 const Workshop := preload("res://client/ui/workshop.gd")
 const Tutorial := preload("res://client/ui/tutorial.gd")
 const Race := preload("res://client/driving/race.tscn")
 const Preparation := preload("res://client/driving/preparation.gd")
+const GridCache := preload("res://client/driving/grid_cache.gd")
 const Gamepad := preload("res://client/ui/gamepad.gd")
 const Series := preload("res://client/game/series.gd")
+const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
 const ReplayLibrary := preload("res://client/ui/replay_library.gd")
 const Tape := preload("res://client/replay/tape.gd")
@@ -16,6 +19,7 @@ const UpdateNotice := preload("res://client/ui/update_notice.gd")
 const UI := preload("res://client/ui/widgets.gd")
 var _gamepad := Gamepad.new()
 var _stage: Preparation
+var _grid_cache := GridCache.new()
 var _update := UpdateNotice.new()
 var _series: Series
 var _library: ReplayLibrary
@@ -43,6 +47,8 @@ func _ready() -> void:
 	_gamepad.back_requested.connect(_back)
 	_gamepad.device_changed.connect(_device_changed)
 	add_child(_gamepad)
+	_grid_cache.candidate = _preview_grid
+	add_child(_grid_cache)
 	get_window().size_changed.connect(_layout)
 	_layout()
 	%Loading.cancel_requested.connect(_cancel_preparation)
@@ -67,6 +73,8 @@ func _ready() -> void:
 		_wire_click(button)
 	if not Profile.tutorial_seen:
 		_guide()
+	else:
+		_open_invite()
 	$Overlay.add_child(_update)
 	_update.start(_can_prompt)
 
@@ -142,6 +150,8 @@ func _guide() -> void:
 	_tutorial.closed.connect(func():
 		_tutorial = null
 		$Menu/Stage.show()
+		if _open_invite():
+			return
 		UI.focus($Menu.find_child("Solo", true, false))
 	)
 
@@ -193,6 +203,15 @@ func _process(_delta: float) -> void:
 		fps.position = _fps_home
 
 
+func _open_invite() -> bool:
+	var code := Social.read_invitation()
+	if code.is_empty():
+		return false
+	_online_menu()
+	_lobby.receive_invite(code)
+	return true
+
+
 func _online_menu() -> void:
 	_rivalries.clear()
 	$Menu.hide()
@@ -224,11 +243,32 @@ func _selected_car() -> Dictionary:
 	return {"car": Profile.model, "paint": Profile.paint, "style": Profile.style}
 
 
+func _two_way() -> bool:
+	if _replay:
+		return _replay.track.get("two_way", false)
+	if GameSession.phase == "practice" and not _series:
+		return false
+	var options: Dictionary = _series.config if _series else GameSession.options
+	return Events.two_way(options.get("event", ""), options.mods)
+
+
 func _backwards() -> bool:
 	if _replay:
 		return bool(_replay.mods & Rules.REVERSE)
 	var options: Dictionary = _series.config if _series else GameSession.options
 	return bool(options.mods & Rules.REVERSE)
+
+
+func _preview_grid() -> String:
+	if _race or _stage or _opening or _workshop or _library:
+		return ""
+	if _lobby:
+		if GameSession.state == "in_room" and GameSession.phase == "lobby":
+			return GridCache.path_for(GameSession.track_id, _backwards(), _two_way())
+		return ""
+	var options: Dictionary = $Menu._local_options if $Menu._local else $Menu._options
+	return GridCache.path_for(Profile.track, bool(options.mods & Rules.REVERSE),
+		Events.two_way(options.get("event", ""), options.mods))
 
 
 func _build_stage(track_id: String, laps: int) -> void:
@@ -237,10 +277,11 @@ func _build_stage(track_id: String, laps: int) -> void:
 	var selection := _selected_car()
 	%Loading.begin(track_id, laps, selection.car, not (_online and _opening))
 	_stage = Preparation.new()
+	_stage.cache = _grid_cache
 	add_child(_stage)
 	_stage.progress.connect(%Loading.advance)
 	_stage.loaded.connect(_loaded, CONNECT_ONE_SHOT)
-	_stage.prepare(track_id, selection.car, selection.paint, _backwards(), selection.get("style", 0))
+	_stage.prepare(track_id, selection.car, selection.paint, _backwards(), selection.get("style", 0), _two_way())
 
 
 func _loaded() -> void:
@@ -323,7 +364,7 @@ func _connection() -> void:
 		)
 		if (
 			GameSession.state != "in_room" or _stage.track_id != GameSession.track_id
-			or _loading_laps != GameSession.laps or _stage.reverse != _backwards()
+			or _loading_laps != GameSession.laps or _stage.reverse != _backwards() or _stage.two_way != _two_way()
 			or (_loading_revision != GameSession.revision and not still_ready)
 		):
 			_clear_stage()
@@ -369,6 +410,8 @@ func _credit_online(snapshot: Dictionary) -> void:
 	var label := "Online"
 	if cup.rounds > 1:
 		label = "Grand Prix %d/%d" % [cup.round, cup.rounds]
+	elif GameSession.options.get("event", ""):
+		label = Events.title(GameSession.options.event)
 	elif GameSession.mode != "classic":
 		label = "Shared car"
 	elif GameSession.options.mods:
@@ -391,6 +434,10 @@ func _error(message: String) -> void:
 func _begin(is_online: bool) -> void:
 	if _opening or _race:
 		return
+	if Profile.handheld and not is_online and not _replay and ($Menu._local or (_series and not _series.config.get("devices", []).is_empty())):
+		_series = null
+		$Menu._home()
+		return
 	_launch_id += 1
 	_opening = true
 	_online = is_online
@@ -398,7 +445,7 @@ func _begin(is_online: bool) -> void:
 	if _lobby:
 		_lobby.hide()
 	if is_online:
-		if _stage and (_stage.track_id != GameSession.track_id or _stage.reverse != _backwards()):
+		if _stage and (_stage.track_id != GameSession.track_id or _stage.reverse != _backwards() or _stage.two_way != _two_way()):
 			_clear_stage()
 		if not _stage:
 			# Late spectators and reconnects can arrive after everyone else
@@ -534,6 +581,10 @@ func _controller_screen() -> Control:
 		return _update
 	if _library:
 		return _library
+	if $Menu.visible and $Menu.drill_page:
+		return $Menu.drill_page
+	if $Menu.visible and $Menu.event_picker:
+		return $Menu.event_picker
 	if $Menu.visible and $Menu.planner:
 		return $Menu.planner
 	if $Menu.visible and $Menu.picker.visible:

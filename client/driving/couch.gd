@@ -2,6 +2,7 @@ extends RefCounted
 ## Poll each physical device independently. Keyboard halves are explicit,
 ## non-overlapping layouts, so the global action map cannot steal a seat.
 const Crew := preload("res://client/game/crew.gd")
+const Rules := preload("res://client/game/rules.gd")
 const Pad := preload("res://client/driving/pad_input.gd")
 const PAIRS := [Crew.GAS | Crew.BRAKE | Crew.DRIFT, Crew.LEFT | Crew.RIGHT | Crew.RECOVER]
 const TRIOS := [Crew.GAS | Crew.RECOVER, Crew.LEFT | Crew.RIGHT, Crew.BRAKE | Crew.DRIFT]
@@ -9,8 +10,8 @@ const WASD := -1
 const ARROWS := -2
 const NONE := -3
 const KEYS := {
-	WASD: [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE, KEY_R, KEY_C, KEY_Q, KEY_H],
-	ARROWS: [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_PERIOD, KEY_SLASH, KEY_M, KEY_N, KEY_COMMA],
+	WASD: [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE, KEY_R, KEY_C, KEY_Q, KEY_H, KEY_E, KEY_Z],
+	ARROWS: [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_PERIOD, KEY_SLASH, KEY_M, KEY_N, KEY_COMMA, KEY_L, KEY_K],
 }
 
 var shared := false
@@ -19,6 +20,8 @@ var masks: Array[int] = []
 var samples: Array[Dictionary] = []
 var rear: Array[bool] = []
 var _previous: Array[int] = []
+var _gears: Array[int] = []
+var blocked := 0
 
 
 static func available() -> Array[int]:
@@ -41,8 +44,9 @@ func _init(assignments: Array, share_car: bool) -> void:
 	devices.assign(assignments)
 	for i in devices.size():
 		masks.append((PAIRS if devices.size() == 2 else TRIOS)[i] if shared else Crew.ALL)
-		_previous.append(7)
+		_previous.append(31)
 		if not shared or i == 0:
+			_gears.append(1)
 			rear.append(false)
 			samples.append({})
 
@@ -56,7 +60,7 @@ func reconnect() -> int:
 		for pad in pads:
 			if pad not in devices:
 				devices[i] = pad
-				_previous[i] = 7
+				_previous[i] = 31
 				break
 		if devices[i] not in pads:
 			return i + 1
@@ -75,11 +79,17 @@ func rotate() -> void:
 	masks.push_back(masks.pop_front())
 
 
-func poll(deadzone: float, sensitivity: float) -> void:
+func poll(deadzone: float, sensitivity: float, transmission := 0, countersteer := 0, suspension := 0, disabled := 0) -> void:
+	blocked = disabled
 	for i in samples.size():
-		samples[i] = {"axes": Vector2.ZERO, "drift": false, "recover": false, "horn": false, "camera": false}
+		samples[i] = {"axes": Vector2.ZERO, "drift": false, "recover": false, "horn": false, "camera": false, "tune": 0}
 		rear[i] = false
 	for i in devices.size():
+		if blocked & (1 << i):
+			# Discard presses made in the pause menu or while a guest seat
+			# is offline. A held button must be released before it can fire.
+			_previous[i] = 31
+			continue
 		var device := devices[i]
 		var mask := masks[i]
 		var index := 0 if shared else i
@@ -97,6 +107,8 @@ func poll(deadzone: float, sensitivity: float) -> void:
 			buttons = int(Input.is_joy_button_pressed(device, JOY_BUTTON_Y))
 			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_LEFT_SHOULDER)) << 1
 			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_X)) << 2
+			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_RIGHT_STICK)) << 3
+			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_LEFT_STICK)) << 4
 		elif not keys.is_empty():
 			axes.x = float(Input.is_physical_key_pressed(keys[3])) - float(Input.is_physical_key_pressed(keys[2]))
 			var braking := bool(mask & Crew.BRAKE) and Input.is_physical_key_pressed(keys[1])
@@ -106,8 +118,14 @@ func poll(deadzone: float, sensitivity: float) -> void:
 			buttons = int(Input.is_physical_key_pressed(keys[5]))
 			buttons |= int(Input.is_physical_key_pressed(keys[8])) << 1
 			buttons |= int(Input.is_physical_key_pressed(keys[6])) << 2
+			buttons |= int(Input.is_physical_key_pressed(keys[9])) << 3
+			buttons |= int(Input.is_physical_key_pressed(keys[10])) << 4
 		var pressed := buttons & ~_previous[i]
 		_previous[i] = buttons
+		if mask & Crew.GAS:
+			var diff := int(bool(pressed & 8)) - int(bool(pressed & 16))
+			_gears[index] = clampi(_gears[index] + diff, 1, 5) if transmission else 1
+			result.tune = Rules.tune(_gears[index] if transmission else 0, countersteer, suspension)
 		axes.x *= sensitivity
 		result.axes = Crew.merge(result.axes, Crew.masked(axes, mask))
 		result.drift = result.drift or (bool(mask & Crew.DRIFT) and handbrake)

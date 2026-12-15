@@ -4,6 +4,8 @@ extends SceneTree
 
 const Circuit := preload("res://client/world/circuit.gd")
 const Hazards := preload("res://client/world/hazards.gd")
+const Orbit := preload("res://client/world/orbit.gd")
+const Path := preload("res://client/world/circuit_path.gd")
 const Road := preload("res://client/driving/road_features.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Plan := preload("res://client/game/blueprint.gd")
@@ -35,16 +37,44 @@ func _run() -> void:
 		_check(hazards.get_child_count() == track.hazards.size(), track.id)
 		for n in track.hazards.size():
 			_exercise(hazards, track.hazards[n], n)
+		if track.id == "orbit":
+			for tick in [0, 360, 720, 500, 100]:
+				hazards.tick(tick, true)
+				_check(hazards._light.visible == (tick % 720 >= 360), "station pulse at %d" % tick)
+				_check(hazards._normal.visible != hazards._light.visible, "one gravity indicator")
+			for tick in [0, 318, 360, 686, 720]:
+				hazards.tick(tick, true, true)
+				_check(hazards._light.visible and not hazards._normal.visible, "permanent low gravity")
+			hazards.tick(360, false, true)
+			_check(not hazards._light.visible and not hazards._normal.visible, "no pulse in time trial")
+		elif track.id == "airport":
+			hazards.tick(500, true)
+			var overflight := hazards._jet.global_position
+			hazards.tick(820, true)
+			_check(hazards._jet.global_position != overflight, "aircraft moving")
+			hazards.tick(500, true)
+			_check(hazards._jet.global_position.is_equal_approx(overflight), "aircraft replay seek")
 		var no_jumps: Array[Dictionary] = []
 		map.layout(Rect2(0, 0, 192, 192), track.path, no_jumps, track.shortcuts)
 		await process_frame
 		hazards.free()
 		total += 1
-	_check(total >= 12, "exercise both directions of six moving courses")
+	_check(total >= 32, "exercise both directions of all sixteen moving courses")
 	var plan := Plan.new()
 	plan.pins[2][3] = 0 # The editor need not include a jump.
 	var circuit := Circuit.new()
 	root.add_child(circuit)
+	for id: String in Data.tracks.keys() + [Plan.new().code(), plan.code()]:
+		_check_pair(id)
+	# One room may contain drivers heading in opposite directions. The
+	# camera should light the correct gate even after a spectator switch.
+	circuit.build(Data.two_way("port", true), 2)
+	circuit.set_next_gate(2)
+	_check(circuit._view.rings.get_shader_parameter("next_gate") == 6, "reverse gate")
+	circuit.set_next_gate(2, true)
+	_check(circuit._view.rings.get_shader_parameter("next_gate") == 2, "opposing gate")
+	circuit.set_next_gate(-1, true)
+	_check(circuit._view.rings.get_shader_parameter("next_gate") == -1, "hidden gate")
 	for theme_index in Plan.THEMES.size():
 		plan.theme = theme_index
 		var track := Data.route(plan.code(), theme_index == 1)
@@ -68,6 +98,46 @@ func _run() -> void:
 	if not _failed:
 		print("Moving decks, crossing positions, replays, shortcuts and editor flights passed")
 	quit(1 if _failed else 0)
+
+
+func _check_pair(id: String) -> void:
+	var f := Data.two_way(id)
+	var r := Data.two_way(id, true)
+	var n: int = f.path.size()
+	_check(f.two_way and r.two_way and not f.reverse and r.reverse, id + " views")
+	_check(n == r.path.size() and n == Data.route(id).path.size(), id + " road length")
+	_check(not Data.route(id).has("two_way"), id + " original unchanged")
+	for i in n:
+		_check(f.points[i] == r.points[-i], id + " opposing points")
+		_check(is_zero_approx(f.road_accel[i] + r.road_accel[-i - 1]), id + " grade")
+	for j in f.ramps.size():
+		_check(n - f.ramps[j] == r.landings[-j - 1], id + " far bank")
+		_check(n - f.landings[j] == r.ramps[-j - 1], id + " opposing lip")
+		_check(f.heights[f.ramps[j]] == f.heights[f.landings[j]], id + " equal crest")
+	if not f.has("hazards"):
+		return
+	var first := Hazards.new()
+	var second := Hazards.new()
+	first.build(f)
+	second.build(r)
+	root.add_child(first)
+	root.add_child(second)
+	first.tick(500, true)
+	second.tick(500, true)
+	if id == "orbit":
+		var marks := Orbit.indicators(Path.new(Data.route(id)), true).mesh()
+		var expected := marks.surface_get_array_len(0) * 2
+		for pair in [first, second]:
+			_check(pair._light.mesh.surface_get_array_len(0) == expected, "arrows on both approaches")
+	for j in f.hazards.size():
+		var a: Dictionary = first._items[j]
+		var b: Dictionary = second._items[-j - 1]
+		_check(a.spec.kind == b.spec.kind and b.spec.mirrored, id + " mirrored hit")
+		_check(a.frame.transform.is_equal_approx(b.frame.transform), id + " crossing axis")
+		_check(a.bodies[0].global_transform.is_equal_approx(b.bodies[0].global_transform),
+			id + " same obstacle transform")
+	first.free()
+	second.free()
 
 
 func _exercise(hazards: Hazards, spec: Dictionary, n: int) -> void:

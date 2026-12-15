@@ -2,6 +2,7 @@ extends RefCounted
 ## Account-free transfer. Only the fields named below ever reach a .sdsave.
 ## Neither ConfigFile text nor object/Variant deserialization crosses this boundary.
 const Data := preload("res://client/game/catalog.gd")
+const Legacy := preload("res://client/game/legacy_courses.gd")
 const Book := preload("res://client/game/career.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Layout := preload("res://client/driving/touch_layout.gd")
@@ -17,8 +18,11 @@ static func _courses(circuits: Array) -> Dictionary:
 	for id in Data.tracks.keys() + Array(circuits):
 		var route := Data.route(id)
 		if not route.is_empty():
+			var old := Legacy.record_id(route)
 			for laps in range(1, 6):
 				keys["%s_%d" % [route.record_id, laps]] = true
+				if not old.is_empty():
+					keys["%s_%d" % [old, laps]] = true
 	return keys
 
 
@@ -42,6 +46,7 @@ static func collect(p: Node) -> Dictionary:
 		"name": p.driver_name, "car": p.model, "track": p.track,
 		"settings": settings, "keys": p.keys, "touch": p.touch_layouts, "styles": p._styles,
 		"history": p.career.history, "totals": p.career.totals, "times": times,
+		"progress": p.career.progress.snapshot(),
 		"cars": p.career._models.keys(), "tracks": p.career._tracks.keys(),
 		"cups": cups, "circuits": p.circuits, "draft": p.draft, "certified": p.certified,
 	}
@@ -77,6 +82,14 @@ static func _settings(p: Node, value: Dictionary) -> bool:
 			settings[key] = int(settings[key])
 		elif key not in p.TOGGLES or settings[key] is not bool:
 			return false
+	# Import pre-gearshift profiles without replacing a driver's own
+	# remappings or moving their push-to-talk key.
+	if value.keys.size() == p.DEFAULT_KEYS.size() - 2 and not value.keys.has("shift_up") and not value.keys.has("shift_down"):
+		for action in ["shift_up", "shift_down"]:
+			for candidate in [p.DEFAULT_KEYS[action], KEY_E, KEY_Z, KEY_T, KEY_B, KEY_J, KEY_K, KEY_Y, KEY_G, KEY_F, KEY_X, KEY_I, KEY_O]:
+				if not value.keys.values().any(func(key): return key == candidate):
+					value.keys[action] = candidate
+					break
 	if value.keys.size() != p.DEFAULT_KEYS.size():
 		return false
 	for key in p.DEFAULT_KEYS:
@@ -117,6 +130,10 @@ static func _workshop(value: Dictionary) -> bool:
 
 
 static func _career(value: Dictionary) -> bool:
+	var progress := Book.Progression.new()
+	if value.has("progress") and not progress.read(value.progress):
+		return false
+	value.progress = progress.snapshot()
 	if value.history.size() > Book.HISTORY_LIMIT or value.cars.size() > Data.cars.size() or value.tracks.size() > Data.tracks.size():
 		return false
 	for field in ["cars", "tracks"]:
@@ -196,14 +213,14 @@ static func _replace(p: Node, data: Dictionary, rollback := false) -> bool:
 	for key in data.cups:
 		p.championships[int(key)] = data.cups[key]
 	var config := ConfigFile.new()
-	for field in ["totals", "history", "tracks", "cars"]:
+	for field in ["totals", "history", "tracks", "cars", "progress"]:
 		config.set_value("career", "models" if field == "cars" else field, data[field])
 	p.career.load_from(config)
 	p._styles.clear()
 	if p._saved.has_section("styles"):
 		p._saved.erase_section("styles")
 	for id in data.styles:
-		p._styles[id] = p.career.wearable(data.styles[id])
+		p._styles[id] = p.career.wearable(data.styles[id], id)
 	# The incoming course list cannot identify a removed Workshop circuit.
 	# Replacing a profile must also remove its records if the circuit returns later.
 	for section in SECTIONS:

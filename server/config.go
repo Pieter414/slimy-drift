@@ -7,11 +7,15 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
 
 type config struct {
+	cloudDir       string
+	cloudLimit     int
+	region         string
 	addr           string
 	maxConnections int
 	maxRooms       int
@@ -24,6 +28,15 @@ func loadConfig() (config, error) {
 	c := config{
 		addr: "127.0.0.1:8787", maxConnections: 512, maxRooms: 128,
 		capacity: maxPlayers, origins: make(map[string]bool),
+	}
+	c.cloudLimit = 1024
+	c.cloudDir = os.Getenv("CLOUD_DIR")
+	if c.cloudDir != "" && !filepath.IsAbs(c.cloudDir) {
+		return c, fmt.Errorf("CLOUD_DIR must be an absolute path")
+	}
+	c.region = strings.TrimSpace(os.Getenv("SERVER_REGION"))
+	if len(c.region) > 24 || strings.IndexFunc(c.region, func(ch rune) bool { return ch < 32 || ch > 126 }) >= 0 {
+		return c, fmt.Errorf("SERVER_REGION must be at most 24 printable ASCII characters")
 	}
 	if addr := os.Getenv("LISTEN_ADDR"); addr != "" {
 		_, port, err := net.SplitHostPort(addr)
@@ -41,6 +54,7 @@ func loadConfig() (config, error) {
 		{"MAX_CONNECTIONS", 1, 65536, &c.maxConnections},
 		{"MAX_ROOMS", 1, 65536, &c.maxRooms},
 		{"ROOM_CAPACITY", 2, maxPlayers, &c.capacity},
+		{"CLOUD_LIMIT", 1, 32768, &c.cloudLimit},
 	} {
 		if s := os.Getenv(limit.name); s != "" {
 			n, err := strconv.Atoi(s)

@@ -9,6 +9,8 @@ const Data := preload("res://client/game/catalog.gd")
 const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 const ConnectionMeter := preload("res://client/ui/connection.gd")
+const Browser := preload("res://client/ui/room_browser.gd")
+const Invites := preload("res://client/ui/room_invites.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Course := preload("res://client/ui/course_picker.gd")
 const Picker := preload("res://client/ui/rule_picker.gd")
@@ -16,7 +18,11 @@ const Ballot := preload("res://client/ui/room_vote.gd")
 const Planner := preload("res://client/ui/championship.gd")
 const Cup := preload("res://client/ui/room_cup.gd")
 const Garage := preload("res://client/ui/room_garage.gd")
+const Events := preload("res://client/driving/events.gd")
+const EventPicker := preload("res://client/ui/event_picker.gd")
 const Rules := preload("res://client/game/rules.gd")
+const LocalParty := preload("res://client/network/local_party.gd")
+const PartyPage := preload("res://client/ui/room_party.gd")
 const PlayerRow := preload("res://client/ui/player_row.gd")
 const ROW_SCENE := preload("res://client/ui/player_row.tscn")
 const ERROR_COLOR := Color("#a33351")
@@ -40,10 +46,15 @@ var _page: Control
 var _page_source: Button
 var _page_revision := -1
 var _rules: Button
+var _event: Button
 var _vote: Button
 var _cup: Button
 var _garage: Button
 var _practice: Button
+var _split: Button
+var _party: LocalParty
+var _browse: Button
+var _invite: Button
 
 
 func _ready() -> void:
@@ -58,8 +69,17 @@ func _ready() -> void:
 		%Server.text_changed.connect(func(_value): _notice(""))
 		%Server.text_submitted.connect(func(_value): %PlayerName.grab_focus())
 	%Back.pressed.connect(back)
+	var title := UI.row(8)
+	%Options.add_child(title)
+	%CourseHeader.reparent(title, false)
+	%CourseHeader.add_theme_font_size_override("font_size", 20)
+	%CourseHeader.custom_minimum_size.x = 210
+	_event = UI.button("", _pick_event, "", 45)
+	_event.add_theme_font_size_override("font_size", 17)
+	_event.name = "Event"
+	title.add_child(UI.expand(_event))
 	%Options.add_child(_course)
-	_course._preview.custom_minimum_size.y = 95
+	_course._preview.custom_minimum_size.y = 82
 	_course.selected.connect(GameSession.set_circuit)
 	_mode = UI.arrows("", _cycle_mode.bind(-1), _cycle_mode.bind(1))
 	_mode.name = "Mode"
@@ -67,11 +87,20 @@ func _ready() -> void:
 	var rules := UI.row()
 	_adaptive = UI.button("", _toggle_adaptive, "Quiet", 48)
 	_adaptive.name = "Adaptive"
-	_adaptive.tooltip_text = "Trailing cars gain grip, steering and speed. Leaders lose a little of each."
 	_crews = UI.button("", _open_crews, "Quiet", 48)
 	_crews.name = "Crews"
 	rules.add_child(UI.expand(_adaptive))
 	rules.add_child(UI.expand(_crews))
+	if not Profile.handheld:
+		_party = LocalParty.new()
+		add_child(_party)
+		_party.attach(GameSession)
+		_party.changed.connect(_refresh)
+		_party.notice.connect(_notice.bind(true))
+		_split = UI.button("Split screen", _show_party, "Quiet", 48)
+		_split.name = "LocalParty"
+		_split.tooltip_text = "Race online with up to four local drivers on this desktop."
+		rules.add_child(UI.expand(_split))
 	%Options.add_child(rules)
 	var actions := UI.row()
 	_rules = UI.button("Race rules", _edit_rules, "Quiet", 48)
@@ -95,6 +124,21 @@ func _ready() -> void:
 	%PlayerName.text_submitted.connect(_submit_name)
 	%InviteCode.text_changed.connect(_format_code)
 	%InviteCode.text_submitted.connect(func(_value): _join())
+	var entry := UI.row()
+	%Entry.add_child(entry)
+	%Entry.move_child(entry, %Create.get_index())
+	%Create.reparent(entry, false)
+	%Create.add_theme_font_size_override("font_size", 20)
+	UI.expand(%Create)
+	_browse = UI.button("Find a room", _directory, "Quiet", 65)
+	_browse.name = "Browse"
+	_browse.add_theme_font_size_override("font_size", 20)
+	entry.add_child(UI.expand(_browse))
+	_invite = UI.button("Invite", _manage_room, "Quiet", 46)
+	_invite.name = "Manage"
+	_invite.add_theme_font_size_override("font_size", 18)
+	%Copy.get_parent().add_child(_invite)
+	%Copy.get_parent().move_child(_invite, %Copy.get_index())
 	%Create.pressed.connect(_create)
 	%Join.pressed.connect(_join)
 	%Cancel.pressed.connect(GameSession.leave_room)
@@ -221,11 +265,27 @@ func _toggle_adaptive() -> void:
 	GameSession.set_rules(GameSession.mode, not GameSession.adaptive)
 
 
+func _pick_event() -> void:
+	var editor := EventPicker.new()
+	editor.current = GameSession.options.get("event", "")
+	editor.shared = GameSession.mode in ["pairs", "trios"]
+	editor.couch = _party != null and not _party.guests.is_empty()
+	editor.editable = GameSession.is_host()
+	editor.selected.connect(func(id: String):
+		var options := GameSession.options.duplicate()
+		Events.choose(options, id, GameSession.mode in ["pairs", "trios"])
+		_save_rules(options)
+	)
+	_open_page(editor, _event)
+
+
 func _edit_rules() -> void:
 	var editor := Picker.new()
+	editor.guided = Crew.guided(GameSession.mode)
+	editor.set_grid(Crew.cars(GameSession.players).size(), GameSession.players.size())
 	_open_page(editor, _rules)
 	editor.saved.connect(_save_rules)
-	editor.open(GameSession.options, GameSession.mode != "classic", GameSession.is_host(), true)
+	editor.open(GameSession.options, GameSession.mode in ["pairs", "trios"], GameSession.is_host(), true)
 
 
 func _save_rules(options: Dictionary) -> void:
@@ -262,6 +322,14 @@ func _show_garage() -> void:
 	_open_page(Garage.new(), _garage)
 
 
+func _show_party() -> void:
+	if Profile.handheld or not _party or not _party.supported():
+		return
+	var editor := PartyPage.new()
+	editor.party = _party
+	_open_page(editor, _split)
+
+
 func _show_vote() -> void:
 	_open_page(Ballot.new(), _vote)
 
@@ -291,14 +359,18 @@ func _refresh_page() -> void:
 		return
 	if GameSession.state != "in_room" or GameSession.phase != "lobby":
 		_dismiss_page()
+	elif _page is PartyPage and (not _party or not _party.supported()):
+		_dismiss_page()
 	elif _page is Planner:
 		if _page_revision != GameSession.revision or not GameSession.is_host():
 			_dismiss_page()
 			_notice("Room updated. Review the running order.")
-	elif _page is Picker:
+	elif _page is Picker or _page is EventPicker:
 		if _page_revision != GameSession.revision or _page.editable != GameSession.is_host():
 			_dismiss_page()
 			_notice("Room updated. Check the new rules.")
+		elif _page is Picker:
+			_page.set_grid(Crew.cars(GameSession.players).size(), GameSession.players.size())
 	elif _page is Cup and GameSession.cup.rounds == 1:
 		_dismiss_page()
 	else:
@@ -309,7 +381,8 @@ func _open_crews() -> void:
 	if _crews.disabled:
 		return
 	%Stage.hide()
-	%CrewEditor.open(_seats, GameSession.mode, GameSession.revision, GameSession.is_host())
+	%CrewEditor.open(_seats, GameSession.mode, GameSession.revision, GameSession.is_host(),
+		GameSession.options.get("event", "") == "relay")
 	%CrewEditor.gamepad_default().grab_focus()
 
 
@@ -381,6 +454,29 @@ func preparing(active: bool) -> void:
 	_refresh()
 
 
+func _directory() -> void:
+	if not _select_server():
+		return
+	var browser := Browser.new()
+	browser.chosen.connect(receive_invite.bind(true))
+	_open_page(browser, _browse)
+
+
+func receive_invite(code: String, join := false) -> void:
+	_dismiss_page()
+	%InviteCode.text = code
+	if %PlayerName.text.strip_edges().is_empty():
+		%PlayerName.grab_focus()
+	elif join:
+		_join()
+	else:
+		UI.focus(%Join)
+
+
+func _manage_room() -> void:
+	_open_page(Invites.new(), _invite)
+
+
 func _join() -> void:
 	if _select_server():
 		GameSession.join_room(%PlayerName.text, %InviteCode.text, Profile.model, Profile.paint, Profile.style, true)
@@ -442,6 +538,10 @@ func _refresh() -> void:
 	%InviteCode.editable = not connecting
 	%Create.disabled = connecting
 	%Join.disabled = connecting
+	_browse.disabled = connecting
+	_invite.disabled = reconnecting or _preparing
+	_invite.text = "Public" if GameSession.listed else "Invite"
+	_invite.tooltip_text = "Share a QR code, list this room or save your rules."
 	%Cancel.visible = connecting
 	%Leave.text = "Cancel" if reconnecting else "Leave"
 	%Wave.disabled = reconnecting or not %WaveCooldown.is_stopped()
@@ -474,6 +574,14 @@ func _refresh() -> void:
 	if %Room.visible:
 		_refresh_setup(reconnecting, cars.size())
 	_refresh_players(cars)
+	if _party and not _party.guests.is_empty() and GameSession.phase == "lobby":
+		_is_ready = _party.all_ready()
+		%Ready.text = "Unready all" if _is_ready else "Ready all"
+		var waiting := _party.pending()
+		if not waiting.is_empty():
+			%Ready.disabled = true
+			_start_button.disabled = true
+			_notice(waiting)
 	if _preparing:
 		%Ready.text = "Loading…"
 	_refresh_page()
@@ -492,8 +600,13 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 		%Count.text += "   ·   %d cars, %d %s" % [entries, rivals, "bot" if rivals == 1 else "bots"]
 	elif shared and players.size() > 1:
 		%Count.text += "   ·   " + ("Co-op" if car_count == 1 else "%d cars" % car_count)
-	_course.display(GameSession.track_id, GameSession.laps, host and editable)
-	%CourseHeader.text = "Race setup" if host else "Race details"
+	_course.display(GameSession.track_id, GameSession.laps, host and editable,
+		Rules.minimum_laps(GameSession.options), GameSession.options.get("event", ""))
+	%CourseHeader.text = "Setup" if host else "Details"
+	var event_id: String = GameSession.options.get("event", "")
+	_event.text = Events.title(event_id) + "  ›"
+	_event.tooltip_text = Events.tip(event_id)
+	_event.disabled = not editable
 	var modifiers := Rules.names(GameSession.options.mods)
 	if shared and GameSession.options.swap:
 		modifiers.append("Hot Swap")
@@ -508,19 +621,34 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	_cup.visible = GameSession.cup.rounds > 1 or host
 	_cup.disabled = not editable
 	_cup.text = "Plan GP" if GameSession.cup.rounds == 1 else "GP   %d / %d" % [GameSession.cup.round, GameSession.cup.rounds]
-	_mode.get_node("Value").text = GameSession.mode.capitalize()
+	_mode.get_node("Value").text = Crew.mode_name(GameSession.mode)
 	for key in ["Next", "Previous"]:
 		_mode.get_node(key).disabled = not (host and editable)
 	_adaptive.text = "Adaptive  ·  " + ("On" if GameSession.adaptive else "Off")
-	_adaptive.disabled = not (host and editable)
+	_adaptive.disabled = not (host and editable) or Events.platform(event_id)
+	_adaptive.tooltip_text = "Trailing cars gain grip, steering and speed. Leaders lose a little of each."
+	if Events.platform(event_id):
+		_adaptive.text = "Adaptive  ·  N/A"
+		_adaptive.tooltip_text = "Platform events have no course progress. Your setting returns on circuits."
 	_crews.text = "Edit crews" if host else "View crews"
 	_crews.visible = shared
+	if _split:
+		_split.visible = _party.supported()
+		_split.disabled = not editable or _party.max_seats() < 2
+		_split.text = "Split screen" if _party.guests.is_empty() else "Local  ·  %d" % (_party.guests.size() + 1)
+		_practice.text = "Practice" if _party.guests.is_empty() else "P1 practice"
 	_crews.disabled = not editable or not shared or players.size() < 2
 	_hint.text = "Trailing cars gain grip, steering and speed."
 	if not GameSession.adaptive:
 		_hint.text = "Race without catch-up assists."
-	if shared and GameSession.options.swap and GameSession.laps == 1:
-		_hint.text = "Choose 2+ laps for Hot Swap."
+	if Crew.guided(GameSession.mode):
+		_hint.text = "Driver sees a sliver. Guides call turns." if players.size() > 1 else "Invite a navigator to start."
+	elif event_id == "relay":
+		_hint.text = "Pass the wheel every two rings."
+	elif event_id == "seek":
+		_hint.text = "Tiny cars. Hide on separate screens."
+	elif event_id == "arena":
+		_hint.text = "Stay on the disc. No catch-up assists or pit stops."
 	elif not modifiers.is_empty():
 		var list := ", ".join(modifiers.slice(0, 2))
 		_hint.text = list + (" and %d more" % (modifiers.size() - 2) if modifiers.size() > 2 else "")
@@ -532,12 +660,23 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 		_hint.text = "Classic fits 10 drivers. Use Pairs or Trios for this group."
 	_car_button.disabled = not editable
 	var ready := players.all(func(p): return p.ready and p.online)
-	var enough := players.size() >= 2 or rivals > 0
+	var enough := players.size() >= 2 or (rivals > 0 and not Crew.guided(GameSession.mode))
+	var missing_action := "Invite or add bots"
+	if Crew.guided(GameSession.mode) and players.size() < 2:
+		missing_action = "Invite a navigator"
+	elif players.size() < 2 and (event_id == "relay" or Rules.needs_crew(GameSession.options)):
+		enough = false
+		missing_action = "Invite a teammate"
+		_hint.text = "Invite a teammate to share the car. Bots drive their own cars."
+	elif Events.needs_rivals(event_id, GameSession.options.mods) and entries < 2:
+		enough = false
+		missing_action = "Add a rival"
+		_hint.text = "%s needs two cars. Add a bot in Race rules." % Events.rival_requirement(event_id, GameSession.options.mods)
 	_start_button.disabled = not editable or not host or not enough or not ready
 	if not host:
 		_start_button.text = "Waiting for host"
 	elif not enough:
-		_start_button.text = "Invite or add bots"
+		_start_button.text = missing_action
 	elif not ready:
 		_start_button.text = "Waiting for drivers"
 	elif GameSession.cup.rounds > 1:
@@ -563,6 +702,10 @@ func _refresh_players(cars: Array[Dictionary]) -> void:
 			%Roster.move_child(_rows[id], members.size())
 			members.append(id)
 			_rows[id].display(player, car, number, id == GameSession.host_id)
+			if _party and not _party.guests.is_empty():
+				var slot := _party.seat_index(id)
+				if slot >= 0:
+					_rows[id].mark_local(slot + 1)
 			if player.local:
 				_is_ready = player.ready
 				%Ready.text = "Unready" if _is_ready else "Ready"

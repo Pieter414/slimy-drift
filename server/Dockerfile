@@ -3,10 +3,11 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY . .
-RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/slimmy-server .
+RUN mkdir -p /out/saves && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/slimmy-server .
 
 FROM scratch
 COPY --from=build /out/slimmy-server /slimmy-server
+COPY --chown=65532:65532 --from=build /out/saves /data
 USER 65532:65532
 ENV LISTEN_ADDR=:8787
 EXPOSE 8787

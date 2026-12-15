@@ -28,9 +28,12 @@ floppy slime co-drivers original. There are no guardrails.
   keep the spectator target separate from the local seat and its results.
   In a room only the host can return the group to setup. A rematch must
   preserve the invite code, crew and previous finish board.
-- Keep the local split-screen views in `client/driving/`. Give each driver
-  a camera and controls, and keep local play on one simulation. Record a
-  race once, even if the server repeats a final frame during a reconnect.
+- Keep local play and online split screen desktop-only. Check `Profile.handheld`
+  in setup and at launch. A touch preference or attached gamepad cannot
+  change that decision. Offline split screen uses one simulation. Online,
+  `client/network/local_party.gd` manages independent Classic seats. Test
+  hotplug, host migration, votes, and `pad_rumble.gd` feedback by driver.
+  Record each race once, even if the server repeats a final frame on reconnect.
 - `client/replay/` owns the bounded recording format and local library.
   Validate imports before allocation and playback. Playback, guest ghosts
   and spectators cannot earn career credit. See [the replay format](docs/replays.md).
@@ -44,12 +47,15 @@ floppy slime co-drivers original. There are no guardrails.
   speech out of recordings and drop late packets before delaying controls.
 - `server/` owns membership, identity, readiness, the 60 Hz simulation and race
   results. Keep Classic and solo at 10 cars and shared rooms at 20 seats.
-  First to cross wins. Recoveries count without adding time. Accept input
+  In Circuit, first to cross wins. Recoveries count without adding time. Accept input
   only from the owning seat. Keep broadcasts within a
   room, network I/O outside room locks and all per-peer queues bounded.
 - A seat owns input. Its captain's ID identifies the car. Keep the six actions,
   splits and disconnect rules in `server/crew.go` and `client/game/crew.gd`
-  synchronized. Match `server/balance.go` and `client/driving/balance.gd`
+  synchronized. The Blind captain owns all six controls, even on reconnect.
+  Navigators keep the horn and radio. Relay rotates one active driver every
+  two gates. Clear held inputs and tuning on a change of driver.
+  Match `server/balance.go` and `client/driving/balance.gd`
   and keep time trials, fixed rivals and adaptive race records separate.
 - Match physics in `server/drive.go` and `client/driving/drive_model.gd`.
   The parity test covers climbs and descents on every circuit. Use the shared
@@ -60,6 +66,15 @@ floppy slime co-drivers original. There are no guardrails.
 - Keep the modifier bit mask, lap handoffs and Grand Prix points in sync
   between the server and `client/game/rules.gd`. Test forward and reverse
   routes, including takeoff, landing, eliminations, and last-seat disconnects.
+- Match events, modifiers, vehicle effects and two-way routes on both sides.
+  Review `server/events.go`, `server/options.go` and `client/driving/events.gd`
+  together. Use race ticks for weather and hazards. Check lobbies, presets,
+  rematch, replays and bots when changing constraints. Crash Court votes never
+  change results. See the [gameplay audit](docs/audit.md).
+- Keep private rooms off the directory. Cloud saves and friend boards use
+  `server/cloud.go` and `client/network/cloud_client.gd`. Test with temporary
+  storage, include revision conflicts and keep keys out of URLs, logs, profile
+  exports and replays. Keep the in-flight transfer alive across menu changes.
 - Both sides read `server/data/`. Edit the plans in `tools/generate_tracks.py`
   and run it to rebuild the track JSON. Rendering lives in `client/world/`.
   Track previews, three flyover shots, and a distinct original song keyed
@@ -67,7 +82,9 @@ floppy slime co-drivers original. There are no guardrails.
   Keep procedural fallback working. Match Workshop validation, geometry
   and rounding in `server/blueprint.go` and `client/game/blueprint.gd`.
   Test custom tracks and moving hazards forward and in reverse.
-- `client/vehicles/` builds meshes. `tools/compose.py` renders the audio library.
+- `client/vehicles/` builds meshes. Re-bake stock cars after changes to the
+  models. Preserve archive compatibility and keep custom styles procedural.
+  `tools/compose.py` renders the audio library.
   Preserve licenses for fonts and third-party code. Treat `addons/godot_ai/`
   and `.agents/skills/` as pinned upstream files.
 

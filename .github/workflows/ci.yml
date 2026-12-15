@@ -175,23 +175,21 @@ jobs:
         id: export
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: |
-          python3 tools/project.py export "$PLATFORM"
-          echo "folder=${PLATFORM,,}" >> "$GITHUB_OUTPUT"
+          STORE_B64: ${{ matrix.platform == 'Android' && github.event_name == 'push' && github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          STORE_ALIAS: ${{ matrix.platform == 'Android' && github.event_name == 'push' && github.ref_type == 'tag' && secrets.ANDROID_KEY_ALIAS || '' }}
+          STORE_PASSWORD: ${{ matrix.platform == 'Android' && github.event_name == 'push' && github.ref_type == 'tag' && secrets.ANDROID_KEY_PASSWORD || '' }}
+          SIGNER_SHA256: ${{ matrix.platform == 'Android' && github.event_name == 'push' && github.ref_type == 'tag' && vars.ANDROID_SIGNER_SHA256 || '' }}
+        run: bash .github/scripts/export.sh
       - name: Launch the exported Linux client headlessly
         if: matrix.platform == 'Linux'
         run: ./build/linux/SlimmyDrift.x86_64 --headless --quit-after 12
-      - name: Verify the Android signature
-        if: matrix.platform == 'Android'
-        run: |
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify build/android/SlimmyDrift.apk
       - name: Smoke test the local proxy and server
         if: matrix.platform == 'Web'
         run: |
           docker compose --profile web config --quiet
           docker compose --profile web up --build --wait --wait-timeout 90
           curl -fsS http://127.0.0.1:8787/readyz
+          curl -fsS -H 'Content-Type: application/json' -d '{"op":"pull","key":"missing"}' http://127.0.0.1:8080/api/sync | grep -F '"unknown"'
           curl -fsS -D "$RUNNER_TEMP/headers" http://127.0.0.1:8080/ -o "$RUNNER_TEMP/index.html"
           grep -i '^X-Frame-Options: SAMEORIGIN' "$RUNNER_TEMP/headers"
           grep -F '<template id="game-loader">' "$RUNNER_TEMP/index.html"

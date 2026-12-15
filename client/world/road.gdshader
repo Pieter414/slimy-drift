@@ -5,12 +5,14 @@ render_mode specular_disabled;
 // U is lateral distance from the racing line, V follows the lap. Painting
 // directly on the road avoids depth fighting over crests and bends.
 uniform float half_width;
+uniform float lane_ratio = 1.0;
 uniform float lap_length;
 uniform vec3 asphalt : source_color;
 uniform vec3 curb : source_color;
 uniform bool desert;
 uniform bool night;
 uniform bool expressway;
+uniform bool two_way;
 uniform int particle_level = 2;
 uniform vec2 precipitation = vec2(0.0); // Rain and snow, as fractions of full cover.
 varying vec2 ground_position;
@@ -107,7 +109,14 @@ void fragment() {
 		}
 		paint += lamp * (1.0 - smoothstep(0., 5., length(vec2(along, edge))));
 	}
-	if (!launch && !landing && UV.y > 4.0 && UV.y < lap_length - 31.0 && mod(UV.y, 8.0) < 3.25) {
+	if (two_way && !launch && !landing && UV.y > 4.0 && UV.y < lap_length - 4.0) {
+		// Oncoming traffic. Amber twin lines, opposing lane arrows.
+		float line = abs(abs(UV.x) - .18);
+		float lane = abs(abs(UV.x) - half_width * .48);
+		float arrow = abs(mod(UV.y * sign(UV.x) + lane * 1.2, 19.6) - 9.8);
+		paint = mix(paint, vec3(1., .68, .07), 1. - smoothstep(.09 - pixel, .09 + pixel, line));
+		paint = mix(paint, vec3(.93, .95, .91), .78 * (1. - smoothstep(.14 - pixel, .14 + pixel, arrow)) * (1. - smoothstep(.58, .66, lane)));
+	} else if (!launch && !landing && UV.y > 4.0 && UV.y < lap_length - 31.0 && mod(UV.y, 8.0) < 3.25) {
 		float x = desert ? abs(abs(UV.x) - .19) : abs(UV.x);
 		vec3 center = desert ? vec3(1., .76, .15) : vec3(.88, .88, .91);
 		paint = mix(paint, center, 1.0 - smoothstep(.115 - pixel, .115 + pixel, x));
@@ -116,6 +125,16 @@ void fragment() {
 	paint = mix(paint, white, 1. - smoothstep(.08 - pixel, .08 + pixel, abs(edge - .78)));
 	vec3 block = mod(UV.y, 4.) < 2. ? curb : white;
 	paint = mix(paint, block, 1. - smoothstep(.54 - pixel, .54 + pixel, edge));
+	if (lane_ratio < 1.) {
+		// The red hatch is playable run-off. Keep it distinct from the
+		// ice and the yellow takeoff arrows, even in fog and snow.
+		float margin = abs(UV.x) - half_width * lane_ratio;
+		float chevron = mod(UV.y - margin, 1.9);
+		float band = 1. - smoothstep(.34 - pixel, .34 + pixel, abs(chevron - .95));
+		vec3 stripe = mix(vec3(.25, .045, .12), vec3(1., .18, .21), mix(.4, band, fade));
+		paint = mix(paint, stripe, smoothstep(-pixel, pixel, margin));
+		paint = mix(paint, white, 1. - smoothstep(.075 - pixel, .075 + pixel, abs(margin)));
+	}
 	paint += ((fine - .5) * .031 + (coarse - .5) * .012) * fade;
 	ALBEDO = paint;
 	EMISSION = (launch || landing) ? paint * .26 : vec3(0.);

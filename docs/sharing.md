@@ -9,7 +9,8 @@ recordings.
 Can you outrun an office chair on an icy Alpine pass? Pick either
 **recorded autopilot run** below. Each driver completed one lap with
 five jumps, no modifiers and zero recoveries. Nia's file is the original
-v0.5.0 recording, included unchanged with v0.6.0.
+v0.5.0 recording, included unchanged with v0.6.0. Both recordings work
+in v0.7.0.
 
 | **Bean on Swiss Cheese** | **Nia on Aurora Fjord** |
 | :---: | :---: |
@@ -17,7 +18,7 @@ v0.5.0 recording, included unchanged with v0.6.0.
 | Chairman GT · **4:18.698** | Nassin GRT · **4:16.267** |
 | [Download Bean’s ghost (130 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Bean-Swiss-Cheese-v0.6.0.sdr) | [Download Nia’s ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Nia-Aurora-Fjord-v0.6.0.sdr) |
 
-In v0.6.0, open **Replays → Import → Choose .sdr file** and select the
+In v0.7.0, open **Replays → Import → Choose .sdr file** and select the
 download. Choose **Ghost race**, select the driver, pick your car and
 press **Race ghost**. A card under the camera controls shows the target
 time throughout the lap. Try the two narrow shortcuts on Swiss Cheese.
@@ -51,6 +52,9 @@ you off course. Starting uses the selected car in your garage too.
 Ghost races need a recording that starts within 0.2 seconds of the
 green light and includes a finisher. Late spectator recordings, races
 without finishers, **Sudden Death** and **Random Garage** are watch-only.
+Use [Replay Studio](replays.md#replay-studio) for photos, camera paths
+and silent desktop AVI clips. Share the original replay to keep in-game
+sound and let a friend change the view.
 Watch **Highlights** on the results screen for the biggest hit or jump,
 a tumble off the road or a photo finish. [See the replay controls](play.md#save-and-share-a-replay).
 

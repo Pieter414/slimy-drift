@@ -5,64 +5,85 @@
 </h1>
 
 <p align="center">
-  <strong>You steer. Your friend has the brakes. Everyone can honk.</strong>
+  <strong>Your friend can see the road. You have the steering wheel.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest"><b>Download the game</b></a> ·
-  <a href="#watch-the-trailer">Watch v0.6.0 (2m 38s)</a> ·
-  <a href="#full-trailer">Full trailer (9m 18s)</a> ·
-  <a href="#start-playing">Quick start</a> ·
+  <a href="#watch-the-trailer"><b>Watch Wrong Way!</b></a> ·
+  <a href="#start-playing">Play from source</a> ·
+  <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest">Latest download</a> ·
   <a href="docs/play.md#host-a-room">Host a room</a> ·
-  <a href="#cross-play-and-controls">Platforms &amp; controls</a>
+  <a href="#cross-play-and-controls">Platforms &amp; controls</a> ·
+  <a href="#full-trailer">All trailers</a>
 </p>
 
-**Slimmy Drift** is a multiplayer drift racer with tiny cars, floppy slime
-co-drivers and no guardrails. Catch your friend's slipstream, squeeze
-past on the jump and hope the train’s gone by the time you land.
+**Slimmy Drift** is an icy multiplayer racer with tiny cars, floppy slime
+co-drivers and no guardrails. Take the bus through Jakarta, dodge a herd
+of mammoths or meet an ambulance coming the other way on a mountain pass.
 
-**24 cars · 18 circuits · 36 routes · 4-player split screen · Up to 20 friends online**
+**40 vehicles · 28 circuits · 56 routes · 12 events · 4 players on one desktop · 20 friends online**
 
 ## Watch the trailer
 
-**No Insurance · v0.6.0** &nbsp; [Full release notes](docs/releases/v0.6.0.md)
+**Wrong Way! · v0.7.0** &nbsp; [What's new](docs/releases/v0.7.0.md) ·
+[Chapter guide](docs/trailer.md#wrong-way) · [Earlier footage](#full-trailer)
 
-https://github.com/user-attachments/assets/8c168eb0-933a-4dd9-b4d7-1ac03b1524d6
+**1 · The mountain rescue, blind crews and eleven new events (1m 15s)**
 
-At **0:35** a shopping cart meets a forklift. At **1:06** the driver loses
-sight of the road and has to trust a friend. At **2:20** two cars cross
-the line **183 milliseconds** apart.
+https://github.com/user-attachments/assets/99d70e61-94a6-4c94-a370-f2f3871bc6ff
 
-[Watch all nine minutes](#full-trailer) ·
-[Pick a chapter](docs/trailer.md) ·
-[Download the new chapter (900p MP4, 191 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/No-Insurance-v0.6.0.mp4)
+<details>
+<summary><strong>2 · Split screen online, rooms and sixteen new rides (58s)</strong></summary>
+
+https://github.com/user-attachments/assets/8faeaf72-541d-4598-bbb4-5846a9602f1a
+
+</details>
+
+<details>
+<summary><strong>3 · Ten expert circuits and their music (43s)</strong></summary>
+
+https://github.com/user-attachments/assets/2d94fb28-ca2c-4c2d-af66-59c6059c54d6
+
+</details>
+
+<details>
+<summary><strong>4 · Hardcore damage, cockpit view and Replay Studio (1m 04s)</strong></summary>
+
+https://github.com/user-attachments/assets/19081f0d-d826-4767-9e39-80ffa55408bc
+
+</details>
 
 ### Try this with friends
 
-| **Blind Driver** · “Right! My other right!” | **Explosive Horn** · Clear a lane |
+| **Blind driver** · All six controls | **Navigator** · All the directions |
 | :---: | :---: |
-| [![A blindfolded driver receives a Right call from a teammate](docs/media/blind-v06.jpg)](docs/play.md#share-a-car) | [![A forklift races through the neon flyovers while the horn recharges](docs/media/fork-v06.jpg)](docs/play.md#set-up-the-grid) |
+| [![A narrow opening shows the approaching bend with no minimap or mirror](docs/media/blind-driver-v07.jpg)](docs/play.md#blind-pairs-and-trios) | [![The navigator watches the whole road and calls turns](docs/media/blind-guide-v07.jpg)](docs/play.md#blind-pairs-and-trios) |
 
-- **One car, three people.** Hand one friend the steering, another the
-  brakes and drift, and keep the gas and recovery button. Turn on
-  **Hot Swap** to trade jobs every lap.
-- **Two cars, one tether.** Combine **Shared Fate** and **Explosive Horn**.
-  Honk your rival off a cliff and see how long it takes to follow them.
-- **Four views, one couch.** Split a keyboard, add gamepads and race
-  [side by side](docs/play.md#local-play). Switch on **Musical Cars** and
-  the office chair you started in might become a school bus on lap two.
-- **One player, nine rivals.** Race a full grid offline or leave the road
-  to yourself and [try to beat a chair](#ghost-challenge).
+1. Pick **Play online → Create room**. Choose **Blind pairs** or **Blind trios**.
+2. Use **Edit crews** to put the driver in the captain’s seat. The captain
+   gets the wheel, pedals, drift and recovery. Everyone else sees the whole
+   road and the map. Only the captain can drive.
+3. Call **Left!**, **Brake!**, **Go!** or **Right!** with the crew radio.
+   In a trio, have one navigator call the turns and the other watch for jumps.
+   Everyone can honk. A head-on collision is a good time to use **Sorry**.
 
-| **Local play** · Four players on Sakura Ridge | **Musical Cars** · Click the chair to see lap two |
+| **Wrong Way** · Half the grid is oncoming traffic | **Crash Court** · Who started it? |
 | :---: | :---: |
-| [![Four players jump between the cherry trees in split screen](docs/media/split-v05.jpg)](docs/play.md#local-play) | [![The same player races a Chairman GT on lap one](docs/media/chair-v06.jpg)](docs/media/seats-v06.jpg) |
+| [![Oncoming drivers squeeze past the ring on Shibuya Meltdown](docs/media/wrong-way-v07.jpg)](docs/play.md#choose-an-event) | [![The drivers vote on the biggest impact after a race](docs/media/court-v07.jpg)](docs/play.md#crash-court) |
 
 ## Start playing
 
-[**Download the latest release**](https://github.com/slimmy-drift/slimy-drift/releases/latest)
-or pick a **v0.6.0** build below. Solo and local play work offline.
-Online rooms need a matching [self-hosted server](#build-and-host).
+**This branch contains v0.7.0.** Open [project.godot](project.godot) in
+**Godot 4.7.2** and press **F5**. For an online race, use the [matching
+room server](#build-and-host) from this branch. Solo works offline.
+Split screen and shared keyboards need a desktop.
+
+**Prefer a download?** Check the [latest published release](https://github.com/slimmy-drift/slimy-drift/releases/latest).
+The links below are for **v0.6.0**. Use a client and server from the
+same version. [Build for your platform](docs/builds.md#exports) to try the new features.
+
+<details>
+<summary><strong>Previous downloads · v0.6.0 No Insurance</strong></summary>
 
 | Platform | Download | Getting started |
 | --- | --- | --- |
@@ -73,13 +94,12 @@ Online rooms need a matching [self-hosted server](#build-and-host).
 | Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
-**Upgrading from v0.5.0?** Update everyone’s game and room server together.
-New handling starts fresh lap records. Old replay files still play.
-On Android, removing the old APK erases its local progress. Export
-replays before uninstalling. From v0.6.0 onward you can also [back up
-your garage, career and settings](docs/play.md#move-your-save).
-The [update prompt](docs/play.md#get-updates) lets you visit GitHub,
-wait until next launch or skip a version.
+</details>
+
+On Android, [back up your progress](docs/play.md#move-your-save) and
+[export your replays](docs/sharing.md) before uninstalling an older build.
+An update needs the same signing key. New handling has its own records.
+Keep your old replays for the ghost challenge below.
 
 **First lap?** Open **How to play**, then try **Solo race → Tidepool Bay**.
 Aim for the rings in order. Brake before you turn. Save speed for climbs,
@@ -87,12 +107,25 @@ watch for a green jump target and press **R** to recover at the last ring.
 
 ## Share a car
 
-[Create a room](docs/play.md#host-a-room), send friends the server address
-and six-character invite code, then pick a mode. **Classic** fits ten
-drivers. **Pairs** and **Trios** fit twenty people in up to ten cars.
-A group of five can race as a pair against a trio.
+[Create a room](docs/play.md#host-a-room) and open **Invite**. Share the
+six-character code or show the QR. Friends need the same server. A
+private room stays off the [public list](docs/play.md#invites-public-rooms-and-presets)
+until the host lists it. Save up to four favorite setups for another night.
 
-[![The multiplayer lobby with live signal bars, ping and ready status for each driver](docs/media/room-v06.jpg)](docs/play.md#host-a-room)
+| **Your room** · Ping, signal and assignments | **Find a room** · Region, space and rules |
+| :---: | :---: |
+| [![A Blind trios lobby, with each seat's job and connection quality](docs/media/room-v07.jpg)](docs/play.md#host-a-room) | [![The server's room list showing availability and round trip](docs/media/browser-v07.jpg)](docs/play.md#invites-public-rooms-and-presets) |
+
+- **Classic** fits ten drivers. Bring [two to four people from one desktop](docs/play.md#split-screen-online)
+  and race friends on other devices. Each local driver gets a camera and a vote.
+- **Pairs** and **Trios** split six actions evenly. Put the steering and
+  recovery on one side of the couch, gas, brake and drift on the other.
+  Choose **Hot Swap** to trade jobs every lap or **Relay Race** to hand
+  over the whole car every two rings.
+- **Blind pairs** and **Blind trios** give one driver all six actions.
+  If that driver disconnects, the navigators wait for them to return.
+  Both shared-control and blind rooms fit up to twenty people. Five friends
+  can make a pair and a trio.
 
 **Check everyone's connection before you start.** Each player has their own
 signal bars and ping to the room server. A dropped connection shows **Lost**.
@@ -102,10 +135,6 @@ Everyone gets their own car until the race.
 | **Pairs** · Three actions each | **Practice** · Drive while you wait |
 | :---: | :---: |
 | [![The host can see each crew member’s role and connection](docs/media/crew-v06.jpg)](docs/play.md#share-a-car) | [![Free driving on Swiss Cheese with three drivers and an active voice indicator](docs/media/practice-v06.jpg)](docs/play.md#practice-while-you-wait) |
-
-Open **Edit crews** to swap people or controls. In a pair, one person
-gets **Gas, Brake and Drift**. The other gets **Left, Right and Recover**.
-If someone disconnects, the others cover their controls until they return.
 
 Use the private **crew radio** to call turns, or enable [proximity
 chat](docs/play.md#talk-to-nearby-drivers) and hold **V**, **D-pad up**
@@ -119,9 +148,62 @@ https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
 
 </details>
 
-## Race through a kitchen
+## Pick the rules
 
-The six new circuits each have **34 or 35 bends, five jumps and two
+[Choose an event](docs/play.md#choose-an-event) for the night. Finish
+first in **Circuit** or keep a fragile package intact in **Delivery Disaster**.
+For **Team Racing**, every finish counts toward Mint or Cherry's score.
+
+| **Hot Potato** · Pass it on before the fuse burns out | **Last Car Standing** · Stay on the shrinking disc |
+| :---: | :---: |
+| [![A potato carrier searches for the next bumper](docs/media/hot-potato-v07.jpg)](docs/play.md#choose-an-event) | [![Cars fight for space on the orbital disc](docs/media/orbit-v07.jpg)](docs/play.md#choose-an-event) |
+| **Infection** · Keep the slime to yourself | **Tandem Drift** · Slide together within 16 metres |
+| [![Drivers try to outrun the infected car](docs/media/infection-v07.jpg)](docs/play.md#choose-an-event) | [![Two drivers earning points on a tandem slide](docs/media/tandem-v07.jpg)](docs/play.md#choose-an-event) |
+
+Pin an escaping driver in **Cops & Robbers**, keep ahead of **The Floor
+Is Lava**, or spend 20 seconds finding cover in **Hide and Seek**.
+Try **Wrong Way** on a narrow bridge or let your teammate take the next
+two corners in **Relay Race**.
+
+Mix [26 modifiers](docs/play.md#set-up-the-grid). **Magnet Cars** and
+**Repulsion** pull rivals close, then knock them apart. Add **Loose Cargo**
+and follow the flying crates. **Double Back** turns the car around on every
+new lap. **Unstable Weather** uses the race clock for everyone, even after
+a reconnect. You all hit the same rain, snow, fog and gusts.
+
+| **Random Steering** · Left is right | **Big air** · Find a landing spot |
+| :---: | :---: |
+| [![The steering reversal countdown at Port Panic](docs/media/flips-v06.jpg)](docs/play.md#set-up-the-grid) | [![A school bus and a forklift share the air over the mountain road](docs/media/jump-v06.jpg)](docs/media/jump-v06.jpg) |
+
+With **Adaptive** on, a runaway leader loses a little speed, grip and
+steering while stragglers get a hand. Time trials keep fixed handling
+and their own records.
+
+## Ten expert circuits
+
+[![Fly over the ten new circuits, from the Himalayas to a dinosaur crossing](docs/media/circuits-v07.webp)](docs/circuits.md#ten-expert-circuits)
+
+Six gaps, two shortcuts and five moving hazards per lap. Take the stone
+cart past mammoths on **Stone Age Shakeup**. At **Dino Stampede**, turn
+in early to dodge the raptors. Watch for the rolling eggs on the far bank.
+
+| **Stone Age Shakeup** | **Dino Stampede** |
+| :---: | :---: |
+| [![Mammoths beside the open canyon](client/world/previews/stone.png)](docs/circuits.md#ten-expert-circuits) | [![A dinosaur herd and a gap above a river](client/world/previews/dino.png)](docs/circuits.md#ten-expert-circuits) |
+
+- Dodge snowballs on **Himalayan Divorce** and crossing traffic at **Shibuya Meltdown**.
+- Thread the brushes in **Bathroom Breakdown** and the baggage trains at **Airport Anxiety**.
+- Pass a swinging lantern at **Great Wall of Pain** and a wrecking ball in **Construction Chaos**.
+- Race past the toybox on **Bedroom Grand Prix** and time the gravity changes on **Orbital Mistake**.
+
+Missed the same jump twice? Pick [Practice](docs/play.md#practice-one-corner)
+in solo setup. Choose the entry speed and a few rings. Each attempt
+puts you straight back at the start of that section.
+
+<details>
+<summary><strong>Race through a kitchen and five other hazard circuits</strong></summary>
+
+These six circuits each have **34 or 35 bends, five jumps and two
 shortcuts**. Watch for white arrows on a mint edge. A shortcut is just
 3.6 m wide. A second car on the race grid wakes up the moving hazards.
 
@@ -133,20 +215,22 @@ shortcuts**. Watch for white arrows on a mint edge. A shortcut is just
 | [![Whisks swing across a checkered kitchen floor](docs/media/mixer-v06.jpg)](docs/media/mixer-v06.jpg) | [![The cargo bridge lifts over the harbor](docs/media/crane-v06.jpg)](docs/media/crane-v06.jpg) | [![A giant pinball mallet swings over the road](docs/media/mallet-v06.jpg)](docs/media/mallet-v06.jpg) |
 | Stay clear of the whisks. | Jump the drawbridge. | Look both ways at the X. |
 
-All **18 circuits** have a reverse route with rebuilt jumps, plus an
-original song. Listen for the accordion on Seine Sprint, the drums on
-Sakura Ridge and the kitchen percussion in *Whisk Taker*.
+</details>
+
+All **28 circuits** have a reverse route with rebuilt jumps and an original
+song. Listen for the accordion on Seine Sprint, the drums on Sakura Ridge and
+the kitchen percussion in *Whisk Taker*.
 
 <details>
-<summary><strong>Watch all 18 circuits with music (1m 50s)</strong></summary>
+<summary><strong>Watch the first 18 circuits with music (1m 50s)</strong></summary>
 
 https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
 </details>
 
-[Explore all 36 routes](docs/circuits.md) ·
+[Explore all 56 routes](docs/circuits.md) ·
 [Listen to the full tracks](docs/circuits.md#music-and-scenery) ·
-[Download the soundtrack sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Soundtrack-v0.6.0.m4a)
+[Download the v0.6.0 soundtrack sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Soundtrack-v0.6.0.m4a)
 
 ## Build a track or plan a championship
 
@@ -165,52 +249,46 @@ Late arrivals can spectate and join the next grid.
 
 ## Meet the garage
 
-[![All ten new cars with their names and top speeds](docs/media/cars-v06.jpg)](docs/garage.md#all-24-cars)
+[![16 new vehicles, including the four Jakarta rides and Rock and Roller](docs/media/cars-v07.jpg)](docs/garage.md#all-40-cars)
 
-The **Lamborkini Huracan't** does 117 km/h. **Skool Bas** weighs more than
-three office chairs. **Forky Lift** can get its forks under another car.
-Each of the 24 rides has its own engine and horn. Use headphones to hear
-which side a rival is passing on.
+Take the **Tranz Jakarto** bus to Kota, try **Metro Trance**, squeeze
+through the gap in a **Mikro Tranz** angkot or make a U-turn in the
+three-wheeled **Tuk Tuk Turbo** bajaj. **Rock & Roller** has a wooden
+frame and wheels of stone. **Fridge 3000** has a door that swings into
+the next lane. All 40 rides have individual engines and horns.
+
+| **Cockpit** · Catch the bus | **Customize** · Wheels, kits, stickers and plates |
+| :---: | :---: |
+| [![The cockpit view from a car following a bus](docs/media/cockpit-v07.jpg)](docs/mechanics.md) | [![A personalized plate and the garage controls](docs/media/garage-plate-v07.jpg)](docs/garage.md#customize-your-ride) |
+
+Feel the difference between front, rear and all-wheel drive. Change
+suspension stiffness, countersteer assist and [manual gears](docs/mechanics.md#manual-gears).
+Hold a slide to build a **×5 combo**. On the wrong line, a little dirt on
+your tires makes the next bend even harder.
+
+[Set damage](docs/mechanics.md#damage-and-pit-stops) to **Cosmetic** for
+the spectacle, **Arcade** for overheating, punctures and bent steering, or
+**Hardcore** to risk a wheel. Park on a mint pad for two seconds to repair.
+Recovering at a checkpoint keeps your damage.
 
 | **Slipstream** · Tuck in for speed | **Crash cam** · Mind the trolley |
 | :---: | :---: |
 | [![Carty McCart picks up speed behind an ice cream van](docs/media/slip-v06.jpg)](docs/garage.md) | [![A shopping cart lands sideways at the first corner of Kitchen Disaster](docs/media/cart-v06.jpg)](docs/media/cart-v06.jpg) |
 
-Run wide and the tires stay slippery for another 2.5 seconds on pavement.
-Hit hard enough and doors swing open, panels fly off and the slime
-passenger goes for a trip. Keep racing as the pieces land.
+[Compare all 40 vehicles and hear their engines and horns](docs/garage.md#all-40-cars) ·
+[Customize a ride](docs/garage.md#customize-your-ride)
 
-[Compare all 24 cars and hear their engines and horns](docs/garage.md#all-24-cars) ·
-[Customize paint, smoke, decals and outfits](docs/garage.md#customize-your-ride)
-
-| **License** · Choose a title | **Garage** · Dress the co-driver |
-| :---: | :---: |
-| [![A Licensed menace card with race wins and rams](docs/media/license-v06.jpg)](docs/garage.md#show-your-racing-license) | [![An assortment of slime outfits in the garage](docs/media/garage-slime-v05.jpg)](docs/garage.md#customize-your-ride) |
-
-**Career** tracks your last 40 races and 12 cosmetic unlocks on this
-device. Win a race against a rival to earn the crown. Turn on **Show in
-rooms** to share your title, races, wins and rams.
-
-## Pick the rules
-
-Mix [16 modifiers](docs/play.md#set-up-the-grid) across the **Classic**
-and **No Insurance** tabs. Try **Black Ice** with **No Brakes**. Add
-**Growing Cars** to a **Tiny Trouble** race and hit someone to grow back.
-For extra trouble, try **Random Steering** on **One Wheel Missing**.
-
-| **Random Steering** · Left is right | **Big air** · Find a landing spot |
-| :---: | :---: |
-| [![The steering reversal countdown at Port Panic](docs/media/flips-v06.jpg)](docs/play.md#set-up-the-grid) | [![A school bus and a forklift share the air over the mountain road](docs/media/jump-v06.jpg)](docs/media/jump-v06.jpg) |
-
-With **Adaptive** on, a runaway leader loses a little speed, grip and
-steering while stragglers get a hand. Time trials keep fixed handling
-and their own records.
+**Career** keeps your last 40 results. [Earn XP](docs/garage.md#earn-your-crown)
+with daily goals and weekly challenges, master individual cars, unlock
+cosmetics and share a [racing license](docs/garage.md#show-your-racing-license).
+Back up locally or use [optional cloud saves and invite-only leaderboards](docs/play.md#cloud-saves-and-friends)
+on a server you trust. Keep your private save key to yourself.
 
 ## Cross-play and controls
 
 **One room, different devices.** Race together on Windows, macOS, Linux,
 Android and the web. A signed iOS build can join the same room too.
-Everyone needs the same version and a matching room server.
+Each phone or tablet gets one seat. Local multiplayer is desktop only.
 
 | **Gamepad** · Steer with the left stick | **Mobile** · Steer and accelerate with one thumb |
 | :---: | :---: |
@@ -228,6 +306,10 @@ Everyone needs the same version and a matching room server.
 | **Touch** · Move the pedals within reach | **Gamepad** · Adjust vibration and deadzone |
 | :---: | :---: |
 | [![Drag the Gas button and adjust its size on a phone](docs/media/touch-v06.jpg)](docs/play.md#mobile-controls) | [![The gamepad bindings and vibration slider](docs/media/pad-v06.jpg)](docs/play.md#controls) |
+
+Impacts and landings can buzz a phone or a connected controller. On a
+gamepad, feel the difference between a slide and the rough shoulder.
+Adjust the two vibration levels independently on supported devices.
 
 Tune shadows, reflections, particles, mirror detail, color assistance and
 the FPS limit in [Settings](docs/play.md#tune-the-view-and-sound).
@@ -247,7 +329,7 @@ https://github.com/user-attachments/assets/cfd877b3-9a11-4990-b6d5-edd8916a6e1e
   <em>Somebody called the inside line a little late.</em>
 </p>
 
-Pass the rings in order. **First across the final line wins.** Recovering
+In **Circuit**, pass the rings in order. **First across the final line wins.** Recovering
 costs only the time it takes to get back on the road. Bumps and drift points
 earn bragging rights. In a time trial you can chase your own best ghost.
 
@@ -255,7 +337,8 @@ earn bragging rights. In a time trial you can chase your own best ghost.
 | :---: | :---: |
 | [![After placing second, Lotus watches Sprout approach the line](docs/media/spectate.jpg)](docs/media/spectate.jpg) | [![The ten finishers, with the local driver highlighted in gold](docs/media/results.jpg)](docs/media/results.jpg) |
 
-Finish early and **spectate** the drivers still racing. Watch the best
+Finish early and **spectate** the drivers still racing. **Auto** follows
+close battles, overtakes and impacts. Watch the best
 shunt, jump, fall or photo finish in the **Highlights** reel. **Podium &
 bill** tells you who kept hitting you across rematches. The damage
 estimate is for laughs.
@@ -266,6 +349,20 @@ estimate is for laughs.
 
 The host chooses **Back to room** to keep the same friends and invite code.
 Swap cars, choose another circuit and ready up again.
+
+## Keep the crash
+
+**Crash Court** gives every racing seat a vote. Watch the impact and pick
+a driver or call it a racing incident. The verdict leaves the standings alone.
+
+| **Replay Studio** · Fly around the cars | **Portrait clips** · Frame the impact |
+| :---: | :---: |
+| [![A camera path with two keyframes](docs/media/studio-path-v07.jpg)](docs/replays.md#set-a-camera-path) | [![Preparing a vertical export in the Studio](docs/media/studio-save-v07.jpg)](docs/replays.md#export-a-clip) |
+
+[Replay Studio](docs/replays.md#replay-studio) lets you step through a hit,
+light a photo, fly the camera along a path or watch a crash compilation.
+Native desktop builds can save a **silent AVI** in widescreen or vertical
+9:16. Keep the game replay for the horns and engine sounds.
 
 ## Ghost challenge
 
@@ -287,9 +384,9 @@ Recordings include driver names and any custom course. Voice stays out.
 
 ## Full trailer
 
-**9 minutes 18 seconds · 144 chapters in the 900p download.** Every
-scene from the original trailer and *Friendship Destroyer* plays in order.
-Scrub to **6:40** for *No Insurance*.
+Start with **9m 18s** of racing through *No Insurance*. Every scene from
+the original trailer and *Friendship Destroyer* plays in order. Continue
+with [Wrong Way!](#watch-the-trailer) for the next four minutes.
 
 https://github.com/user-attachments/assets/1325e232-c734-4ad5-ac5e-c92becb20707
 
@@ -321,28 +418,35 @@ https://github.com/user-attachments/assets/1325e232-c734-4ad5-ac5e-c92becb20707
 | 8:55 | A long fall, big air, a photo finish and a claim |
 | 9:09 | Chase Bean over Swiss Cheese |
 
-[Watch individual chapters in higher resolution](docs/trailer.md) ·
-[Download the complete 900p trailer (MP4, 703 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Trailer-v0.6.0.mp4) ·
+**Next up** · [Wrong Way!](docs/trailer.md#wrong-way) ·
+[Watch the earlier chapters in higher resolution](docs/trailer.md#no-insurance) ·
+[Download the v0.6.0 trailer (900p MP4, 703 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/Trailer-v0.6.0.mp4) ·
 [Watch the circuit tour](docs/circuits.md#watch-the-circuit-tour)
+
+<details>
+<summary><strong>Watch No Insurance on its own (2m 38s)</strong></summary>
+
+https://github.com/user-attachments/assets/8c168eb0-933a-4dd9-b4d7-1ac03b1524d6
+
+</details>
 
 ## Build and host
 
 [![Game and server checks](https://github.com/slimmy-drift/slimy-drift/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/slimmy-drift/slimy-drift/actions/workflows/ci.yml)
 
 Open [project.godot](project.godot) in standard **Godot 4.7.2** and press
-**F5**. For local multiplayer, run the room server with **Go 1.26+**.
+**F5**. To test online rooms locally, run the room server with **Go 1.26+**.
 
 ```sh
 go -C server run .
 ```
 
 Open two clients, choose **Play online**, enter `localhost` and share the
-room code. To host elsewhere, use the [deployment guide](docs/deployment.md)
-and the matching Linux server for
-[x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-server-linux-x86_64.tar.gz)
-or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.6.0/SlimmyDrift-v0.6.0-server-linux-arm64.tar.gz).
-Version 0.6.0 uses [protocol v6](docs/protocol.md).
+room code. The v0.7.0 server speaks [protocol 7](docs/protocol.md).
+For remote play, follow the [hosting guide](docs/deployment.md) using a
+matching server and secure WebSocket address.
 
+- See [the gameplay audit](docs/audit.md) for compatibility, edge cases and hardware checks.
 - Read the [player guide](docs/play.md) for racing tips, controls and rematches.
 - Run `python tools/project.py check` or see the [build guide](docs/builds.md)
   for platform exports and GitHub Releases.

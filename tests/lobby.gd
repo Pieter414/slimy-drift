@@ -4,6 +4,7 @@ extends SceneTree
 
 const Session := preload("res://client/network/game_session.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Rules := preload("res://client/game/rules.gd")
 
 var _lobby: Control
 var _local: Session
@@ -182,6 +183,22 @@ func _crew_setup(ready: Button) -> bool:
 	var next: Button = _lobby._mode.get_node("Next")
 	await _press(next)
 	if not await _until("pair mode", func(): return _local.mode == "pairs" and _guest.mode == "pairs"):
+		return false
+	var previous := _local.options.duplicate()
+	_local.set_options(previous.merged({"event": "arena", "mods": Rules.BLIND_DRIVER}, true))
+	if not await _until("two seats on a single platform car", func(): return _local.options.event == "arena"):
+		return false
+	if not _lobby._adaptive.disabled or not _lobby._start_button.disabled or not _lobby._hint.text.contains("Add a bot"):
+		_fail("shared grid needs another car and cannot use circuit catch-up")
+		return false
+	await _press(_lobby._rules)
+	var platform: Control = _lobby._page
+	if platform._swap.visible or platform._cards[13].disabled:
+		_fail("blind steering is separate from lap handoffs")
+		return false
+	await _press(platform._cancel)
+	_local.set_options(previous)
+	if not await _until("circuit returns", func(): return _local.options.event == "" and not _lobby._adaptive.disabled):
 		return false
 	await _press(_lobby._rules)
 	var rules: Control = _lobby._page

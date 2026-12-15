@@ -45,7 +45,7 @@ func shell() -> void:
 		_end_cap(d.tail, s, Vector3.BACK)
 		_arch(d.wheel_z.x, s)
 		_arch(d.wheel_z.y, s)
-		if d.id not in ["skiff", "derby", "winch", "bus", "sundae"]:
+		if d.id not in ["skiff", "derby", "winch", "bus", "sundae", "trans", "metro", "angkot", "medic"]:
 			_door(s)
 		if d.id != "skiff":
 			_side_details(s)
@@ -146,7 +146,7 @@ func _arch(axle: float, s: float) -> void:
 	var a: Vector3
 	var b: Vector3
 	var c: Vector3
-	var wide := d.id in ["sprint", "bison", "tofu", "pip", "winch", "rsr", "bus"]
+	var wide := d.id in ["sprint", "bison", "tofu", "pip", "winch", "rsr", "bus", "safari", "trans", "metro"]
 	for i in 11:
 		var radial := Vector3(0, sin(PI * i / 10.0), -cos(PI * i / 10.0))
 		var start := Vector3(0, d.radius, axle) + radial * (d.radius + 0.04)

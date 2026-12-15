@@ -9,9 +9,19 @@ const RECOVER := 32
 const ALL := GAS | BRAKE | LEFT | RIGHT | DRIFT | RECOVER
 const BITS := [GAS, BRAKE, LEFT, RIGHT, DRIFT, RECOVER]
 const LABELS := ["Gas", "Brake", "Left", "Right", "Drift", "Recover"]
-const MODES := ["classic", "pairs", "trios"]
+const MODES := ["classic", "pairs", "trios", "guided", "guided3"]
 const MAX_CARS := 10
 const MAX_PLAYERS := MAX_CARS * 2
+
+
+static func guided(mode: String) -> bool:
+	return mode in ["guided", "guided3"]
+
+
+static func mode_name(mode: String) -> String:
+	if guided(mode):
+		return "Blind pairs" if mode == "guided" else "Blind trios"
+	return mode.capitalize()
 
 
 static func label(mask: int) -> String:
@@ -38,7 +48,7 @@ static func sizes(mode: String, count: int) -> Array:
 		var amount := 2
 		if mode == "classic" or count == 1:
 			amount = 1
-		elif count == 3 or (mode == "trios" and count % 3 == 0):
+		elif count == 3 or (mode in ["trios", "guided3"] and count % 3 == 0):
 			amount = 3
 		groups.append(amount)
 		count -= amount
@@ -55,7 +65,8 @@ static func valid(mode: String, assignments: Array) -> bool:
 		if (
 			a is not Dictionary or a.get("id") is not int or a.get("team") is not int
 			or a.get("controls") is not int or a.id < 1 or a.id > MAX_PLAYERS or a.id in captains
-			or a.controls < 1 or a.controls > ALL
+			or a.controls < 0 or a.controls > ALL
+			or (guided(mode) and a.controls != (ALL if a.id == a.team else 0))
 		):
 			return false
 		captains[a.id] = a.team
@@ -75,7 +86,7 @@ static func valid(mode: String, assignments: Array) -> bool:
 			for bit in BITS:
 				if mask & bit:
 					buttons += 1
-			if buttons * count != BITS.size():
+			if not guided(mode) and buttons * count != BITS.size():
 				return false
 			assigned |= mask
 		if assigned != ALL:
@@ -105,6 +116,9 @@ static func effective(players: Array, seat: int) -> int:
 		if p.id == seat:
 			mask = controls
 	if seat not in active:
+		return 0
+	# A zero-action navigator can call turns but never inherits the wheel.
+	if mask == 0:
 		return 0
 	active.sort()
 	var index := 0

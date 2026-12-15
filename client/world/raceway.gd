@@ -35,6 +35,16 @@ const PALETTES := {
 	"kitchen": ["64404b", "ff3464", "fea84a"],
 	"port": ["344458", "ffb927", "307ca9"],
 	"junction": ["232256", "13e9fc", "771d88"],
+	"himalaya": ["465a81", "ef4a59", "f7edff"],
+	"shibuya": ["171837", "ff276f", "332964"],
+	"bath": ["314d82", "fd4383", "31d9ea"],
+	"airport": ["343745", "ffb928", "a7959f"],
+	"wall": ["594347", "ed4436", "c78d59"],
+	"build": ["484757", "ffba26", "d66332"],
+	"bedroom": ["493f69", "ff474d", "f69b42"],
+	"orbit": ["201842", "8efff6", "823ec5"],
+	"stone": ["513b47", "f97c32", "f4ad52"],
+	"dino": ["3f4a58", "b1eb29", "5d9e34"],
 }
 
 var _path: Path
@@ -64,6 +74,8 @@ func build(scene: Scenery) -> ShaderMaterial:
 		_landing_markers(index)
 		_cut_stripes(index, 1, MINT)
 	for index in _path.ramps:
+		if _path.two_way:
+			_landing_markers(index, true)
 		_cut_stripes(index, -1, YELLOW)
 	_start(scene)
 	_road.attach(scene.root, "Road", false)
@@ -75,12 +87,13 @@ func _surface(scene: Scenery) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = ROAD
 	material.set_shader_parameter("half_width", _path.half_width)
+	material.set_shader_parameter("two_way", _path.two_way)
 	material.set_shader_parameter("lap_length", _path.count * 2.8)
 	material.set_shader_parameter("asphalt", _asphalt)
 	material.set_shader_parameter("curb", _stripe)
 	material.set_shader_parameter("desert", _path.id == "mesa")
-	material.set_shader_parameter("night", _path.id in ["grove", "neon", "aurora", "junction"])
-	material.set_shader_parameter("expressway", _path.id in ["neon", "junction"])
+	material.set_shader_parameter("night", _path.id in ["grove", "neon", "aurora", "junction", "shibuya", "orbit"])
+	material.set_shader_parameter("expressway", _path.id in ["neon", "junction", "shibuya", "orbit"])
 	var vertices := SurfaceTool.new()
 	vertices.begin(Mesh.PRIMITIVE_TRIANGLES)
 	vertices.set_material(material)
@@ -101,7 +114,7 @@ func _surface(scene: Scenery) -> void:
 				vertices.set_uv(Vector2(x, edge * 2.8))
 				var coat := float(step + corner % 2) if step >= 0 else surface
 				if landing >= 0:
-					coat = -3.0 - landing - corner % 2
+					coat = float(Path.LANDING_MARKS - landing - corner % 2) if _path.two_way else -3.0 - landing - corner % 2
 				vertices.set_uv2(Vector2(_path.bend(edge), coat))
 				vertices.add_vertex(_path.at(edge, x))
 	vertices.generate_normals()
@@ -135,17 +148,22 @@ func _edge(scene: Scenery, i: int, side: int) -> void:
 		if _path.custom and not _path.fits(p, 1.4):
 			return
 		scene.place(key, p, 1, atan2(back.x, back.z))
+		if _path.two_way:
+			# A left turn becomes a right turn for oncoming traffic.
+			var other := &"RightTurn" if side > 0 else &"LeftTurn"
+			scene.place(other, p - back.normalized() * .22, 1, atan2(-back.x, -back.z))
 		var brace := _path.at(i, (w + Path.SHOULDER - .4) * side, -.43)
 		_road.beam(p + Vector3.DOWN, brace, .23, .23, INK)
 
 
 ## The landing deck is hidden by the takeoff until the car reaches the
 ## lip. Light the two outside corners so the driver can line up earlier.
-func _landing_markers(index: int) -> void:
-	var right := _path.right[index]
-	var basis := Basis(right, Vector3.UP, -_path.forward(index))
+func _landing_markers(index: int, opposite := false) -> void:
+	var direction := -1 if opposite else 1
+	var right := _path.right[index] * direction
+	var basis := Basis(right, Vector3.UP, -_path.forward(index) * direction)
 	for side: int in [-1, 1]:
-		var foot := _path.at(index, (_path.half_width + Path.SHOULDER + 1.7) * side)
+		var foot := _path.at(index, (_path.half_width + Path.SHOULDER + 1.7) * side * direction)
 		var brace := foot - right * side * 2.7 + Vector3.DOWN * 2.2
 		_road.beam(foot, brace, .45, .48, INK)
 		_paint.box(foot + Vector3.UP * 4.0, Vector3(.55, 8.4, .55), INK, basis)
@@ -266,3 +284,9 @@ func _start(scene: Scenery) -> void:
 		logo.rotation.y = PI
 	logo.modulate = WHITE
 	scene.root.add_child(logo)
+	if _path.two_way:
+		var other := logo.duplicate() as Label3D
+		other.name = "OppositeFinish"
+		other.position.z = -logo.position.z
+		other.rotation.y = PI - logo.rotation.y
+		scene.root.add_child(other)

@@ -31,11 +31,17 @@ var _tumble := Quaternion.IDENTITY
 var _flying := false
 var _flight_time := 0.0
 var _surprise := 0.0
+var _dizzy := 0.
+var _joy := 0.
+var _wince := 0.
 
 
-static func prepare_mesh(model: String) -> void:
-	if not _meshes.has(model):
+static func prepare_mesh(model: String, stock: ArrayMesh = null) -> ArrayMesh:
+	if stock:
+		_meshes[model] = stock
+	elif not _meshes.has(model):
 		_meshes[model] = JellyMesh.new().make(model)
+	return _meshes[model]
 
 
 static func _outfit(model: String, style: int) -> ArrayMesh:
@@ -81,6 +87,9 @@ func reset_motion() -> void:
 	_arms = Vector2.ZERO
 	_arms_v = Vector2.ZERO
 	_surprise = 0.
+	_dizzy = 0.
+	_joy = 0.
+	_wince = 0.
 	transform = Transform3D(Basis(Vector3.UP, _yaw), _mount)
 
 
@@ -90,6 +99,7 @@ func crash(strength: float, impulse: Vector3) -> void:
 	_surprise = maxf(_surprise, strength)
 	if strength < 0.37:
 		return
+	_dizzy = maxf(_dizzy, strength)
 	var axis := Vector3(-impulse.z, 0.21 + _phase * 0.25, impulse.x).normalized()
 	if _flying:
 		# Secondary impacts can throw the spin off axis, but cannot keep
@@ -155,6 +165,15 @@ func animate(delta: float, force: Vector3, speed: float, slip: float, height: fl
 	var crown := yaw.inverse() * (_tip - _head) + Vector3.UP * 0.024 * sin(5.7 * _time)
 	var blink := smoothstep(0.012, 0.099, absf(fmod(_time + _phase, 3.32 + 0.28 * _phase) - 2.28))
 	var mouth := 0.714 + 0.2 * sin(3.52 * _time) + 0.48 * speed + 0.414 * _surprise
+	_dizzy = maxf(0., _dizzy - delta * .47)
+	var calm := 1. - smoothstep(.06, .61, _surprise)
+	var slide := smoothstep(.24, .82, absf(slip)) * smoothstep(.22, .88, speed)
+	_wince = move_toward(_wince, calm * smoothstep(.023, .091, -force.z), delta * 7.)
+	_joy = move_toward(_joy, slide * calm * (1. - _wince), delta * 4.5)
+	var wobble := sin(_time * 21.) * _dizzy
+	_skin.set_shader_parameter("reaction", Vector4(_joy, _wince, wobble, clampf(slip, -1., 1.)))
+	blink *= 1. - .76 * maxf(_joy, _wince)
+	mouth += _joy * .29 - _wince * .52
 	_skin.set_shader_parameter("sway", Vector2(bend.x, bend.z).limit_length(0.62))
 	_skin.set_shader_parameter("detached", smoothstep(0.035, 0.33, _offset.y))
 	_skin.set_shader_parameter("stretch", clampf(1.0 + _head.y, 0.5, 1.55))

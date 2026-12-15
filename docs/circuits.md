@@ -1,15 +1,55 @@
 # Circuit guide
 
-[Six new circuits](#six-new-circuits) · [Compare all 18](#compare-the-routes) · [Build a track](#track-workshop) · [Soundtrack](#music-and-scenery)
+[Ten expert circuits](#ten-expert-circuits) · [Racing both ways](#racing-both-ways) · [Compare all 28](#compare-the-routes) · [Build a track](#track-workshop) · [Soundtrack](#music-and-scenery)
 
-[![The drone approaches the starting grid on Midnight Bayshore](media/bayshore.png)](#watch-the-circuit-tour)
+[![A 15-second flight over the ten new circuits from Himalayan Divorce to Dino Stampede](media/circuits-v07.webp)](trailer.md#wrong-way)
+
+Watch [Wrong Way](trailer.md#wrong-way) with sound or
+[fly over the original 18 circuits](#watch-the-circuit-tour).
 
 **First time on ice?** Learn to catch a slide on the wide turns of
 Tidepool Bay. For a bumper fight, try Bali Breakers and its 17 turns
 sharper than a right angle. For a game of chicken with a train, bring
 a friend to Swiss Cheese.
 
-## Six new circuits
+## Ten expert circuits
+
+Pick any of these for six open gaps, two shortcut decks and five moving
+hazards per lap. Each jump has a separate recovery ring. Learn the line in
+a time trial, then add rivals to bring the hazards to life. The previews
+open at full size.
+
+| **Himalayan Divorce** | **Shibuya Meltdown** |
+| :---: | :---: |
+| [![Snowy gorge below a gold-topped shrine](../client/world/previews/himalaya.png)](../client/world/previews/himalaya.png) | [![Neon skyline and a smiling slime above the scramble crossing](../client/world/previews/shibuya.png)](../client/world/previews/shibuya.png) |
+| Hold a straight line towards the stupa. Five snowball crossings stand between you and the finish. | Count three cars at each crossing. The train in the middle sector takes up more of the road. |
+| **Bathroom Breakdown** | **Airport Anxiety** |
+| [![A bath full of foam and a giant rubber duck](../client/world/previews/bath.png)](../client/world/previews/bath.png) | [![Passengers on final approach over a sunset runway](../client/world/previews/airport.png)](../client/world/previews/airport.png) |
+| Soap moves across your lane in packs. Watch the two spinning brushes and the striped bath ball. | Follow the runway lights, then dodge the luggage trains. The loose wheel crosses much faster than the carts. |
+| **Great Wall of Pain** | **Construction Chaos** |
+| [![Guard tower and an open-sided cliff road in the mountains](../client/world/previews/wall.png)](../client/world/previews/wall.png) | [![Crane above a climbing road between unfinished towers](../client/world/previews/build.png)](../client/world/previews/build.png) |
+| Fall into the rhythm of the turns between the watchtowers. The swinging lantern and three rockslides can knock you out of it. | Keep a clear line past the traffic carrying oil drums. Two spinning loads and a wrecking ball sweep the road. |
+| **Bedroom Grand Prix** | **Orbital Mistake** |
+| [![A teddy bear watching the road over the toybox](../client/world/previews/bedroom.png)](../client/world/previews/bedroom.png) | [![A suspended road above the rings of a planet](../client/world/previews/orbit.png)](../client/world/previews/orbit.png) |
+| Take a breather between the toy blocks and the fans. There are 24 turns sharper than a right angle. | Gravity changes every six seconds with hazards enabled. Aqua arrows point up for more airtime. They flash before a change and stay lit if you choose Low Gravity. |
+| **Stone Age Shakeup** | **Dino Stampede** |
+| [![Mammoth and calf at a rocky gap in a sunlit canyon](../client/world/previews/stone.png)](../client/world/previews/stone.png) | [![Two dinosaurs over a water-filled ravine](../client/world/previews/dino.png)](../client/world/previews/dino.png) |
+| Save your widest drift for after the mammoths. Watch both crossings for a third member of the herd. | Point at the far bank before you take off. Three raptor crossings and two rolling eggs guard the narrowest road. |
+
+## Racing both ways
+
+**Reverse Circuit** sends the entire grid the other way. In **Wrong Way**,
+opponents share the road in both directions. Follow the arrows on your
+side of the centre line and aim at your highlighted ring. You can cross
+the line into oncoming traffic at any time.
+
+**Double Back** needs at least two laps. The finish is also the turnaround,
+so keep an eye on your mirror. The paired routes put a launch ramp on both
+sides of every gap, with both drivers jumping over the same hole. Moving
+bridges stay closed and become crossings instead. These changes also
+apply to shared Workshop tracks.
+
+## The six hazard circuits from v0.6
 
 Each has five permanent jumps, two shortcuts and moving hazards in
 both directions. Learn the racing line in a solo time trial first.
@@ -38,6 +78,8 @@ to go out. At red and white X signs, look both ways for moving obstacles.
 
 ## Watch the circuit tour
 
+[![The drone approaches the starting grid on Midnight Bayshore](media/bayshore.png)](media/bayshore.png)
+
 The full v0.6 tour pairs all 18 circuits with their songs. Jump to
 **1:14** to start at Swiss Cheese.
 
@@ -61,7 +103,7 @@ https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 ## Compare the routes
 
 Open **Race rules → Reverse Circuit** for a second version of each
-circuit. All 18 have ramps facing the new direction of travel, landing
+circuit. All 28 have ramps facing the new direction of travel, landing
 zones and checkpoints in the new order. A jump warning shows the speed
 needed for your current car. Brake before the bend and start building
 speed again before the climb.
@@ -90,9 +132,20 @@ speed again before the climb.
 | [Kitchen Disaster](../client/world/previews/kitchen.png) | 8.5 m | 5 | 105 m | 177 m | 35 | 19 |
 | [Port Panic](../client/world/previews/port.png) | 8.2 m | 5 | 119 m | 162 m | 35 | 18 |
 | [Spaghetti Junction](../client/world/previews/junction.png) | 8.6 m | 5 | 90 m | 167 m | 34 | 19 |
+| [Himalayan Divorce](../client/world/previews/himalaya.png) | 8.12 m | 6 | 145 m | 248 m | 39 | 22 |
+| [Shibuya Meltdown](../client/world/previews/shibuya.png) | 8.16 m | 6 | 139 m | 248 m | 39 | 22 |
+| [Bathroom Breakdown](../client/world/previews/bath.png) | 8.10 m | 6 | 141 m | 249 m | 38 | 22 |
+| [Airport Anxiety](../client/world/previews/airport.png) | 8.16 m | 6 | 145 m | 248 m | 38 | 22 |
+| [Great Wall of Pain](../client/world/previews/wall.png) | 8.02 m | 6 | 142 m | 247 m | 39 | 22 |
+| [Construction Chaos](../client/world/previews/build.png) | 8.06 m | 6 | 144 m | 248 m | 38 | 23 |
+| [Bedroom Grand Prix](../client/world/previews/bedroom.png) | 8.18 m | 6 | 143 m | 248 m | 39 | 24 |
+| [Orbital Mistake](../client/world/previews/orbit.png) | 8.04 m | 6 | 165 m | 248 m | 38 | 24 |
+| [Stone Age Shakeup](../client/world/previews/stone.png) | 8.08 m | 6 | 141 m | 249 m | 39 | 23 |
+| [Dino Stampede](../client/world/previews/dino.png) | 8.00 m | 6 | 175 m | 248 m | 38 | 22 |
 
 The [track generator](../tools/generate_tracks.py) compares each of the
-15 later circuits against all three originals. It measures paved width
+25 later circuits against the three originals. The newest ten also have
+to beat every earlier circuit on all six measures. It measures paved width
 without the shoulders, elevation without ramp lips and individual corner
 arcs before smoothing. It also checks the approach, landing, distance from
 checkpoints and clearance between neighboring stretches of road. These
@@ -165,6 +218,16 @@ the [composer](../tools/compose.py) to regenerate them.
 | Kitchen Disaster | [Whisk Taker](../client/audio/kitchen.ogg) | Bouncing mallets and clattering percussion |
 | Port Panic | [Heavy Freight](../client/audio/port.ogg) | Low ship horns and metallic beats over a distorted bass |
 | Spaghetti Junction | [Unlimited Loops](../client/audio/junction.ogg) | Racing arcade arpeggios and little laser fills |
+| Himalayan Divorce | [Above the Bells](../client/audio/himalaya.ogg) | Floating reeds and a bamboo flute, punctuated by bells |
+| Shibuya Meltdown | [Crosswalk Confetti](../client/audio/shibuya.ogg) | A bright FM lead with a chattering arcade bass |
+| Bathroom Breakdown | [Squeaky Clean Getaway](../client/audio/bath.ogg) | Bubbles that pitch upwards as the notes fade |
+| Airport Anxiety | [Final Boarding Call](../client/audio/airport.ogg) | Two-note boarding chime over a swelling brass line |
+| Great Wall of Pain | [Lantern Runner](../client/audio/wall.ogg) | Bright plucked strings and drums answered by a bowed line |
+| Construction Chaos | [Hard Hat Shuffle](../client/audio/build.ogg) | Ringing metal on a distorted bass pulse |
+| Bedroom Grand Prix | [Do Not Wake the Bear](../client/audio/bedroom.ogg) | Tiny music-box tines, with a second melody an octave above |
+| Orbital Mistake | [Zero G, Six Seconds](../client/audio/orbit.ogg) | Long stereo arpeggios drifting across a low sustained note |
+| Stone Age Shakeup | [Rock Before Wheels](../client/audio/stone.ogg) | Hollow bone notes and a syncopated hand-drum pattern |
+| Dino Stampede | [Footprints in the Ferns](../client/audio/dino.ogg) | A growling lead and deep drum accents |
 
 ### Visual references
 

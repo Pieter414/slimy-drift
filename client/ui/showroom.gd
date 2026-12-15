@@ -4,12 +4,16 @@ const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Tyres := preload("res://client/vehicles/tyre_effects.gd")
+const Room := preload("res://client/ui/garage_scene.gd")
 const EYE := Vector3(4.45, 3.42, -5.6)
+const PREVIEW_ANGLES := {0: .74, 1: .13, 2: 1.73, 6: 1.796, 7: 2.461, 8: .90}
 var _world: Node3D
 var _car: Vehicle
 var _camera: Camera3D
 var _pivot: Node3D
 var _plinth := Node3D.new()
+var _decor := MeshInstance3D.new()
+var _room := -1
 var _dragging := false
 var _drag_speed := 0.0
 var _spinning := false
@@ -53,6 +57,9 @@ func _ready() -> void:
 	_disc(2.66, 0.09, -0.045, Color("fff1dd"))
 	_disc(2.54, 0.035, -0.01, Color("a7acfa"))
 	_disc(2.48, 0.03, 0.003, Color("827ed0"))
+	_decor.rotation.y = atan2(EYE.x, EYE.z)
+	_decor.scale = Vector3(1.68, 1.26, 1.)
+	_plinth.add_child(_decor)
 	_pivot = Node3D.new()
 	_world.add_child(_pivot)
 	resized.connect(_frame_vehicle)
@@ -86,6 +93,7 @@ func _light(angles: Vector3, tint: Color, power: float) -> void:
 
 func display(turn := false, car: Dictionary = {}) -> void:
 	_editing = -1
+	scenery(Profile.garage_scene)
 	_spinning = turn
 	_replace_car(car)
 	_frame_vehicle()
@@ -94,6 +102,16 @@ func display(turn := false, car: Dictionary = {}) -> void:
 	_car.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(
 		_car, "scale", Vector3.ONE, 0.32
 	)
+
+
+func scenery(id: int) -> void:
+	if id != _room:
+		_room = id
+		var palette: Array = Room.PALETTES[id]
+		for i in palette.size():
+			_plinth.get_child(i).mesh.material.albedo_color = Color(palette[i])
+		_decor.mesh = Room.pieces(id) if id else null
+	_decor.visible = id != 0 and _editing != 1
 
 
 ## Frame the whole turntable, including roof props and custom hats. Use
@@ -139,8 +157,16 @@ func preview(style: int, tab: int) -> void:
 	if tab != _editing:
 		_drag_speed = 0
 		_dragging = false
-		_pivot.rotation.y = [.74, .13, 1.73][tab]
+		_pivot.rotation.y = PREVIEW_ANGLES[tab]
+	elif tab == 8 and ((_car._style ^ style) & ~Style.STICKER_BITS) == 0:
+		# Dragging the placement pad updates uniforms without replacing
+		# the preview car, its suspension state or its shader material.
+		_car._style = style
+		_car._paint.set_shader_parameter("sticker", Style.read(style, "decal"))
+		_car._paint.set_shader_parameter("sticker_offset", Style.offset(style) * Vector2(.143, .088))
+		return
 	_editing = tab
+	_decor.visible = _room != 0 and tab != 1
 	_replace_car({"car": Profile.model, "paint": Profile.paint, "style": style})
 	_frame_vehicle()
 	if tab == 1:
@@ -176,10 +202,10 @@ func _preview_tyres(style: int) -> void:
 	var strip := PlaneMesh.new()
 	strip.size = Vector2(.22, 1.12)
 	strip.material = material
-	for i in (1 if _car._spec.wheel_count == 3 else 2):
+	for i in (1 if _car._spec.id == "peel" else 2):
 		var mark := MeshInstance3D.new()
 		mark.mesh = strip
-		var wheel := _car._spec.wheel(2 if i == 0 else _car._spec.wheel_count - 1)
+		var wheel := _car._spec.rear_wheel(i)
 		mark.position = Vector3(wheel.x, .008, wheel.z + .38)
 		_car.add_child(mark)
 

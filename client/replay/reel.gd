@@ -2,6 +2,60 @@ extends RefCounted
 ## A deterministic edit of the same bounded tape for all drivers. Scan
 ## raw rows without allocating a world or advancing the simulation.
 const Rules := preload("res://client/game/rules.gd")
+const CRASH_LIMIT := 5
+const SPACING_MS := 3150
+
+
+## Comedic cuts favor the car sent flying. Near misses and quiet tapes
+## stay quiet. Compare row changes so a long tumble gets one nomination.
+static func crashes(tape: RefCounted) -> Array[Dictionary]:
+	var shots: Array[Dictionary] = []
+	if tape.frames < 2:
+		return shots
+	if tape.highlight_ms >= 0:
+		_nominate(shots, tape.highlight_id, tape.highlight_ms, 350, "PILE-UP")
+	var raw: PackedByteArray = tape._raw
+	var stride: int = tape._stride
+	var recent := {}
+	for i in range(1, tape.frames):
+		var row := i * stride
+		var ms := raw.decode_u32(row)
+		if ms - raw.decode_u32(row - stride) > 350:
+			recent.clear()
+			continue
+		for j in tape.players.size():
+			var p: int = row + tape.ROW + j * tape.CAR
+			var prev := p - stride
+			var id: int = tape.players[j].id
+			var fall := raw.decode_u16(p + 18) > 0 and raw.decode_u16(prev + 18) == 0
+			var flip := absi(raw.decode_s16(p + 58)) > 7100 and absi(raw.decode_s16(prev + 58)) <= 7100
+			var wheel := raw[p + 46] != 0 and raw[prev + 46] == 0
+			var force := raw[p + 20]
+			if force > 87 and force > raw[prev + 20] + 33 and not fall:
+				recent[id] = ms
+				_nominate(shots, id, ms, force, "BIG HIT")
+			if not (wheel or flip or fall):
+				continue
+			var hit: int = recent.get(id, -5000)
+			var chained := ms - hit < 1540
+			var score := (530 if wheel else 480 if flip else 265) + (180 if chained else 0) + force
+			var title := "LOOSE WHEEL" if wheel else "BARREL ROLL" if flip else "EXIT STAGE LEFT"
+			_nominate(shots, id, hit if chained else ms, score, title)
+	shots.sort_custom(func(a, b): return a.ms < b.ms)
+	return shots
+
+
+static func _nominate(shots: Array[Dictionary], id: int, ms: int, score: int, title: String) -> void:
+	for shot in shots:
+		if absi(shot.ms - ms) < SPACING_MS and score <= shot.score:
+			return
+	for i in range(shots.size() - 1, -1, -1):
+		if absi(shots[i].ms - ms) < SPACING_MS:
+			shots.remove_at(i)
+	shots.append({"ms": ms, "id": id, "score": score, "title": title})
+	shots.sort_custom(func(a, b): return a.score > b.score or (a.score == b.score and a.ms < b.ms))
+	if shots.size() > CRASH_LIMIT:
+		shots.pop_back()
 
 
 static func select(tape: RefCounted) -> Array[Dictionary]:

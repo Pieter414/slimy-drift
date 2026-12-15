@@ -7,6 +7,7 @@ uniform vec3 disc : source_color;
 uniform vec3 direction;
 uniform bool night;
 uniform bool aurora;
+uniform bool orbital;
 
 float sparkle(vec2 id) {
 	vec3 p = fract(vec3(id.xyx) * vec3(.1031, .1030, .0973));
@@ -40,7 +41,20 @@ void sky() {
 		float star = sparkle(floor(sky_uv));
 		float offset = length(fract(sky_uv) - 0.5);
 		float intensity = (1.0 - smoothstep(.015, .112, offset)) * step(.966, star);
-		tone += disc * intensity * smoothstep(.0, .22, EYEDIR.y);
+		tone += disc * intensity * (orbital ? 1. : smoothstep(.0, .22, EYEDIR.y));
+		if (orbital) {
+			float band = EYEDIR.x * .33 + EYEDIR.y * .78 - EYEDIR.z * .43;
+			vec2 cloud_uv = sky_uv * .19;
+			vec2 cell = floor(cloud_uv);
+			vec2 fade = smoothstep(vec2(0.), vec2(1.), fract(cloud_uv));
+			float cloud = mix(
+				mix(sparkle(cell), sparkle(cell + vec2(1., 0.)), fade.x),
+				mix(sparkle(cell + vec2(0., 1.)), sparkle(cell + vec2(1.)), fade.x),
+				fade.y);
+			float dust = exp(-7.0 * abs(band));
+			tone += vec3(.10,.03,.15) * dust * (.3 + .7 * cloud);
+			tone += vec3(.22,.64,.94) * dust * step(.67, cloud) * intensity;
+		}
 	}
 	tone = mix(tone, disc, 1.0 - smoothstep(size - .001, size, radius));
 	if (night && radius < size) {

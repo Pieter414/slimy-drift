@@ -20,6 +20,9 @@ var _tracing := false
 var _last := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _spec: Spec
 var missing_wheel := false
+var lost := 0
+var _vent: CPUParticles3D
+var _tyre_smoke := 1.
 
 
 func setup(spec: Spec, style := 0, density := 2) -> void:
@@ -95,6 +98,24 @@ func _add_emitters(color: int, density: int) -> void:
 		smoke.color_ramp = ramp
 		add_child(smoke)
 		_smoke.append(smoke)
+	_vent = CPUParticles3D.new()
+	_vent.emitting = false
+	_vent.mesh = puff
+	_vent.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_vent.position = spec_vent()
+	_vent.direction = Vector3(.22, 1., .43)
+	_vent.spread = 31.
+	_vent.gravity = Vector3(0., 2.6, .8)
+	_vent.initial_velocity_min = 1.16
+	_vent.initial_velocity_max = 2.55
+	_vent.amount = maxi(3, roundi(11 * fraction))
+	_vent.lifetime = .87
+	_vent.scale_amount_curve = growth
+	var fumes := Gradient.new()
+	fumes.offsets = PackedFloat32Array([0., .23, 1.])
+	fumes.colors = PackedColorArray([Color("313047ba"), Color("746587ad"), Color("d2addf00")])
+	_vent.color_ramp = fumes
+	add_child(_vent)
 	# A single reusable burst across the footprint on landing.
 	_dust = CPUParticles3D.new()
 	_dust.emitting = false
@@ -144,6 +165,24 @@ func cut() -> void:
 	_last_mark = -2.
 	for emitter in _smoke:
 		emitter.emitting = false
+	if _vent:
+		_vent.emitting = false
+
+
+func spec_vent() -> Vector3:
+	var p := _spec.hood_center
+	if _spec.id in ["trans", "metro", "papaya", "firenza", "bug", "rocket", "bull", "rsr"]:
+		p = Vector3(0., _spec.at(_spec.tail).z, _spec.tail)
+	return p + Vector3(-.34, .073, .05)
+
+
+func condition(wheel: int, hot: bool, wear: float, temperature: float) -> void:
+	_tyre_smoke = 1. + .26 * smoothstep(57., 95., wear) + .43 * smoothstep(62., 95., temperature)
+	if lost != wheel:
+		lost = wheel
+		_tracing = false
+	if _vent:
+		_vent.emitting = hot
 
 
 func crash(strength: float, impulse: Vector3) -> void:
@@ -166,13 +205,13 @@ func landing(power: float) -> void:
 
 
 func _rear(index: int) -> Vector3:
-	return _spec.wheel(2 if index == 0 else _spec.wheel_count - 1)
+	return _spec.rear_wheel(index)
 
 
 func _driven(index: int) -> bool:
-	if _spec.wheel_count == 3:
-		return index == 0 and not missing_wheel
-	return index == 0 or not missing_wheel
+	if _spec.id == "peel":
+		return index == 0 and not missing_wheel and lost < 3
+	return lost != index + 3 and (index == 0 or not missing_wheel)
 
 
 func animate(
@@ -184,6 +223,7 @@ func animate(
 		intensity = smoothstep(0.125, 0.71, absf(slip)) * smoothstep(2.6, 12.3, absf(speed))
 		if braking:
 			intensity = maxf(intensity, 0.68 * smoothstep(6.0, 17.0, absf(speed)))
+		intensity = minf(1.35, intensity * _tyre_smoke)
 	for i in _smoke.size():
 		var smoke := _smoke[i]
 		smoke.emitting = intensity > 0.052 and _driven(i)

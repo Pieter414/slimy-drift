@@ -13,7 +13,12 @@ services:
       MAX_CONNECTIONS: "${MAX_CONNECTIONS:-512}"
       MAX_ROOMS: "${MAX_ROOMS:-128}"
       ROOM_CAPACITY: "${ROOM_CAPACITY:-20}"
+      SERVER_REGION: "${SERVER_REGION:-}"
+      CLOUD_DIR: "${CLOUD_DIR-/data}"
+      CLOUD_LIMIT: "${CLOUD_LIMIT:-1024}"
       GOMEMLIMIT: 192MiB
+    volumes:
+      - slimmy-saves:/data
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -38,3 +43,6 @@ services:
       - ./deploy/nginx/local.conf:/etc/nginx/conf.d/default.conf:ro
       - ./deploy/nginx/locations.conf:/etc/nginx/slimmy-locations.conf:ro
       - ./build/web:/var/www/slimmy-drift:ro
+
+volumes:
+  slimmy-saves:

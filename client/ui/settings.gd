@@ -81,10 +81,15 @@ func _select(index: int) -> void:
 			if _feed and _feed.available():
 				_update_controls()
 		1:
-			_choice("Camera", "camera", ["Chase", "Close", "Wide"])
+			_choice("Camera", "camera", ["Chase", "Close", "Wide", "Cockpit"])
 			_toggle("Rear-view mirror", "mirror")
 			_choice("Mirror detail", "mirror_quality", ["Auto", "Low", "Balanced", "High"])
 			_slider("Steering", "sensitivity", 50, 150)
+			_choice("Countersteer", "countersteer", ["Standard", "Off", "Strong"])
+			_choice("Suspension", "suspension", ["Standard", "Soft", "Stiff"])
+			_choice("Transmission", "transmission", ["Automatic", "Manual"])
+			_info("Manual has five gears. Use %s / %s, click R3 / L3, or swipe up or down on gas. Return your thumb to its starting point between shifts. Brake to reverse in any gear." % [OS.get_keycode_string(Profile.keys.shift_up), OS.get_keycode_string(Profile.keys.shift_down)])
+			_info("Soft springs shift more weight into a bend. Stiff springs bounce higher with Bouncy Suspension. The teammate on gas chooses these settings for a shared car.")
 			_toggle("Camera shake", "shake")
 			_toggle("Best-time ghost", "show_ghost")
 			_toggle("Adaptive rivals", "adaptive")
@@ -92,7 +97,7 @@ func _select(index: int) -> void:
 		2:
 			%Controls.add_child(UI.label("Gamepad", 22, true))
 			_slider("Stick deadzone", "deadzone", 0, 45)
-			_slider("Vibration", "rumble")
+			_slider("Gamepad vibration", "rumble")
 			_gamepad_help()
 			%Controls.add_child(UI.label("Keyboard", 22, true))
 			for action in Profile.ACTIONS:
@@ -106,6 +111,8 @@ func _select(index: int) -> void:
 			_choice("Touch controls", "touch", ["Auto", "On", "Off"])
 			_choice("Layout", "mobile_control", MOBILE_TYPES)
 			_slider("Edge spacing", "touch_inset")
+			if Profile.handheld:
+				_slider("Impact vibration", "handheld_rumble")
 			%Controls.add_child(UI.button("Edit positions & sizes", _edit_touch, "Quiet", 48))
 			var preview := MobilePreview.new()
 			var row := _slider("Full turn", "gyro_lock", 12, 50, "°")
@@ -211,6 +218,7 @@ func _gamepad_help() -> void:
 		["Left stick / D-pad", "Steer or navigate"], ["RT / LT", "Gas / brake or reverse"],
 		["A", "Handbrake or select"], ["X / Y", "Camera / recover"],
 		["LB / RB", "Horn / look back"], ["D-pad up", "Hold to talk online"], ["Start / B", "Pause / back"],
+		["R3 / L3", "Shift up / down in Manual"],
 	]:
 		var line := UI.row()
 		line.add_child(UI.expand(UI.label(pair[0], 17, true, UI.PURPLE)))
@@ -361,11 +369,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _rebinding.is_empty() and event is InputEventKey and event.pressed:
 		get_viewport().set_input_as_handled()
+		if event.echo:
+			return
 		if event.keycode == KEY_ESCAPE:
 			_cancel_listen()
 		elif Profile.can_bind(event.keycode):
 			Profile.bind(_rebinding, event.keycode)
 			_select(_page)
+		elif is_instance_valid(_active_button):
+			_active_button.text = "Reserved key"
 	elif event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		back()

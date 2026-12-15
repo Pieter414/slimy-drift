@@ -68,6 +68,7 @@ func parseWorkshop(id string) *workshopPair {
 	if f == nil || r == nil {
 		return nil
 	}
+	pairDirections(f, r)
 	return &workshopPair{f, r}
 }
 

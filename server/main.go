@@ -65,9 +65,11 @@ func serve(ctx context.Context, cfg config, listener net.Listener) error {
 			// Catch up after brief scheduler stalls without an unbounded backlog.
 			for i := 0; i < 6 && !now.Before(next); i++ {
 				s.lobby.advance()
+				s.frames.Add(1)
 				next = next.Add(step)
 			}
 			if !now.Before(next) {
+				s.skips.Add(1)
 				next = now.Add(step)
 			}
 		case now := <-sweep.C:

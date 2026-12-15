@@ -24,6 +24,7 @@ class Team:
 var revision: int
 var editable: bool
 var _mode: String
+var _relay := false
 var _people := {}
 var _teams: Array[Team] = []
 var _initial: Array
@@ -41,7 +42,8 @@ func _ready() -> void:
 	%Save.pressed.connect(_save)
 
 
-func open(players: Array, mode: String, version: int, host: bool) -> void:
+func open(players: Array, mode: String, version: int, host: bool, relay := false) -> void:
+	_relay = relay
 	editable = host
 	revision = version
 	_mode = mode
@@ -54,7 +56,7 @@ func open(players: Array, mode: String, version: int, host: bool) -> void:
 	for car in Crew.cars(players):
 		_add_team(car)
 	_initial = _assignments()
-	%Mode.text = mode.capitalize()
+	%Mode.text = Crew.mode_name(mode)
 	%Cancel.text = "Cancel" if host else "Done"
 	%Save.visible = host
 	var single := _teams.size() == 1
@@ -110,7 +112,8 @@ func _add_team(car: Dictionary) -> void:
 		for bit in Crew.BITS:
 			if _people[id].controls & bit:
 				seat.actions.append(bit)
-		for column in seat.actions.size() + 1:
+		var columns := 1 if _relay or Crew.guided(_mode) else seat.actions.size() + 1
+		for column in columns:
 			var button := UI.button("", _pick.bind(seat, column), "Quiet", 54)
 			button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			button.add_theme_font_size_override("font_size", 16)
@@ -149,7 +152,11 @@ func _pick(seat: Seat, column: int) -> void:
 
 
 func _display() -> void:
-	if not editable:
+	if _relay and not _selected:
+		%Hint.text = "The captain drives first. All controls pass every two rings." + (" Swap names to change captains." if editable else "")
+	elif Crew.guided(_mode) and not _selected:
+		%Hint.text = "Driver has a tiny view and all controls. Guides see the map. " + ("Swap names to change roles." if editable else "")
+	elif not editable:
 		%Hint.text = "Captains choose the cars. The host assigns seats and controls."
 	elif not _selected:
 		%Hint.text = "Swap two names to change seats, or trade two controls in the same car."
@@ -176,6 +183,10 @@ func _display() -> void:
 func _display_seat(seat: Seat) -> void:
 	var person: String = _people[seat.id].name
 	var role := "Captain" if seat.captain else "Co-driver"
+	if _relay:
+		role = "First driver" if seat.captain else "Relay driver"
+	elif Crew.guided(_mode):
+		role = "Blind driver · all controls" if seat.captain else "Navigator · call turns"
 	if _people[seat.id].local:
 		role = "You · " + role
 	seat.buttons[0].add_theme_font_size_override("font_size", 15 if person.length() > 14 else 16)

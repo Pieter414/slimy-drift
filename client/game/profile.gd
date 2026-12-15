@@ -14,10 +14,12 @@ const RESOLUTIONS := [0.65, 0.80, 1.0]
 const DEFAULT_KEYS := {
 	"gas": KEY_W, "brake": KEY_S, "left": KEY_A, "right": KEY_D,
 	"drift": KEY_SPACE, "reset": KEY_R, "camera": KEY_C, "rear": KEY_Q, "horn": KEY_H, "talk": KEY_V,
+	"shift_up": KEY_E, "shift_down": KEY_Z,
 }
 const ACTIONS := {
 	"gas": "Accelerate", "brake": "Brake / reverse", "left": "Steer left", "right": "Steer right",
 	"drift": "Handbrake", "reset": "Recover car", "camera": "Camera", "rear": "Look back", "horn": "Horn", "talk": "Push to talk",
+	"shift_up": "Shift up", "shift_down": "Shift down",
 }
 
 var driver_name := ""
@@ -27,12 +29,13 @@ var share_license := false
 var model := "grt"
 var paint := 0
 var career := Career.new()
+var garage_scene := 0
 var _styles: Dictionary[String, int] = {}
 var style: int:
 	get:
 		return style_for(model)
 	set(value):
-		_styles[model] = career.wearable(value)
+		_styles[model] = career.wearable(value, model)
 var track := "tide"
 var circuits: Array[String] = []
 var draft := ""
@@ -47,6 +50,8 @@ var reflections := 0
 var particles := 0
 var mirror_quality := 0
 var rumble := 65
+var handheld_rumble := 65
+var handheld := detect_handheld()
 var palette := 0
 var resolution := 2
 var auto_resolution := OS.has_feature("mobile") or OS.has_feature("web")
@@ -71,6 +76,9 @@ var gyro_lock := 28
 # Recenter for the current hold. A new session starts level again.
 var gyro_center := 0.0
 var sensitivity := 100
+var transmission := 0
+var countersteer := 0
+var suspension := 0
 var deadzone := 13
 var master := 80
 var music := 45
@@ -90,11 +98,13 @@ var _sample_time := 0
 
 # Bounds also describe the on-disk settings schema. Unknown entries survive upgrades.
 const LIMITS := {
+	"garage_scene": [0, 3],
 	"license_title": [0, 7], "license_color": [0, 4], "paint": [0, 8], "laps": [1, 5], "rivals": [0, Crew.MAX_CARS - 1], "difficulty": [0, 2],
 	"shadows": [0, 3], "reflections": [0, 3], "particles": [0, 3], "mirror_quality": [0, 3],
-	"rumble": [0, 100], "palette": [0, 4], "quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
-	"camera": [0, 2], "touch": [0, 2], "sensitivity": [50, 150], "deadzone": [0, 45],
+	"rumble": [0, 100], "handheld_rumble": [0, 100], "palette": [0, 4], "quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
+	"camera": [0, 3], "touch": [0, 2], "sensitivity": [50, 150], "deadzone": [0, 45],
 	"mobile_control": [0, 4], "touch_inset": [0, 100], "gyro_lock": [12, 50],
+	"transmission": [0, 1], "countersteer": [0, 2], "suspension": [0, 2],
 	"voice_mode": [0, 2], "voice_level": [0, 100], "master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
 }
 const TOGGLES := [
@@ -165,7 +175,7 @@ func _ready() -> void:
 	for car: String in Data.cars:
 		var choice: Variant = _saved.get_value("styles", car, 0)
 		if choice is int and choice:
-			_styles[car] = career.wearable(choice)
+			_styles[car] = career.wearable(choice, car)
 	get_tree().node_added.connect(_configure_view)
 	apply_graphics()
 
@@ -184,7 +194,7 @@ func apply_graphics() -> void:
 	_applying = true
 	Engine.max_fps = FPS_LIMITS[frame_limit]
 	var viewport := get_viewport()
-	_scaler.reset(RESOLUTIONS[resolution], FPS_LIMITS[frame_limit])
+	_scaler.reset(RESOLUTIONS[resolution], FPS_LIMITS[frame_limit], handheld)
 	_sample_time = 0
 	_apply_scale()
 	set_process(auto_resolution and DisplayServer.get_name() != "headless")
@@ -216,6 +226,13 @@ func _configure_view(node: Node) -> void:
 func _apply_scale() -> void:
 	get_viewport().scaling_3d_scale = _scaler.scale
 	get_tree().set_group(&"race_resolution", &"scaling_3d_scale", _scaler.scale)
+	get_tree().call_group(&"adaptive_mirror", &"resize_mirror")
+
+
+func mobile_scale() -> float:
+	if handheld and auto_resolution:
+		return clampf(_scaler.scale / RESOLUTIONS[resolution], .5, 1.)
+	return 1.
 
 
 func _process(_delta: float) -> void:
@@ -223,7 +240,7 @@ func _process(_delta: float) -> void:
 	# camera renders into the main viewport or the local split views.
 	if not get_viewport().get_camera_3d() and not get_tree().has_group(&"race_resolution"):
 		if _sample_time != 0:
-			_scaler.reset(RESOLUTIONS[resolution], FPS_LIMITS[frame_limit])
+			_scaler.reset(RESOLUTIONS[resolution], FPS_LIMITS[frame_limit], handheld)
 			_sample_time = 0
 			_apply_scale()
 		return
@@ -233,8 +250,20 @@ func _process(_delta: float) -> void:
 	_sample_time = now
 
 
+# Keep desktop touchscreen laptops eligible. A paired keyboard or an
+# imported touch preference must never turn a phone into a couch host.
+static func detect_handheld() -> bool:
+	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		return true
+	if OS.has_feature("web"):
+		return bool(JavaScriptBridge.eval("""/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+			(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+			navigator.userAgentData?.mobile === true""", true))
+	return false
+
+
 func has_touch_controls() -> bool:
-	return touch == 1 or (touch == 0 and (OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()))
+	return touch == 1 or (touch == 0 and (handheld or DisplayServer.is_touchscreen_available()))
 
 
 ## The physical display's safe area is in pixels. Convert it once per layout
@@ -278,7 +307,7 @@ func _load_keys() -> void:
 			missing.append(action)
 	# Reserve all valid choices before filling missing or conflicting entries.
 	for action in missing:
-		for candidate in [DEFAULT_KEYS[action], KEY_T, KEY_B, KEY_M, KEY_J, KEY_K, KEY_Y, KEY_G, KEY_F, KEY_X]:
+		for candidate in [DEFAULT_KEYS[action], KEY_T, KEY_B, KEY_M, KEY_J, KEY_K, KEY_Y, KEY_G, KEY_F, KEY_X, KEY_I, KEY_O, KEY_L]:
 			if candidate not in loaded.values():
 				loaded[action] = candidate
 				break

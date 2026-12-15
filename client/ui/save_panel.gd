@@ -1,9 +1,13 @@
 extends VBoxContainer
 signal restored
 const UI := preload("res://client/ui/widgets.gd")
+const CloudPanel := preload("res://client/ui/cloud_panel.gd")
 const Archive := preload("res://client/game/archive.gd")
 const FileTransfer := preload("res://client/replay/transfer.gd")
 const Library := preload("res://client/replay/library.gd")
+var _folder := UI.column(10)
+var _cloud := CloudPanel.new()
+var _tabs := UI.row(7)
 var _transfer := FileTransfer.new()
 var _note: Label
 var _actions := UI.column(10)
@@ -24,12 +28,24 @@ func _ready() -> void:
 	add_child(_transfer)
 	_transfer.selected.connect(_preview)
 	_transfer.status.connect(_status)
-	add_child(UI.label("Take your garage with you", 24, true))
+	add_child(_tabs)
+	for item in [["Files", "files"], ["Cloud", "cloud"], ["Friends", "friends"]]:
+		var button := UI.button(item[0], _select.bind(item[1]), "Quiet", 48)
+		button.add_theme_font_size_override("font_size", 18)
+		_tabs.add_child(UI.expand(button))
+	add_child(_folder)
+	add_child(_cloud)
+	_cloud.preview.connect(func(bytes):
+		_select("files")
+		_preview(bytes)
+	)
+	_select("files")
+	_folder.add_child(UI.label("Take your garage with you", 24, true))
 	_note = UI.label("", 17, false, UI.SUBTLE)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(_note)
+	_folder.add_child(_note)
 	_status("Save to a cloud folder or another device. Includes your driver name, career, garage, best times, settings, workshop and cups. Share replays separately. Keep backups private.")
-	add_child(_actions)
+	_folder.add_child(_actions)
 	if FileTransfer.can_pick():
 		var files := UI.row()
 		files.add_child(UI.expand(UI.button("Export .sdsave", _export, "Primary", 52)))
@@ -43,7 +59,7 @@ func _ready() -> void:
 	_undo = UI.button("Restore previous profile", _previous, "Quiet", 48)
 	_actions.add_child(_undo)
 	_undo.visible = FileAccess.file_exists(Archive.PREVIOUS)
-	add_child(_review)
+	_folder.add_child(_review)
 	_summary = UI.label("", 19, true)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_review.add_child(_summary)
@@ -54,6 +70,16 @@ func _ready() -> void:
 	controls.add_child(UI.expand(_confirm))
 	_review.add_child(controls)
 	_review.hide()
+
+
+func _select(id: String) -> void:
+	var names := ["files", "cloud", "friends"]
+	for i in names.size():
+		_tabs.get_child(i).theme_type_variation = &"Primary" if id == names[i] else &"Quiet"
+	_folder.visible = id == "files"
+	_cloud.visible = not _folder.visible
+	if _cloud.visible:
+		_cloud.page(id)
 
 
 func _status(message: String) -> void:

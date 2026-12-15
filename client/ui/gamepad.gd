@@ -15,6 +15,7 @@ var _keyboard: Keyboard
 var _direction := -1
 var _repeat := 0.0
 var _screen: Control
+var _focused := true
 
 
 func _ready() -> void:
@@ -39,6 +40,9 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		# A release in another window won't reach us.
 		_direction = -1
+		_focused = false
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
+		_focused = true
 
 
 func _select(id: int) -> void:
@@ -55,6 +59,8 @@ func _select(id: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _focused:
+		return
 	if _keyboard and not _keyboard.valid_field():
 		_keyboard.close()
 	if not navigating:
@@ -81,6 +87,10 @@ func dismiss_keyboard() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if not _focused:
+		if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey:
 		if event.is_pressed():
 			navigating = false

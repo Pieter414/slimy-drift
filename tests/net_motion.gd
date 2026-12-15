@@ -32,7 +32,7 @@ class Link extends "res://client/network/game_session.gd":
 		player_id = 3
 		players.assign([{"id": 3, "car": "grt", "online": true}, {"id": 6, "car": "grt", "online": true}])
 
-	func drive(throttle: float, steer: float, handbrake: bool) -> int:
+	func drive(throttle: float, steer: float, handbrake: bool, _tune: int = 0) -> int:
 		sequence += 1
 		sent.append({"tick": now + delays[(sequence + 3) % delays.size()], "seq": sequence,
 			"throttle": throttle, "steer": steer, "drift": handbrake})
@@ -61,9 +61,12 @@ func _initialize() -> void:
 	_bridge_recovery()
 	_crew_order()
 	_countdown()
+	_practice_wrap()
 	_rotation()
 	_recovery()
 	_diagnostics()
+	_delivery_window()
+	_curves()
 	Data.tracks.erase("straight")
 	for error in _errors:
 		push_error(error)
@@ -75,6 +78,26 @@ func _check(ok: bool, message: String) -> void:
 		_errors.append(message)
 
 
+func _practice_wrap() -> void:
+	var link := Link.new()
+	link.phase = "practice"
+	for seat in link.players:
+		seat.practice = true
+	var before := _packet(0, _car(3), _car(6))
+	before.time_ms = 5 * Local.LAP_SECONDS * 1000 - 50
+	before.remaining_ms = 5 * Local.LAP_SECONDS * 1000
+	link.snapshot = before
+	var race := Race.new(link)
+	var after := before.duplicate(true)
+	after.tick += 3
+	after.time_ms = 0
+	link.deliver(after)
+	_check(race.frame.time_ms == 0 and race.frame.tick == after.tick, "Free drive clock stuck at wrap")
+	race.step(Vector2.ZERO, false)
+	_check(race.frame.time_ms > 0, "Free drive clock did not resume")
+	link.free()
+
+
 func _diagnostics() -> void:
 	var link := Link.new()
 	var local := _car(3)
@@ -82,10 +105,10 @@ func _diagnostics() -> void:
 	link.snapshot = _packet(0, local, remote)
 	var race := TimedRace.new(link)
 	var net: Dictionary = race.frame.net
-	_check(net.age_ms == 0 and net.jitter_ms == -1 and not net.stalled, "Initial delivery metrics")
+	_check(net.age_ms == 0 and net.jitter_ms == -1 and net.gap_percent == -1 and not net.stalled, "Initial delivery metrics")
 	race.now_ms = 100
 	link.deliver(_packet(6, local, remote))
-	_check(net.jitter_ms == 0, "Coalesced snapshots handled as jitter")
+	_check(net.jitter_ms == 0 and net.gap_percent == 50, "Coalesced snapshots handled as jitter")
 	race.now_ms = 170
 	local.x += 1.0
 	link.deliver(_packet(9, local, remote))
@@ -95,6 +118,7 @@ func _diagnostics() -> void:
 	link.deliver(_packet(8, local, remote))
 	race.step(Vector2.ZERO, false)
 	_check(net.age_ms == 250 and net.pending == 1 and net.stalled, "Stale or duplicate snapshot hid stall")
+	_check(net.gap_percent == 33, "Stale or duplicate snapshot changed gap ratio")
 	_check(net.correction_m < 1.0 and not link.snapshot.has("net"), "Metrics contaminated authority")
 	race.now_ms = 440
 	local.seq = link.sequence
@@ -102,7 +126,63 @@ func _diagnostics() -> void:
 	_check(not net.stalled and net.age_ms == 0 and net.pending == 0, "Stall did not recover on acknowledgement")
 	link.state = "reconnecting"
 	link.state_changed.emit()
-	_check(net.age_ms == -1 and net.jitter_ms == -1 and net.correction_m == 0, "Stale reconnect metrics")
+	_check(net.age_ms == -1 and net.jitter_ms == -1 and net.gap_percent == -1 and net.correction_m == 0, "Stale reconnect metrics")
+	link.free()
+
+
+func _delivery_window() -> void:
+	var window := Race.SnapshotWindow.new()
+	window.record(0, 1)
+	window.record(1, 2)
+	_check(window.gap_percent() == -1, "Unscheduled updates filled a broadcast slot")
+	window.record(2, 4)
+	window.record(4, 6)
+	_check(window.gap_percent() == 50, "An off-cadence join hid a gap")
+	window.record(6, 300000)
+	_check(window.gap_percent() == 99, "Long suspension was not bounded")
+	for i in 100:
+		window.record(300000 + 3 * i, 300003 + 3 * i)
+	_check(window.gap_percent() == 0, "Old diagnostics remained in the five-second window")
+
+	var link := Link.new()
+	var local := _car(3)
+	var remote := _car(6)
+	link.snapshot = _packet(0, local, remote)
+	var race := Race.new(link)
+	var tick := 0
+	for period in [6, 6, 6, 6]:
+		for _j in period:
+			race.step(Vector2.ZERO, false)
+		tick += period
+		link.deliver(_packet(tick, local, remote))
+	_check(race.frame.net.buffer_ms > 60 and race.frame.net.buffer_ms < 134, "Steady small gaps did not adapt the buffer")
+	for i in 90:
+		for _j in 3:
+			race.step(Vector2.ZERO, false)
+		tick += 3
+		link.deliver(_packet(tick, local, remote))
+	_check(race.frame.net.buffer_ms == 50, "Buffer did not recover on a steady link")
+	link.free()
+
+
+func _curves() -> void:
+	# A car accelerates from rest for 100 ms at 10 m/s². The midpoint
+	# follows the parabola rather than travelling half the final distance.
+	_check(is_equal_approx(Race._smooth_axis(0, .05, 0, 1, .1, .5), .0125), "Curved velocity playback")
+	for i in 101:
+		var value := Race._smooth_axis(3, -2, -80, 60, .3, i * .01)
+		_check(value >= -2.0 and value <= 3.0, "Rebound overshot its snapshots")
+	var link := Link.new()
+	var local := _car(3)
+	var remote := _car(6)
+	link.snapshot = _packet(0, local, remote)
+	var race := Race.new(link)
+	remote.opposite = true
+	remote.z = -8
+	remote.yaw = PI
+	link.deliver(_packet(3, local, remote))
+	race.step(Vector2.ZERO, false)
+	_check(race.frame.cars[1].z == -8 and race.frame.cars[1].yaw == PI, "Playback crossed a lap reversal")
 	link.free()
 
 

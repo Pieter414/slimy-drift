@@ -4,6 +4,8 @@ extends Node3D
 const Circuit := preload("res://client/world/circuit.gd")
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Data := preload("res://client/game/catalog.gd")
+const GridCache := preload("res://client/driving/grid_cache.gd")
+const MESH_BUDGET_US := 5000
 
 signal loaded
 signal progress(label: String, fraction: float)
@@ -11,20 +13,31 @@ signal progress(label: String, fraction: float)
 var track_id := ""
 var complete := false
 var reverse := false
+var two_way := false
+var cache: GridCache
 var _circuit: Circuit
 
 
-func prepare(id: String, model: String, paint: int, backwards := false, style := 0) -> void:
+func prepare(id: String, model: String, paint: int, backwards := false, style := 0, paired := false) -> void:
 	track_id = id
 	reverse = backwards
-	var track := Data.route(id, reverse)
+	two_way = paired
+	var track := Data.two_way(id, reverse) if paired else Data.route(id, reverse)
 	# Present the loading state even when a procedural fallback is needed.
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var started := Time.get_ticks_msec()
+	var prepared: PackedScene
+	if cache:
+		var path := GridCache.path_for(id, reverse, paired)
+		progress.emit("Opening the course", .08)
+		while cache.pending(path):
+			await get_tree().process_frame
+		prepared = cache.take(path)
 	_circuit = Circuit.new()
 	add_child(_circuit)
-	_circuit.build(track, Profile.quality)
+	await _circuit.build_loading(track, Profile.quality, prepared, progress.emit)
+	prepared = null
 	_circuit.set_quality(Profile.quality, Profile.render_level(Profile.shadows),
 		Profile.render_level(Profile.reflections), Profile.particle_level())
 	var built := Time.get_ticks_msec()
@@ -50,12 +63,14 @@ func prepare(id: String, model: String, paint: int, backwards := false, style :=
 
 	# A small cache covers the entire garage. A driver may change cars or
 	# join the room right up to the start without delaying the countdown.
-	var cars := Data.cars.keys()
+	var cars := Data.cars.keys().filter(func(id): return not Vehicle.mesh_ready(id))
+	var slice := Time.get_ticks_usec()
 	for i in cars.size():
 		Vehicle.prepare_meshes(cars[i])
-		progress.emit("Fitting the wheels", 0.57 + 0.14 * (i + 1) / cars.size())
-		if i % 2 == 1:
+		if Time.get_ticks_usec() - slice >= MESH_BUDGET_US:
+			progress.emit("Fitting the wheels", 0.57 + 0.14 * (i + 1) / cars.size())
 			await get_tree().process_frame
+			slice = Time.get_ticks_usec()
 	var vehicle := Vehicle.new()
 	add_child(vehicle)
 	vehicle.set_effects(Profile.effects, Profile.particle_level())

@@ -16,6 +16,7 @@ func display(player: Dictionary, car: Dictionary, number: int, host: bool) -> vo
 	%PlayerName.text = player.name
 	%PlayerName.tooltip_text = player.name
 	%You.visible = player.local
+	%You.text = "You"
 	var captain: bool = number > 0 and player.id == car.id
 	%Host.visible = host or captain
 	%Host.text = "Host · Captain" if host and captain else ("Host" if host else "Captain")
@@ -23,6 +24,10 @@ func display(player: Dictionary, car: Dictionary, number: int, host: bool) -> vo
 	%Model.visible = number > 0
 	if number > 0:
 		var roles := "All controls" if player.controls == Crew.ALL else Crew.label(player.controls)
+		if GameSession.options.get("event", "") == "relay":
+			roles = "First driver" if captain else "Relay driver"
+		elif Crew.guided(GameSession.mode):
+			roles = "Blind driver · all controls" if captain else "Navigator · call turns"
 		%Detail.text = "Car %d · %s" % [number, roles]
 		%Model.text = model
 	%Presence.text = "Practice" if player.get("practice", false) else ("Ready" if player.ready else "Waiting")
@@ -32,6 +37,11 @@ func display(player: Dictionary, car: Dictionary, number: int, host: bool) -> vo
 		%Presence.add_theme_color_override("font_color", Color("#097553"))
 	else:
 		%Presence.remove_theme_color_override("font_color")
+
+
+func mark_local(slot: int) -> void:
+	%You.text = "P%d" % slot
+	%You.show()
 
 
 func connection(ms: int, connected: bool) -> void:

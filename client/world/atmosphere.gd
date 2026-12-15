@@ -26,6 +26,16 @@ const TONES := {
 	"kitchen": ["4cced4", "ffeed2", "fff0ca", "fffcc9", "fff5d9", "ffe6bc", "ffefc6", "fffaf7", "ffe0b4"],
 	"port": ["126ec6", "9fd4ff", "ffe599", "fff4ed", "fff8e7", "becbee", "a9c9e8", "f4f1ff", "fff0ca"],
 	"junction": ["160e3c", "b145bc", "f72980", "ffe441", "6d4399", "352057", "a34bbb", "bfcfff", "ffd8f6"],
+	"himalaya": ["4a599b", "ffcfbb", "ff9d85", "fff9d5", "ffe4dc", "f699b6", "efb7bf", "ece9ff", "fff8e5"],
+	"shibuya": ["101533", "714699", "8c30ff", "ffb8db", "523586", "241c5e", "7842ab", "9cc5ff", "ffe4f9"],
+	"bath": ["4eb4e3", "f5ffff", "ffdbae", "fff3ee", "fff8ef", "e4f8ff", "b4d5ef", "ffebef", "fff3e8"],
+	"airport": ["274ab3", "ffab68", "ff7c47", "fffbd0", "ffe1ae", "d77e91", "e8a49b", "f4e4ff", "ffebc0"],
+	"wall": ["e88969", "ffdea5", "ffb555", "fffabc", "ffe3a0", "f0884f", "fcb080", "ffe6ed", "fff1ca"],
+	"build": ["1c81ca", "b8feff", "ffd574", "fffad0", "ffffef", "aadbed", "b6ddf8", "f1ebff", "fff5dd"],
+	"bedroom": ["575fae", "ffd7c0", "ff8b52", "ffefaa", "ffd9a7", "ffaaac", "ffc69b", "ffe0e4", "ffe9bc"],
+	"orbit": ["090b2f", "37165f", "765df8", "abffff", "e4e6fe", "ada1da", "613faa", "c8daff", "ffeeff"],
+	"stone": ["ff7b4c", "ffe49e", "ff9b53", "fff9b2", "ffde94", "ed914f", "e89e6d", "ffe5c1", "fff1d9"],
+	"dino": ["0c86b4", "aef3cb", "ffe65e", "fff6b0", "fffbe1", "a5e0cf", "94e5b6", "defbff", "fff5c0"],
 }
 
 const WATER := {
@@ -38,6 +48,7 @@ const WATER := {
 	"caldera": ["ff9421", "cf2c3a", "fff893"],
 	"dragon": ["ffb873", "77334f", "fffab6"],
 	"port": ["1fc5c7", "0953ad", "fffdd0"],
+	"dino": ["25daba", "10688c", "fffb9d"],
 }
 
 var light := DirectionalLight3D.new()
@@ -53,7 +64,9 @@ func build(scene: Scenery) -> void:
 	sky_material.set_shader_parameter("horizon", Color(tones[1]))
 	sky_material.set_shader_parameter("glow", Color(tones[2]))
 	sky_material.set_shader_parameter("disc", Color(tones[3]))
-	sky_material.set_shader_parameter("night", id in ["grove", "neon", "aurora", "junction"])
+	var night := id in ["grove", "neon", "aurora", "junction", "shibuya", "orbit"]
+	sky_material.set_shader_parameter("night", night)
+	sky_material.set_shader_parameter("orbital", id == "orbit")
 	sky_material.set_shader_parameter("aurora", id == "aurora")
 	var direction := Vector3(-1., 0.235, -1.0)
 	if id == "mesa":
@@ -72,6 +85,10 @@ func build(scene: Scenery) -> void:
 		direction = Vector3(-.34, .38, -1.)
 	if id in ["jakarta", "dragon", "junction"]:
 		direction = Vector3(-.27, .28, -1.)
+	if id in ["himalaya", "airport", "wall", "stone", "dino"]:
+		direction = Vector3(.47, .42, -1.)
+	if id == "orbit":
+		direction = Vector3(-.86, .57, -.24)
 	sky_material.set_shader_parameter("direction", direction.normalized())
 
 	var environment := Environment.new()
@@ -99,7 +116,11 @@ func build(scene: Scenery) -> void:
 
 	light.name = "KeyLight"
 	light.light_color = Color(tones[8])
-	light.light_energy = 0.60 if id in ["grove", "neon", "aurora", "junction"] else 0.72
+	light.light_energy = 0.60 if night else 0.72
+	if id == "orbit":
+		environment.fog_depth_end = 1160.
+	if id in ["shibuya", "wall"]:
+		environment.fog_depth_end = 560.
 	if id == "fuji":
 		light.light_energy = .55
 		environment.ambient_light_energy = .47
@@ -141,6 +162,8 @@ func _clouds(scene: Scenery, top: Color, base: Color) -> void:
 	clouds.name = "Clouds"
 	clouds.position = scene.path.center
 	scene.root.add_child(clouds)
+	if scene.path.id in ["orbit", "bath", "bedroom"]:
+		return
 	var shapes := Geometry.new()
 	var rng := scene.random
 	for i in 19:

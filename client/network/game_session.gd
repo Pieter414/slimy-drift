@@ -3,6 +3,8 @@ extends Node
 
 signal state_changed
 signal error_received(message: String)
+signal verdict_changed
+signal reaction_received(player_id: int, cue: String)
 signal wave_received(player_id: int)
 signal horn_received(player_id: int)
 signal callout_received(player_id: int, word: String)
@@ -13,6 +15,7 @@ signal voice_received(id: int, packet: PackedByteArray)
 signal voice_muted
 
 const Protocol := preload("res://client/network/lobby_protocol.gd")
+const Social := preload("res://client/network/social.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Rules := preload("res://client/game/rules.gd")
@@ -23,6 +26,9 @@ const PING_INTERVAL_MS := 2_000
 const PING_TIMEOUT_MS := 4_000
 
 var state := "idle" # idle, connecting, in_room, reconnecting
+var court := {}
+var listed := false
+var _next_reaction_ms := 0
 var player_id := 0
 var room_code := ""
 var capacity := 0
@@ -66,6 +72,10 @@ var _next_call_ms := 0
 var voice_channel := 0
 var voice_labels := {}
 var voice_mutes := 0
+# A desktop may open one independent connection per local driver. Guests
+# have their own token and ping and never advertise P1's private license.
+var local_party: Node
+var local_guest := false
 
 
 func _ready() -> void:
@@ -89,7 +99,17 @@ func join_room(player_name: String, code: String, car := "grt", paint := 0, styl
 
 
 func is_host() -> bool:
-	return player_id != 0 and player_id == host_id
+	return player_id != 0 and (player_id == host_id or
+		(local_party != null and local_party.host_session(host_id) != null))
+
+
+## Keep the desktop's device order stable while a guest reconnects.
+## Submit each ballot on the socket that owns the selected seat.
+func local_voters() -> Array[Node]:
+	var seats: Array[Node] = [self]
+	if local_party and local_party.active():
+		seats.append_array(local_party.guests)
+	return seats
 
 
 func team_id(seat := 0) -> int:
@@ -123,6 +143,11 @@ func cars() -> Array[Dictionary]:
 func control_mask() -> int:
 	if state == "in_room" and phase == "practice":
 		return Crew.ALL
+	if options.get("event", "") == "relay" and phase != "lobby":
+		for car in snapshot.get("cars", []):
+			if car.id == team_id():
+				return Crew.ALL if car.get("job", 0) == player_id and state == "in_room" else 0
+		return 0
 	return Crew.effective(players, player_id) if state == "in_room" else 0
 
 
@@ -170,13 +195,15 @@ func set_rules(new_mode: String, enable_adaptive: bool) -> void:
 func set_options(draft: Dictionary) -> void:
 	if state != "in_room" or not is_host() or phase != "lobby":
 		return
-	if not Protocol.valid_options(draft):
+	var event_id: Variant = draft.get("event", options.get("event", ""))
+	if not Protocol.valid_options(draft.merged({"mode": mode, "event": event_id}, true)):
 		error_received.emit(Protocol.ERROR_MESSAGES.invalid_options)
 		return
 	var packet := {
 		"type": "options", "revision": revision, "bots": int(draft.bots), "rounds": int(draft.rounds),
 		"mods": int(draft.mods), "swap": draft.swap, "level": int(draft.get("level", 1)),
 	}
+	packet.event = event_id
 	if draft.has("schedule"):
 		packet.schedule = draft.schedule
 	_send(packet)
@@ -224,14 +251,14 @@ func rematch() -> void:
 		_send({"type": "rematch"})
 
 
-func drive(throttle: float, steer: float, handbrake: bool) -> int:
+func drive(throttle: float, steer: float, handbrake: bool, tune := 0) -> int:
 	if state != "in_room" or phase not in ["racing", "practice"] or finished:
 		return 0
 	var mask := control_mask()
 	var axes := Crew.masked(Vector2(steer, throttle), mask)
 	sequence += 1
 	_send({
-		"type": "input", "seq": sequence, "handbrake": handbrake and bool(mask & Crew.DRIFT),
+		"type": "input", "seq": sequence, "tune": tune if mask & Crew.GAS else 0, "handbrake": handbrake and bool(mask & Crew.DRIFT),
 		"throttle": snappedf(axes.y, 0.001), "steer": snappedf(axes.x, 0.001),
 	})
 	return sequence
@@ -244,12 +271,46 @@ func reset_car() -> void:
 
 func set_ready(is_ready: bool) -> void:
 	if state == "in_room" and phase == "lobby":
+		if local_party and not local_party.ready_guests(is_ready):
+			return
 		var message := {"type": "ready", "ready": is_ready}
 		if is_ready:
 			message.track = track_id
 			message.laps = laps
 			message.revision = revision
 		_send(message)
+
+
+func set_listing(enabled: bool) -> void:
+	if state == "in_room" and phase == "lobby" and is_host():
+		_send({"type": "listing", "listed": enabled})
+
+
+func use_preset(source: Dictionary) -> void:
+	if state != "in_room" or phase != "lobby" or not is_host():
+		return
+	var packet := Social.sanitize(source)
+	if packet.is_empty():
+		error_received.emit(Protocol.ERROR_MESSAGES.invalid_options)
+		return
+	packet.type = "preset"
+	packet.revision = revision
+	_send(packet)
+
+
+func judge(choice: String) -> void:
+	if state == "in_room" and phase == "results" and not court.is_empty() and not spectating:
+		if choice in ["left", "right", "neither"] and not (int(court.voted) & (1 << (player_id - 1))):
+			_send({"type": "judge", "cue": choice})
+
+
+func react(cue: String) -> void:
+	var now := Time.get_ticks_msec()
+	if state != "in_room" or phase not in ["countdown", "racing"] or spectating or now < _next_reaction_ms:
+		return
+	if cue in Protocol.REACTIONS:
+		_next_reaction_ms = now + 2100
+		_send({"type": "react", "cue": cue})
 
 
 func wave() -> void:
@@ -308,7 +369,7 @@ func leave_room() -> void:
 
 
 func _attach_card(packet: Dictionary) -> void:
-	if is_inside_tree():
+	if not local_guest and is_inside_tree():
 		var profile := get_node("/root/Profile")
 		if profile.share_license:
 			packet.card = profile.license_card()
@@ -483,6 +544,16 @@ func _read_messages() -> void:
 
 
 func _send(message: Dictionary) -> void:
+	# If the server promoted a guest while P1 reconnected, submit room
+	# management only on the actual host's socket. Never redirect input.
+	if local_party and player_id != host_id and message.type in [
+		"listing", "preset", "start", "rematch", "settings", "rules", "crew",
+		"options", "roll", "tally", "restart",
+	]:
+		var host: Node = local_party.host_session(host_id)
+		if host:
+			host._send(message)
+			return
 	message.v = Protocol.VERSION
 	if _socket.send_text(JSON.stringify(message)) != OK and message.type != "leave":
 		_disconnected()
@@ -526,13 +597,15 @@ func _receive(message: Variant) -> void:
 			watchers.assign(message.get("watchers", []))
 			bots.assign(message.get("grid", []))
 			spectating = watchers.any(func(w): return w.id == player_id)
+			listed = message.get("listed", false)
 			options = {
 				"bots": int(message.bots), "rounds": int(message.rounds),
-				"mods": int(message.mods), "swap": message.swap, "level": int(message.get("level", 1)),
+				"mods": int(message.mods), "swap": message.swap, "event": message.get("event", ""), "level": int(message.get("level", 1)),
 			}
 			cup = {
 				"round": int(message.round), "rounds": int(message.rounds),
 				"standings": message.get("standings", []), "played": message.get("played", []),
+				"team_scores": message.get("team_scores", []),
 				"schedule": message.get("schedule", []),
 			}
 			host_id = int(message.host)
@@ -543,6 +616,10 @@ func _receive(message: Variant) -> void:
 			revision = int(message.revision)
 			var was_practicing := phase == "practice"
 			phase = message.phase
+			if message.has("court") and (phase != "results" or not Protocol.valid_case(message.court, cars())):
+				_fail("invalid_message")
+				return
+			court = message.get("court", {})
 			if players.any(func(p): return p.id == player_id and p.get("practice", false)):
 				phase = "practice"
 				if not was_practicing:
@@ -576,7 +653,10 @@ func _receive(message: Variant) -> void:
 			):
 				_fail("invalid_message")
 				return
+			var prior := control_mask() if options.get("event", "") == "relay" else -1
 			snapshot = message
+			if prior >= 0 and control_mask() != prior:
+				state_changed.emit()
 			var own_car := team_id()
 			for car in message.cars:
 				if car.id == own_car:
@@ -595,6 +675,24 @@ func _receive(message: Variant) -> void:
 				_fail("invalid_message")
 				return
 			_pong(int(message.seq), Time.get_ticks_msec(), message.get("links", []))
+		"verdict":
+			if (state != "in_room" or phase != "results" or court.is_empty()
+				or not Protocol.valid_case(message.get("court"), cars()) or court.at_ms != message.court.at_ms
+				or court.left != message.court.left or court.right != message.court.right):
+				_fail("invalid_message")
+				return
+			court = message.court
+			verdict_changed.emit()
+		"react":
+			if (
+				state != "in_room" or phase not in ["countdown", "racing"]
+				or message.get("cue") not in Protocol.REACTIONS or not Protocol.valid_id(message.get("id"))
+				or not players.any(func(peer): return peer.id == message.id)
+			):
+				_fail("invalid_message")
+				return
+			if not muted(int(message.id)):
+				reaction_received.emit(int(message.id), message.cue)
 		"wave":
 			if state != "in_room" or not Protocol.valid_id(message.get("id")):
 				_fail("invalid_message")
@@ -676,6 +774,9 @@ func _fail(code: String) -> void:
 
 
 func _reset() -> void:
+	court = {}
+	listed = false
+	_next_reaction_ms = 0
 	voice_channel = 0
 	voice_mutes = 0
 	if _socket:

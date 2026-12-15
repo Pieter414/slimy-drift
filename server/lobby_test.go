@@ -9,29 +9,29 @@ import (
 )
 
 func TestDecode(t *testing.T) {
-	cmd, errCode := decode([]byte(`{"v":6,"type":"join","name":"  ねこ Mia  ","code":" abcd23 "}`))
+	cmd, errCode := decode([]byte(`{"v":7,"type":"join","name":"  ねこ Mia  ","code":" abcd23 "}`))
 	if errCode != "" || cmd.Name != "ねこ Mia" || cmd.Code != "ABCD23" {
 		t.Fatalf("unexpected normalization: %+v, %s", cmd, errCode)
 	}
 	for _, tc := range []struct{ raw, want string }{
 		{`{"v":4,"type":"wave"}`, "version_mismatch"},
-		{`{"v":6,"type":"ready"}`, "invalid_message"},
-		{`{"v":6,"type":"ready","ready":null}`, "invalid_message"},
-		{`{"v":6,"type":"ready","ready":false}`, ""},
-		{`{"v":6,"type":"ready","ready":true,"id":2}`, "invalid_message"},
-		{`{"v":6,"type":"wave","token":"abc"}`, "invalid_message"},
-		{`{"v":6,"type":"horn"}`, ""},
-		{`{"v":6,"type":"horn","id":2}`, "invalid_message"},
-		{`{"v":6,"type":"horn","seq":3}`, "invalid_message"},
-		{`{"v":6,"type":"create","name":" "}`, "invalid_name"},
-		{`{"v":6,"type":"create","name":"a\nb"}`, "invalid_name"},
-		{`{"v":6,"type":"create","name":"a\u202eb"}`, "invalid_name"},
-		{`{"v":6,"type":"create","name":"abcdefghijklmnopq"}`, "invalid_name"},
-		{`{"v":6,"type":"join","name":"a","code":"ABC01Z"}`, "invalid_code"},
-		{`{"v":6,"type":"join","name":"a","code":"AA"}`, "invalid_code"},
-		{`{"v":6,"type":"unknown"}`, "invalid_message"},
-		{`{"v":6,"type":"wave"}{}`, "invalid_message"},
-		{`{"v":6`, "invalid_message"},
+		{`{"v":7,"type":"ready"}`, "invalid_message"},
+		{`{"v":7,"type":"ready","ready":null}`, "invalid_message"},
+		{`{"v":7,"type":"ready","ready":false}`, ""},
+		{`{"v":7,"type":"ready","ready":true,"id":2}`, "invalid_message"},
+		{`{"v":7,"type":"wave","token":"abc"}`, "invalid_message"},
+		{`{"v":7,"type":"horn"}`, ""},
+		{`{"v":7,"type":"horn","id":2}`, "invalid_message"},
+		{`{"v":7,"type":"horn","seq":3}`, "invalid_message"},
+		{`{"v":7,"type":"create","name":" "}`, "invalid_name"},
+		{`{"v":7,"type":"create","name":"a\nb"}`, "invalid_name"},
+		{`{"v":7,"type":"create","name":"a\u202eb"}`, "invalid_name"},
+		{`{"v":7,"type":"create","name":"abcdefghijklmnopq"}`, "invalid_name"},
+		{`{"v":7,"type":"join","name":"a","code":"ABC01Z"}`, "invalid_code"},
+		{`{"v":7,"type":"join","name":"a","code":"AA"}`, "invalid_code"},
+		{`{"v":7,"type":"unknown"}`, "invalid_message"},
+		{`{"v":7,"type":"wave"}{}`, "invalid_message"},
+		{`{"v":7`, "invalid_message"},
 		{"\xff", "invalid_message"},
 	} {
 		if _, got := decode([]byte(tc.raw)); got != tc.want {

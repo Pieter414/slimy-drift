@@ -14,6 +14,8 @@ uniform mat4 bumper_pose;
 uniform float fork_lift = 0.0;
 uniform int livery = 0;
 uniform int sticker = 0;
+uniform vec2 sticker_offset = vec2(0.0);
+uniform float door_open = 0.0;
 uniform int number = 0;
 uniform vec3 badge = vec3(0.0, 0.57, 0.45);
 varying vec2 glazing;
@@ -38,7 +40,7 @@ void vertex() {
 		}
 	} else if (UV.y > 0.5) {
 		vec2 anchor = vec2(UV.y < 1.5 ? -hinge.x : hinge.x, hinge.y);
-		float angle = UV.y < 1.5 ? -panel_state.x : panel_state.y;
+		float angle = UV.y < 1.5 ? -max(panel_state.x, door_open) : max(panel_state.y, door_open);
 		float c = cos(angle);
 		float s = sin(angle);
 		mat2 turn = mat2(vec2(c, -s), vec2(s, c));
@@ -129,7 +131,7 @@ vec3 door_art(vec3 base, vec2 p) {
 		base = mix(base, ink, text);
 	}
 	if (sticker > 0) {
-		vec2 q = (p - vec2(number > 0 ? 0.666 : 0.0, 0.0)) * (number > 0 ? 1.25 : 1.0);
+		vec2 q = (p - sticker_offset - vec2(number > 0 ? 0.666 : 0.0, 0.0)) * (number > 0 ? 1.25 : 1.0);
 		float r = length(q);
 		float a = atan(q.y, q.x + 0.00001);
 		float edge;
@@ -204,7 +206,7 @@ void fragment() {
 	// Project over the small trim and sponsor stripes as well as the paint.
 	if ((number > 0 || sticker > 0) && abs(panel.x) > min(0.65, hinge.x - 0.095)) {
 		vec2 door = vec2((badge.x - panel.z) * sign(panel.x), panel.y - badge.y) / badge.z;
-		if (abs(door.x) < 1.23 && abs(door.y) < 0.55) {
+		if (abs(door.x) < 1.82 && abs(door.y) < 0.70) {
 			base = door_art(base, door);
 		}
 	}

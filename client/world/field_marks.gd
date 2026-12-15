@@ -18,7 +18,7 @@ var _neon := Geometry.new()
 func build(scene: Scenery, color: Color) -> void:
 	var path := scene.path
 	for cut: Dictionary in path.shortcuts:
-		_shortcut(path.at(int(cut.from)), path.at(int(cut.to)))
+		_shortcut(path.at(int(cut.from)), path.at(int(cut.to)), path.two_way)
 	for pair: Array in path.crossings:
 		var a := path.at(int(pair[0]))
 		var b := path.at(int(pair[1]))
@@ -29,7 +29,7 @@ func build(scene: Scenery, color: Color) -> void:
 	_windsocks(scene, color)
 
 
-func _shortcut(a: Vector3, b: Vector3) -> void:
+func _shortcut(a: Vector3, b: Vector3, two_way: bool) -> void:
 	var dir := a.direction_to(b)
 	var right := dir.cross(Vector3.UP)
 	var half := Road.SHORTCUT_WIDTH
@@ -45,7 +45,7 @@ func _shortcut(a: Vector3, b: Vector3) -> void:
 	var repeats := maxi(4, floori(length / 6.))
 	for i in repeats:
 		var p := a.lerp(b, (i + .5) / repeats) + Vector3.UP * .065
-		var peak := p + dir * .94
+		var peak := p + dir * (-.94 if two_way and i % 2 else .94)
 		for side: int in [-1, 1]:
 			var end := p + right * side * 1.04
 			var tint := MINT if i % 3 else IVORY

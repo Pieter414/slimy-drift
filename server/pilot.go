@@ -65,7 +65,7 @@ func (r *race) botInputs() {
 	var traffic [maxPlayers + maxBots]projection
 	for i, d := range r.cars {
 		if d != nil && d.finishMS == 0 {
-			traffic[i] = r.track.roadProject(d.pos, d.previous)
+			traffic[i] = r.courseFor(d).roadProject(d.pos, d.previous)
 		}
 	}
 	for _, entry := range r.grid {
@@ -97,7 +97,7 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 		p.rival = nil
 		return controls{}
 	}
-	track := r.track
+	track := r.courseFor(d)
 	near := traffic[d.seat.id-1]
 	n := len(track.segments)
 	speed := d.vel.length()
@@ -120,7 +120,17 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	if r.mods&(blackIce|unstableWeather) != 0 {
 		margin = max(.05, margin)
 	}
-	goal *= 1 - margin*clamp((18-goal)/6, 0, 1)
+	// On the six-jump circuits a string of hairpins leaves little room
+	// to regain speed. Carry up to 10% more through the gentler sections.
+	// Check the grade at turn-in and 14 m ahead, so a steep descent still
+	// gets the full braking margin. The launch plan above 18 m/s is fixed.
+	corner := -margin
+	if len(track.Ramps) >= 6 && !track.bidirectional && r.mods&(blackIce|unstableWeather|noBrakes|lowGravity) == 0 {
+		slope := max(track.segments[i].roadAccel, track.segments[(i+5)%n].roadAccel)
+		pace := clamp((.48-slope)*4, 0, 1)
+		corner += pace * (.1 + .9*margin)
+	}
+	goal *= 1 + corner*clamp((18-goal)/6, 0, 1)
 	if r.mods&noBrakes != 0 {
 		// Lift up to 70 m early at 1.12 m/s², leaving room for downhill
 		// acceleration. A jump still needs the full run-up.
@@ -263,6 +273,9 @@ func (p *pilot) laneSpeed(r *race, d *racer, traffic *[maxPlayers + maxBots]proj
 	line, limit := p.home, math.Inf(1)
 	if obstacle != nil {
 		offset := traffic[obstacle.seat.id-1].offset
+		if near.tangent.dot(traffic[obstacle.seat.id-1].tangent) < 0 {
+			offset = -offset
+		}
 		side := -3.2
 		if near.offset > offset {
 			side = 3.2

@@ -25,6 +25,8 @@ func open(tab: int) -> void:
 			_pages = ceili(float(Career.REWARDS.size()) / PER_PAGE)
 		2:
 			_pages = maxi(1, ceili(float(_career.history.size()) / PER_PAGE))
+		3:
+			_pages = 3
 	_cards.custom_minimum_size = Vector2(0, 334)
 	add_child(_cards)
 	_pager = UI.arrows("", _step.bind(-1), _step.bind(1), 19)
@@ -43,6 +45,7 @@ func _step(direction: int) -> void:
 		0: _stats()
 		1: _rewards()
 		2: _results()
+		3: _goals()
 
 
 func _heading(caption: String) -> void:
@@ -107,12 +110,60 @@ func _rewards() -> void:
 		var card := _card(UI.MINT.lightened(.51) if done else UI.SOFT)
 		var item: String = Style.CHOICES[reward.slot][reward.item]
 		card.add_child(_line(reward.title, item + " · " + Style.CAPTIONS[reward.slot], true))
-		var progress: int = _career.totals[reward.key]
+		var progress := _career.count(reward)
 		var target: int = reward.target
 		var status := "%d / %d" % [progress, target]
 		if reward.key == "airtime_ms":
 			status = "%.1f / 10" % (progress / 1000.)
 		card.add_child(_line(reward.goal, "Earned" if done else status))
+
+
+func _goals() -> void:
+	var progress := _career.progress
+	if _page == 0:
+		_heading("Driver level %d" % _career.level())
+		var xp := _career.xp()
+		var level_xp := Career.Progression.LEVEL_XP
+		var need := level_xp - xp % level_xp
+		var level := _card(UI.HONEY.lightened(.53))
+		level.add_child(_line("Lifetime XP", str(xp), true))
+		level.add_child(_line("Next level", "%d XP left" % need))
+		for i in 2:
+			var task := progress.task(i)
+			var done: bool = task.progress == task.target
+			var card := _card(UI.MINT.lightened(.54) if done else UI.SOFT)
+			card.add_child(_line("Weekly" if i else "Daily", "+%d XP" % task.bonus, true))
+			var amount := "%d / %d" % [task.progress, task.target]
+			card.add_child(_line(task.goal, "Complete" if done else amount))
+		_cards.add_child(UI.centered(UI.label("Resets at 00:00 UTC, weekly on Monday.", 16)))
+	elif _page == 1:
+		var id: String = Profile.model
+		_heading("Mastery  ·  " + Data.cars[id].name)
+		var row := progress.mastery(id)
+		var goals := ["Finish races", "Score drift points", "Finish without a recovery"]
+		for i in goals.size():
+			var target: int = Career.Progression.MASTERY[i]
+			var done: bool = row[i] == target
+			var card := _card(UI.MINT.lightened(.54) if done else UI.SOFT)
+			card.add_child(_line(goals[i], "%d / %d" % [row[i], target], true))
+		var prize := _card(UI.HONEY.lightened(.46))
+		prize.add_child(_line("Meteor wheels", "+%d XP" % Career.Progression.MASTERY_XP, true))
+		prize.add_child(_line("Cars mastered", "%d / %d" % [progress.completed(), Data.cars.size()]))
+		_cards.add_child(UI.centered(UI.label("Master each car to unlock its wheels.", 16)))
+	else:
+		_heading("Achievements")
+		var s := _career.totals
+		var badges := [
+			["Climb back", "Gain 4 positions", s.comeback, 4],
+			["Road trip", "Finish on 12 circuits", s.tracks, 12],
+			["Brass section", "Honk 50 times", s.honks, 50],
+			["Mechanic", "Master 5 cars", progress.completed(), 5],
+		]
+		for badge in badges:
+			var done: bool = badge[2] >= badge[3]
+			var card := _card(UI.MINT.lightened(.54) if done else UI.SOFT)
+			card.add_child(_line(badge[0], "Earned" if done else "%d / %d" % [badge[2], badge[3]], true))
+			card.add_child(UI.label(badge[1], 16))
 
 
 func _results() -> void:

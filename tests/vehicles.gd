@@ -45,7 +45,7 @@ func _run() -> void:
 		var height := car.tag_height()
 		var crown := car._spec.mount.y + car._jelly.mesh.get_aabb().end.y
 		_check(height >= crown + .09 and height <= crown + .11, model + " label clearance")
-		var count := 3 if model == "peel" else (5 if model == "chair" else 4)
+		var count := 3 if model in ["peel", "bajaj"] else (5 if model == "chair" else 4)
 		_check(car._wheels.instance_count == count, model + " missing wheels")
 		_check(car._wheels.visible_instance_count == count, model + " hidden preview wheel")
 		_check(not is_instance_valid(car._effects), model + " preview has race effects")
@@ -63,6 +63,7 @@ func _run() -> void:
 		_check(car._damage.angles == Vector2.ZERO, model + " damaged on a minor bump")
 		_jump(car, model)
 		_missing_wheel(car, model, count)
+		_condition(car, model, count)
 		car.set_effects(false)
 		_damage(car, model)
 		var low := _impact(car, model, 30)
@@ -71,10 +72,73 @@ func _run() -> void:
 		_check(car.tag_height() == height, model + " unstable tag height")
 	_check(silhouettes.size() == Catalog.cars.size(), "Duplicate chassis")
 	_check(co_drivers.size() == Catalog.cars.size(), "Duplicate co-driver accessories")
+	_averages()
+	_cockpit()
 	car.free()
 	if not _failed:
 		print("Vehicle checks passed for %d cars" % Catalog.cars.size())
 	quit(1 if _failed else 0)
+
+
+func _condition(car: Vehicle, model: String, count: int) -> void:
+	car.repair()
+	var fx := car._effects
+	var strong := {"flat": 2, "pull": .14, "heat": 96., "temp": 96., "wear": 87., "tune": 36}
+	car.set_condition(strong)
+	car.animate(.064, 12., 0., -.63, .8, false)
+	_check(car._flat == 2 and is_equal_approx(car._pull, .14), model + " wheel condition")
+	_check(car._spring > 1. and fx._tyre_smoke > 1.5, model + " wear and suspension")
+	_check(fx._vent.emitting, model + " engine steam")
+	_check(car._door_open > .1 if model == "fridge" else car._door_open == 0., model + " cold cargo")
+	car.set_condition({"lost": 3, "tune": 18, "debris": [1, 0, 0, 0, 15]})
+	car.animate(.016, 21., -.11, .7, .2, false)
+	_check(car._damage.bumper.state == CrashPanels.Piece.State.LOST, model + " bumper duplicated")
+	_check(car._wheels.visible_instance_count == count - 1 and car._spring < 1., model + " loose wheel")
+	_check(car._damage.tyre.state == CrashPanels.Piece.State.FLYING, model + " detached tire")
+	_check(not fx._smoke[0].emitting and not fx._vent.emitting, model + " smoke from absent wheel")
+	car.repair()
+	car.set_condition({"lost": 4}, false)
+	_check(car._wheels.visible_instance_count == count - 1 and not car._damage._wheel.visible,
+		model + " replay seek repeated tire launch")
+	car.set_missing_wheel(true)
+	_check(car._wheels.visible_instance_count == count - 1, model + " modifier subtracted wheel twice")
+	car.set_missing_wheel(false)
+	car.repair()
+	_check(car._wheels.visible_instance_count == count and car._flat == 0 and car._pull == 0.,
+		model + " unrepaired damage")
+
+
+func _averages() -> void:
+	var sum := Vector4.ZERO
+	for model in Catalog.cars.values():
+		_check(int(model.layout) in [0, 1, 2], model.id + " invalid drivetrain")
+		sum += Vector4(model.speed * 3.6, model.accel, model.turn, model.grip)
+	var mean := sum / Catalog.cars.size()
+	_check(mean.distance_to(Vector4(100., 5., 2., 1.5)) < .001, "changed fleet averages")
+
+
+func _cockpit() -> void:
+	var fleet = load("res://client/driving/fleet.gd").new()
+	var camera = load("res://client/driving/chase_camera.gd").new()
+	root.add_child(fleet)
+	root.add_child(camera)
+	var body := Vehicle.new()
+	fleet.add_child(body)
+	body.setup("trans", Color.BLUE)
+	fleet.vehicles[3] = body
+	fleet.layers[3] = 2
+	var state := {"id": 3, "x": 0., "y": 0., "z": 0., "yaw": 0., "fall": 0., "air": 0.,
+		"vx": 10., "vz": 0., "vy": 0., "steer": -.4, "recoveries": 0, "roll": 0.}
+	camera.mode_override = 3
+	camera.follow(state, Vector3.ZERO, .2, 1. / 60., false, [state], fleet)
+	_check(camera._inside and camera._instruments.visible, "cockpit instruments")
+	_check((camera.cull_mask & 2) == 0 and (camera.cull_mask & 4) != 0, "cockpit layer mask")
+	camera.follow(state, Vector3.ZERO, .2, 1. / 60., true, [state], fleet)
+	_check(not camera._instruments.visible, "instruments on look back")
+	camera.reset_follow()
+	_check(not camera._inside and (camera.cull_mask & 2) != 0, "cockpit exit")
+	camera.free()
+	fleet.free()
 
 
 func _jump(car: Vehicle, model: String) -> void:
@@ -123,11 +187,11 @@ func _missing_wheel(car: Vehicle, model: String, count: int) -> void:
 	car.animate(.033, 20., -.8, .7, 0., true)
 	var smoke := car._effects._smoke
 	_check(not smoke[1].emitting, model + " smoke from missing wheel")
-	_check(smoke[0].emitting == (count > 3), model + " incorrect rear tyre smoke")
+	_check(smoke[0].emitting == (model != "peel"), model + " incorrect rear tyre smoke")
 	car.set_missing_wheel(false)
 	car.animate(.033, 20., -.8, .7, 0., true)
 	_check(car._wheels.visible_instance_count == count, model + " wheel not restored")
-	_check(smoke[0].emitting and smoke[1].emitting == (count > 3), model + " rear tyre smoke")
+	_check(smoke[0].emitting and smoke[1].emitting == (model != "peel"), model + " rear tyre smoke")
 	car.repair()
 	_check(not car._effects._tracing, model + " recovery left traces")
 

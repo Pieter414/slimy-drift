@@ -51,6 +51,8 @@ func refresh() -> void:
 	var table: Array = cup.standings
 	var rounds: int = cup.rounds
 	detail.text = "Round %d of %d   ·   Most points wins. Race wins break ties." % [cup.round, rounds]
+	if cup.get("team_scores", []).size() == 2:
+		detail.text = "Round %d of %d    ·    Mint  %d     Cherry  %d" % [cup.round, rounds, cup.team_scores[0], cup.team_scores[1]]
 	_edit.visible = GameSession.is_host()
 	_restart.visible = GameSession.is_host() and cup.round > 1
 	if not _restart.visible:

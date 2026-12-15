@@ -428,16 +428,16 @@ func TestCrewRetirement(t *testing.T) {
 
 func TestCrewWireValidation(t *testing.T) {
 	for _, invalid := range []string{
-		`{"v":6,"type":"rules","mode":"pairs","adaptive":true}`,
-		`{"v":6,"type":"rules","mode":"pairs","revision":0}`,
-		`{"v":6,"type":"crew","revision":-1,"assignments":[]}`,
-		`{"v":6,"type":"crew","revision":0,"assignments":[{"id":1,"owner":true}]}`,
-		`{"v":6,"type":"ping","seq":0}`,
-		`{"v":6,"type":"ping","seq":2147483648}`,
-		`{"v":6,"type":"ping","seq":1,"throttle":0}`,
-		`{"v":6,"type":"wave","assignments":[]}`,
-		`{"v":6,"type":"wave","adaptive":false}`,
-		`{"v":6,"type":"wave","revision":0}`,
+		`{"v":7,"type":"rules","mode":"pairs","adaptive":true}`,
+		`{"v":7,"type":"rules","mode":"pairs","revision":0}`,
+		`{"v":7,"type":"crew","revision":-1,"assignments":[]}`,
+		`{"v":7,"type":"crew","revision":0,"assignments":[{"id":1,"owner":true}]}`,
+		`{"v":7,"type":"ping","seq":0}`,
+		`{"v":7,"type":"ping","seq":2147483648}`,
+		`{"v":7,"type":"ping","seq":1,"throttle":0}`,
+		`{"v":7,"type":"wave","assignments":[]}`,
+		`{"v":7,"type":"wave","adaptive":false}`,
+		`{"v":7,"type":"wave","revision":0}`,
 	} {
 		if _, code := decode([]byte(invalid)); code != "invalid_message" {
 			t.Errorf("accepted %s", invalid)
@@ -448,21 +448,21 @@ func TestCrewWireValidation(t *testing.T) {
 func TestCrewWebSockets(t *testing.T) {
 	url := testServer(t)
 	a, b := dial(t, url), dial(t, url)
-	a.send(`{"v":6,"type":"create","name":"Pilot"}`)
+	a.send(`{"v":7,"type":"create","name":"Pilot"}`)
 	a.receive("welcome")
 	state := a.receive("room")
 	if state.Mode != classic || state.Revision != 0 || !state.Adaptive || state.Players[0].Controls != 63 {
 		t.Fatal("invalid lobby defaults")
 	}
-	b.send(`{"v":6,"type":"join","code":"` + state.Code + `","name":"Copilot"}`)
+	b.send(`{"v":7,"type":"join","code":"` + state.Code + `","name":"Copilot"}`)
 	b.receive("welcome")
 	a.receive("room")
 	b.receive("room")
-	b.send(`{"v":6,"type":"ping","seq":2147483647}`)
+	b.send(`{"v":7,"type":"ping","seq":2147483647}`)
 	if reply := b.receive("pong"); reply.Seq != 2147483647 || reply.RoomRules != nil {
 		t.Fatal("ping echo changed or exposed unrelated data")
 	}
-	const rules = `{"v":6,"type":"rules","mode":"pairs","adaptive":false,"revision":0}`
+	const rules = `{"v":7,"type":"rules","mode":"pairs","adaptive":false,"revision":0}`
 	b.send(rules)
 	if b.receive("notice").Code != "host_only" {
 		t.Fatal("non-host set rules")
@@ -474,19 +474,19 @@ func TestCrewWebSockets(t *testing.T) {
 			t.Fatal("bad shared rules")
 		}
 	}
-	a.send(`{"v":6,"type":"crew","revision":1,"assignments":[{"id":2,"team":2,"controls":44},{"id":1,"team":2,"controls":19}]}`)
+	a.send(`{"v":7,"type":"crew","revision":1,"assignments":[{"id":2,"team":2,"controls":44},{"id":1,"team":2,"controls":19}]}`)
 	for _, p := range []client{a, b} {
 		if p.receive("room").Revision != 2 {
 			t.Fatal("missing role revision")
 		}
 	}
-	const ready = `{"v":6,"type":"ready","track":"tide","laps":3,"revision":2,"ready":true}`
+	const ready = `{"v":7,"type":"ready","track":"tide","laps":3,"revision":2,"ready":true}`
 	for _, p := range []client{a, b} {
 		p.send(ready)
 		a.receive("room")
 		b.receive("room")
 	}
-	a.send(`{"v":6,"type":"start"}`)
+	a.send(`{"v":7,"type":"start"}`)
 	for _, p := range []client{a, b} {
 		p.receive("room")
 		frame := p.receive("race")

@@ -4,15 +4,22 @@ extends Node3D
 const Chaos := preload("res://client/driving/chaos.gd")
 const Rules := preload("res://client/game/rules.gd")
 const UI := preload("res://client/ui/widgets.gd")
+const RoadProps := preload("res://client/driving/road_props.gd")
+const Surface := preload("res://client/driving/road_surface.gd")
 const LINKS := 18
 const LIFE := 30.0
 var _cables := {}
 var _rings := {}
 var _starts := {}
 var _roster := {}
+var _props: RoadProps
 
 
-func setup(mods: int, players: Array) -> void:
+func setup(mods: int, players: Array, track: Dictionary = {}, circuit: Node3D = null, surface: Surface = null) -> void:
+	if mods & (Rules.DAMAGE_MASK | Rules.SLIME | Rules.CARGO | Rules.SHRINKING):
+		_props = RoadProps.new()
+		add_child(_props)
+		_props.setup(mods, players, track, circuit, surface)
 	if mods & Rules.SHARED_FATE:
 		for player in players:
 			_roster[player.id] = player
@@ -64,6 +71,8 @@ func _material(tint: Color) -> StandardMaterial3D:
 
 
 func cut() -> void:
+	if _props:
+		_props.cut()
 	_starts.clear()
 	for ring in _rings.values():
 		ring.hide()
@@ -72,6 +81,8 @@ func cut() -> void:
 
 
 func update(frame: Dictionary, vehicles: Dictionary) -> void:
+	if _props:
+		_props.sync(frame)
 	for i in _cables:
 		var a: Dictionary = frame.cars[i]
 		var b: Dictionary = frame.cars[i + 1]

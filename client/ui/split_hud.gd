@@ -7,6 +7,7 @@ const Fleet := preload("res://client/driving/fleet.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Events := preload("res://client/driving/events.gd")
 const HUD := preload("res://client/ui/race_hud.gd")
 const Minimap := preload("res://client/ui/minimap.gd")
 const ACCENTS := [UI.HONEY, UI.MINT, Color("ffa9d4"), Color("83ddff")]
@@ -14,6 +15,7 @@ const WEATHER := ["Clear", "Rain", "Snow", "Fog", "Wind"]
 const TAG_SCALE := 0.76
 const DARK := Color(0.09, 0.06, 0.20, 0.87)
 const ALERT := Color("ff9f82")
+var connection := ""
 var _seat := 0
 var _laps := 1
 var _mods := 0
@@ -100,7 +102,7 @@ func _layout() -> void:
 
 
 func announce_camera(mode: int) -> void:
-	_camera = ["Chase", "Close", "Wide"][mode]
+	_camera = ["Chase", "Close", "Wide", "Cockpit"][mode]
 	_camera_left = 0.85
 
 
@@ -110,6 +112,7 @@ func sync(driver: Dictionary, target: Dictionary, frame: Dictionary, road: Dicti
 	_driver = driver
 	_view = target
 	_frame = frame
+	_map.visible = not Events.platform(frame.get("event", ""))
 	_map.sync(target, frame.cars, _colors)
 	_camera_left = maxf(0, _camera_left - delta)
 	_leaders.fill(0)
@@ -118,10 +121,11 @@ func sync(driver: Dictionary, target: Dictionary, frame: Dictionary, road: Dicti
 			_leaders[car.place - 1] = car.id
 	var velocity := Vector2(target.vx, target.vz)
 	_speed = roundi(velocity.length() * 3.6)
-	var forward := velocity.dot(road.tangent)
+	var forward := velocity.dot(road.tangent) * (-1. if target.get("opposite", false) else 1.)
 	_wrong_time = _wrong_time + delta if forward < -3.0 else 0.0
 	_approach(road, forward)
-	var next := _path[int(target.gate) * (_path.size() / Drive.GATES)]
+	var index := posmod(-int(target.gate) if target.get("opposite", false) else int(target.gate), Drive.GATES)
+	var next := _path[index * (_path.size() / Drive.GATES)]
 	var distance := roundi(next.distance_to(Vector2(target.x, target.z)))
 	_gate = "Ring %d/%d" % [target.gate, Drive.GATES]
 	if target.gate == 0:
@@ -129,6 +133,10 @@ func sync(driver: Dictionary, target: Dictionary, frame: Dictionary, road: Dicti
 		if target.progress <= 0.0:
 			_gate = "Start line"
 	_gate += "   %d m" % distance
+	if Events.platform(frame.get("event", "")):
+		_jump = ""
+		_gate = "Stay inside!"
+		_wrong_time = 0.
 	queue_redraw()
 
 
@@ -137,7 +145,8 @@ func _approach(road: Dictionary, forward: float) -> void:
 	if _view.air > 0 or _view.finish_ms != 0 or _wrong_time > 0.42:
 		return
 	for jump in _jumps:
-		var ahead := fposmod(jump.lip - road.segment - road.t, _path.size()) * _spacing
+		var samples: float = road.segment + road.t - jump.bank if _view.get("opposite", false) else jump.lip - road.segment - road.t
+		var ahead := fposmod(samples, _path.size()) * _spacing
 		if ahead <= 80.0:
 			_target_speed = Drive.jump_kmh(jump.target, _view.mass)
 			_jump = "Jump  %d m" % ceili(ahead)
@@ -154,14 +163,14 @@ func project_tags(camera: Camera3D, vehicles: Dictionary, target: int) -> void:
 	for id in _labels:
 		var tag := _labels[id]
 		var car = vehicles[id]
-		if id == target or not car.visible:
+		if id == target or not car.visible or Rules.invisible(int(_frame.get("tick", 0)) - 540, _mods):
 			tag.hide()
 			continue
 		var pose: Transform3D = car.get_global_transform_interpolated()
 		var pivot := pose * (Vector3.UP * Fleet.CENTER_HEIGHT)
 		var anchor: Vector3 = pivot + Vector3.UP * (car.tag_height() + 0.12 - Fleet.CENTER_HEIGHT) * pose.basis.y.length()
 		var depth := lens.basis.z.dot(lens.origin - anchor)
-		if depth <= camera.near or depth > camera.far:
+		if depth <= camera.near or depth > camera.far or (_mods & Rules.FOG and depth > 30.0):
 			tag.hide()
 			continue
 		var tip := camera.unproject_position(anchor)
@@ -198,15 +207,21 @@ func _draw() -> void:
 		draw_circle(line + Vector2(16, 0), 4, _colors[id], true, -1, true)
 		var tint := _tone if id == _driver.id else UI.PAPER
 		draw_string(_font, line + Vector2(27, 5), _names[id], HORIZONTAL_ALIGNMENT_LEFT, width - 48, 14, tint)
-	if Profile.show_fps and _seat == 1:
-		_badge("%d FPS" % Engine.get_frames_per_second(), Vector2(left + width * .5, y + 73 + rows * 19), UI.PAPER)
+	var info := connection
+	if Profile.show_fps and _seat == 1 and (info.is_empty() or info.ends_with(" ms")):
+		info = ("%d FPS   " % Engine.get_frames_per_second()) + info
+	if not info.is_empty():
+		_badge(info, Vector2(left + width * .5, y + 73 + rows * 19), UI.PAPER)
 	var lap := "Lap   %d / %d" % [_view.lap, _laps]
+	if _frame.get("event", "") in Events.DURATIONS:
+		lap = "%d s left" % maxi(0, ceili(_frame.remaining_ms / 1000.0)) if _frame.phase == "racing" else "Get ready"
 	draw_style_box(_plate, Rect2(right - 152, y, 152, 57))
 	_text(lap, Vector2(right - 76, y + 17), 18)
 	_text(_gate, Vector2(right - 76, y + 39), 14, UI.MINT)
 	draw_style_box(_plate, Rect2(right - 121, bottom - 45, 121, 45))
 	_text(str(_speed), Vector2(right - 83, bottom - 23), 28, _tone)
-	_text("km/h", Vector2(right - 31, bottom - 21), 15)
+	var manual := int(_view.get("tune", 0)) % 6
+	_text(("M%d" % manual) if manual else "km/h", Vector2(right - 31, bottom - 21), 15)
 	if not _jump.is_empty():
 		draw_style_box(_plate, Rect2(right - 121, bottom - 106, 121, 54))
 		_text(_jump, Vector2(right - 60, bottom - 91), 15)
@@ -221,6 +236,9 @@ func _draw() -> void:
 func _status(center: float, top: float, bottom: float) -> void:
 	var event := PackedStringArray()
 	var cue := UI.PAPER
+	var objective := Events.status(_frame.get("event", ""), _view, _frame.tick)
+	if objective:
+		event.append(objective)
 	if _mods & Rules.WEATHER:
 		event.append(WEATHER[Drive.weather(maxi(0, _frame.tick - 540))])
 	if _frame.phase == "racing":
@@ -229,12 +247,12 @@ func _status(center: float, top: float, bottom: float) -> void:
 			event.append("Last out in %ds" % left)
 			if left <= 5:
 				cue = ALERT
-		elif _frame.remaining_ms < 30_000:
+		elif _frame.get("event", "") not in Events.DURATIONS and _frame.remaining_ms < 30_000:
 			event.append("Finish in %ds" % ceili(_frame.remaining_ms / 1000.0))
 			cue = UI.HONEY
 	if event:
 		_badge("   ·   ".join(event), Vector2(center, top + 15), cue)
-	var status := Rules.status(_view, _frame.tick, _mods)
+	var status := Rules.status(_view, _frame.tick, _mods, Events.platform(_frame.get("event", "")))
 	if not status.is_empty():
 		_badge(status, Vector2(center, top + (50 if event else 15)), UI.HONEY)
 	if _driver.id != _view.id:
@@ -244,7 +262,7 @@ func _status(center: float, top: float, bottom: float) -> void:
 	elif _camera_left > 0.0:
 		_badge(_camera, Vector2(center, bottom - 17), UI.PAPER)
 	elif _view.drifting > 0.12:
-		_badge("Drift   %d" % _view.drift, Vector2(center, bottom - 17), UI.MINT)
+		_badge(Rules.drift_label(_view), Vector2(center, bottom - 17), UI.MINT)
 
 
 func _badge(value: String, center: Vector2, tint: Color) -> void:

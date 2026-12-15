@@ -4,6 +4,7 @@
 /build/
 /dist/
 /client/world/baked/
+/client/vehicles/baked/
 export_credentials.cfg
 override.cfg
 

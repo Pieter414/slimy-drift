@@ -42,7 +42,10 @@ func _groups() -> void:
 			var seats := []
 			for size in Crew.sizes(mode, count):
 				var captain := seats.size() + 1
-				for mask in [[], [63], [19, 44], [33, 12, 18]][size]:
+				var masks: Array = [[], [63], [19, 44], [33, 12, 18]][size]
+				if Crew.guided(mode):
+					masks = [63, 0, 0].slice(0, size)
+				for mask in masks:
 					seats.append({"id": seats.size() + 1, "team": captain, "controls": mask})
 			_check(seats.size() == count and Crew.valid(mode, seats), "%s with %d seats" % [mode, count])
 	_check(Crew.sizes("pairs", 6) == [2, 2, 2] and Crew.sizes("trios", 6) == [3, 3], "Six seats")

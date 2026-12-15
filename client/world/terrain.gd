@@ -25,7 +25,29 @@ const STRATA := {
 	"kitchen": ["ed425c", "df8744", "f6dd9f", "a84c37", "a13748", "813541"],
 	"port": ["ffa439", "295586", "fd6646", "395889", "284372", "213d65"],
 	"junction": ["ec3994", "2853a2", "27e8fb", "794689", "62288a", "331275"],
+	"himalaya": ["ecf8ff", "c0ddff", "7e92ca", "676aa0", "4d547e", "414469"],
+	"shibuya": ["ff4471", "35335a", "68f2ff", "503486", "452257", "221a43"],
+	"bath": ["8ffaff", "c7ecfd", "fc7092", "548cd3", "3666ba", "464284"],
+	"airport": ["ffce65", "524662", "ffeabe", "b4574a", "686885", "40364d"],
+	"wall": ["dd8f47", "b97055", "c0987c", "835455", "994c44", "593246"],
+	"build": ["ffcf39", "4e5379", "f88b23", "a18d8c", "806777", "3c365b"],
+	"bedroom": ["ff7343", "523e90", "ffd64d", "f36168", "7b4b8e", "483468"],
+	"orbit": ["9a5dfb", "191d4b", "56f1e4", "7f64cd", "3c348e", "292348"],
+	"stone": ["eba046", "c7583d", "ffad50", "be5739", "d36d41", "703748"],
+	"dino": ["8ac34b", "ae6f47", "9f4f45", "673f43", "556439", "37463c"],
 }
+const FLOORS := {
+	# tile width, grout width, primary, seam, secondary
+	"jakarta": [25., 2.8, "625475", "483d61", "625475"],
+	"junction": [25., .35, "261141", "ce328f", "261141"],
+	"kitchen": [33., .11, "fff9dc", "ffdfae", "ef545f"],
+	"shibuya": [39., 4.2, "211837", "382667", "2a2141"],
+	"bath": [36., .64, "77bede", "ecf8ff", "a0e0eb"],
+	"airport": [26., .21, "8282a2", "555878", "8383a1"],
+	"build": [43., 3.1, "b2bccd", "6b748c", "adb8c3"],
+	"bedroom": [50., .37, "ed9963", "ab5147", "ea8751"],
+}
+const RAVINES := ["swiss", "himalaya", "wall", "stone", "dino"]
 
 var bank := PackedVector3Array()
 var outer := PackedVector3Array()
@@ -36,13 +58,20 @@ var _path: Path
 
 
 static func has_water(id: String) -> bool:
-	return id in ["tide", "neon", "paris", "bali", "monaco", "amalfi", "aurora", "caldera", "dragon", "port"]
+	return id in ["tide", "neon", "paris", "bali", "monaco", "amalfi", "aurora", "caldera", "dragon", "port", "dino"]
 
 
 func build(scene: Scenery) -> void:
 	_path = scene.path
 	_cliffs(scene)
-	if _path.id in ["kitchen", "jakarta", "junction"]:
+	if _path.id == "orbit":
+		# A tiny remote mesh keeps the common raycast contract without
+		# introducing a visible ground plane below the floating station.
+		var distant := Geometry.new()
+		distant.panel(Vector3.DOWN * 1500., Vector3.RIGHT, Vector3.FORWARD, Color.BLACK)
+		distant.attach(scene.root, "Terrain", false)
+		return
+	if _path.id in FLOORS:
 		_floor(scene)
 		return
 	var rng := scene.random
@@ -59,7 +88,7 @@ func build(scene: Scenery) -> void:
 				edge.y = WATER_Y - 2
 			_add(edge, side > 0)
 	var edge_count := _points.size()
-	if _path.id == "swiss":
+	if _path.id in RAVINES:
 		for cut: Dictionary in _path.shortcuts:
 			var a := _path.at(int(cut.from))
 			var b := _path.at(int(cut.to))
@@ -104,16 +133,17 @@ func build(scene: Scenery) -> void:
 ## avoids cracks under the flyovers and keeps valley ray hits inexpensive.
 func _floor(scene: Scenery) -> void:
 	var floor_mesh := Geometry.new()
-	var kitchen := _path.id == "kitchen"
 	var arcade := _path.id == "junction"
-	var step := 33. if kitchen else 25.
-	var border := .11 if kitchen else (.35 if arcade else 2.8)
-	var fill := Color("#fff9dc") if kitchen else (Color("#261141") if arcade else Color("#625475"))
-	var grout := Color("#ffdfae") if kitchen else (Color("#ce328f") if arcade else Color("#483d61"))
+	var palette: Array = FLOORS[_path.id]
+	var step: float = palette[0]
+	var border: float = palette[1]
+	var fill := Color(palette[2])
+	var grout := Color(palette[3])
+	var alternate := Color(palette[4])
 	for x in range(-21, 21):
 		for z in range(-21, 21):
 			var p := Vector3(x + .5, 0., z + .5) * step + Vector3.DOWN * 5.
-			var base := fill if not kitchen or (x + z) % 2 == 0 else Color("#ef545f")
+			var base := fill if (x + z) % 2 == 0 else alternate
 			var half := step * .5
 			floor_mesh.panel(p, Vector3.RIGHT * (half - border), Vector3.FORWARD * (half - border), base)
 			var edge := half - border * .5
@@ -178,8 +208,9 @@ func _viaduct(deck: Geometry, i: int, tones: Array) -> void:
 		var center := _path.at(i, 0., -2.2)
 		var end := _path.right[i] * .96 * w
 		deck.beam(center - end, center + end, 2., 1.4, Color(tones[2]))
-		deck.column(Vector3(center.x, WATER_Y - 2., center.z), center.y - WATER_Y + 2.,
-			2.04, 1.48, Color(tones[1]), 8)
+		if _path.id != "orbit":
+			deck.column(Vector3(center.x, WATER_Y - 2., center.z), center.y - WATER_Y + 2.,
+				2.04, 1.48, Color(tones[1]), 8)
 
 
 func _pier(deck: Geometry, i: int) -> void:
@@ -227,7 +258,13 @@ func _step(i: int, edge: float, band: int) -> Vector3:
 
 
 func _add(p: Vector3, right_bank: bool) -> Vector3:
-	if _path.id == "swiss":
+	if _path.id in RAVINES:
+		# Leave a floor below the opening jump and the nearby landmark.
+		# A high switchback behind it can otherwise bury the entire valley.
+		if not _path.custom and _path.id != "swiss":
+			var rise := maxf(absf(p.x) / 91., absf(p.z + 54.) / 95.)
+			var floor_y := WATER_Y - 4. if _path.id == "dino" else -6. + 2.6 * sin(p.x * .16)
+			p.y = lerpf(minf(p.y, floor_y), p.y, smoothstep(1., 1.46, rise))
 		# Adjacent switchbacks can be a hundred metres apart vertically.
 		# Carve a continuous valley below a shortcut, including its banks.
 		for cut: Dictionary in _path.shortcuts:
@@ -249,6 +286,16 @@ func _elevation(p: Vector3, i: int) -> float:
 	var relief := sin(p.x * .11 + p.z * .07) * .45 + cos(p.z * .132 - p.x * .032) * .55
 	var road := _path.points[i].y
 	match _path.id:
+		"himalaya":
+			return road - 8. + minf(d, 48.) * (.15 + .68 * relief)
+		"wall":
+			return road - 11. + minf(d, 37.) * (.2 + .51 * relief)
+		"stone":
+			return road - 6. + minf(d, 21.) * (.07 + .34 * relief)
+		"dino":
+			if d > 54. or _path.is_gap(i, 2):
+				return WATER_Y - 3.
+			return road - 8. + minf(d, 34.) * (.1 + .48 * relief)
 		"swiss":
 			var slope := road - 6.5 + minf(d, 28.) * (.21 + .61 * relief)
 			var meadow := maxf(absf(p.x - 20.) / 40., absf(p.z + 71.) / 75.)
@@ -352,6 +399,14 @@ func _land(scene: Scenery, edge_count: int) -> void:
 			continue
 		var tint: Color
 		match _path.id:
+			"himalaya":
+				tint = Color("#e3f0f7") if height > 54. else Color("#a1b9ea")
+			"wall":
+				tint = Color("#d69a62") if height > 98. else Color("#b1a43d")
+			"stone":
+				tint = Color("#faac5e") if height > 80. else Color("#ef864b")
+			"dino":
+				tint = Color("#57a744") if height > 5. else Color("#fdc66e")
 			"swiss":
 				tint = Color("#b2df69") if height < 68 else Color("#ebfbff")
 			"dragon":
@@ -383,7 +438,7 @@ func _land(scene: Scenery, edge_count: int) -> void:
 			_:
 				tint = Color("#30736a") if height < 16 else Color("#4f867e")
 		tint = tint.darkened(scene.random.randf_range(0, .115))
-		if _path.id in ["monaco", "amalfi", "bali", "aurora", "caldera", "swiss", "dragon", "port"] or _path.custom:
+		if _path.id in RAVINES or _path.id in ["monaco", "amalfi", "bali", "aurora", "caldera", "dragon", "port"] or _path.custom:
 			# The convex hull can join opposite ends of a coastal boundary
 			# into a long, thin wall stretching out over the sea.
 			var a2 := _plane[faces[i]]
@@ -395,8 +450,9 @@ func _land(scene: Scenery, edge_count: int) -> void:
 			land.tri(a, b, c, tint)
 		else:
 			land.tri(a, c, b, tint)
-	if _path.id == "swiss":
-		land.panel(Vector3.DOWN * 31., Vector3.RIGHT * 700., Vector3.FORWARD * 700., Color("#509783"))
+	if _path.id in RAVINES and not has_water(_path.id):
+		var floor_color := Color("#509783") if _path.id == "swiss" else Color(STRATA[_path.id][4])
+		land.panel(Vector3.DOWN * 31., Vector3.RIGHT * 700., Vector3.FORWARD * 700., floor_color)
 	land.attach(scene.root, "Terrain", false)
 
 
@@ -416,6 +472,23 @@ func _horizon(scene: Scenery) -> void:
 		var height := rng.randf_range(65, 137)
 		var lean := Vector3(rng.randf_range(-18, 18), 0, rng.randf_range(-18, 18))
 		match _path.id:
+			"himalaya":
+				var snow := height * 1.91
+				peaks.column(origin, snow, radius * 1.3, radius * .56, Color("#5c679b"), 7, lean)
+				var snowline := origin + lean + Vector3.UP * snow
+				peaks.column(snowline, height, radius * .58, .3, Color("#ffefed"), 7, lean)
+			"wall":
+				peaks.column(origin, height * 1.37, radius * 1.23, radius * .36, Color("#7a4447"), 9, lean)
+				var tip := origin + lean + Vector3.UP * height * 1.37
+				peaks.column(tip, height * .41, radius * .38, 1.8, Color("#ffc04f"), 9, lean * .2)
+			"stone":
+				peaks.column(origin, height * 1.42, radius, radius * .56, Color("#b54c3f"), 7, lean)
+				var tip := origin + lean + Vector3.UP * height * 1.42
+				peaks.column(tip, 11., radius * .59, radius * .54, Color("#ffd174"), 7)
+			"dino":
+				peaks.column(origin, height * 1.6, radius * 1.3, radius * .58, Color("#226b6a"), 8, lean)
+				var tip := origin + lean + Vector3.UP * height * 1.6
+				peaks.column(tip, 32., radius * .62, radius * .35, Color("#80b33f"), 8)
 			"swiss":
 				var slope := height * 1.52
 				peaks.column(origin, slope, radius * 1.2, radius * .48, Color("#727fa6"), 7, lean)

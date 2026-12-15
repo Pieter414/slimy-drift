@@ -129,7 +129,7 @@ func _show_tab(index: int) -> void:
 		_hint("Mint rings count in order. Orange ramps lead into gaps. The longest gap needs a fast, straight approach.")
 		_controls.add_child(_button("Reset to starter loop", _reset))
 	else:
-		_hint("Saved tracks appear after the last circuit in solo, local play and online rooms. Paste a code below to add a friend’s track.")
+		_hint("Saved tracks follow the built-in circuits in solo and online rooms. Paste a code below to add a friend’s track.")
 		_publish = _button("Save to my circuits", _save_code)
 		_controls.add_child(_publish)
 		_copy = _button("Copy track code", _copy_code)

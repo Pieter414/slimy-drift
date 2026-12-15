@@ -3,6 +3,7 @@ extends Control
 ## particles from its own position. Simulation and grip stay in DriveModel.
 
 const DriveModel := preload("res://client/driving/drive_model.gd")
+const Rules := preload("res://client/game/rules.gd")
 const STORM := preload("res://client/world/storm.gdshader")
 const VEIL := preload("res://client/world/cloud_cover.gdshader")
 const COUNTS := [0, 900, 1650, 2400]
@@ -34,10 +35,12 @@ var _drops: MultiMeshInstance3D
 var _storm: ShaderMaterial
 var _last := -1
 var _mix := -1.
+var _mods := Rules.WEATHER
 
 
-func setup(circuit: Node3D) -> void:
+func setup(circuit: Node3D, mods := Rules.WEATHER) -> void:
 	_restore()
+	_mods = mods
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sky = circuit.get_node_or_null("Scenery/Sky")
 	_sun = circuit.get_node_or_null("Scenery/KeyLight")
@@ -111,9 +114,9 @@ func tick(race_tick: int, _dt: float) -> void:
 	if not is_instance_valid(_drops):
 		return
 	# Match the grip curve exactly, including a cold start or replay seek.
-	var phase := DriveModel.weather(race_tick)
+	var phase := DriveModel.weather(race_tick) if _mods & Rules.WEATHER else CLEAR
 	var before := posmod(phase - 1, CLIMATE.size())
-	var blend := DriveModel.weather_blend(race_tick)
+	var blend := DriveModel.weather_blend(race_tick) if _mods & Rules.WEATHER else 1.0
 	if phase != _last or not is_equal_approx(blend, _mix):
 		_last = phase
 		_mix = blend
@@ -155,6 +158,10 @@ func _update_air(before: int, phase: int, blend: float) -> void:
 	_air.fog_depth_begin = lerpf(a.near, b.near, blend)
 	_air.fog_depth_end = lerpf(a.far, b.far, blend)
 	_air.fog_sky_affect = lerpf(a.cover, b.cover, blend)
+	if _mods & Rules.FOG:
+		_air.fog_depth_begin = 6.0
+		_air.fog_depth_end = 32.0
+		_air.fog_sky_affect = 0.97
 	if _cover:
 		_cover.set_shader_parameter("mist", Color(_air.fog_light_color, _air.fog_sky_affect))
 	_air.ambient_light_color = a.fill.lerp(b.fill, blend)

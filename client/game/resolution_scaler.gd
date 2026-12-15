@@ -13,11 +13,13 @@ var _elapsed := 0.0
 var _frames := 0
 var _fast := 0
 var _slow := 0
+var _handheld := false
 
 
-func reset(ceiling: float, frame_limit: int) -> void:
+func reset(ceiling: float, frame_limit: int, handheld := false) -> void:
 	_ceiling = ceiling
 	_target = 30 if frame_limit == 30 else 60
+	_handheld = handheld
 	scale = ceiling
 	_elapsed = 0.0
 	_frames = 0
@@ -34,7 +36,10 @@ func sample(seconds: float) -> bool:
 		return false
 	_elapsed += seconds
 	_frames += 1
-	if _elapsed < WINDOW:
+	# A phone can heat up mid-race. Check twice as frequently there, but
+	# keep the same five-second recovery window to avoid resolution churn.
+	var sampling := 2 if _handheld else 1
+	if _elapsed < WINDOW / sampling:
 		return false
 	var fps := float(_frames) / _elapsed
 	_elapsed = 0.0
@@ -43,9 +48,10 @@ func sample(seconds: float) -> bool:
 	_fast = _fast + 1 if fps >= _target * .96 else 0
 	var before := scale
 	if _slow >= LOWER_WINDOWS:
-		scale = maxf(FLOOR, scale - .10)
+		var step := .15 if _handheld and fps < _target * .65 else .10
+		scale = maxf(FLOOR, scale - step)
 		_slow = 0
-	elif _fast >= RAISE_WINDOWS:
+	elif _fast >= RAISE_WINDOWS * sampling:
 		scale = minf(_ceiling, scale + .05)
 		_fast = 0
 	return not is_equal_approx(scale, before)

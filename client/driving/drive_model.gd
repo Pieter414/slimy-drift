@@ -3,6 +3,7 @@ extends RefCounted
 ## Use 1/60 s steps. Inputs are intentions, and the server owns race outcomes.
 
 const Rules := preload("res://client/game/rules.gd")
+const Mechanics := preload("res://client/driving/mechanics.gd")
 const Roads := preload("res://client/driving/road_features.gd")
 const AXLE := 1.35 # Distance from the center of mass to either axle, in meters.
 const RADIUS := 1.05
@@ -64,6 +65,9 @@ static func spawn(position: Vector2, yaw: float) -> Dictionary:
 		"contacts": 0, "victims": 0, "airtime_ms": 0, "drift_ms": 0, "honks": 0,
 		"impacts": impacts, "air_distance": 0, "longest_fall": 0,
 		"dirt": 0, "draft": 0, "blast_tick": 0,
+		"tune": 0, "heat": 0.0, "temp": 0.0, "wear": 0.0, "roll": 0.0,
+		"flat": 0, "lost": 0, "pull": 0.0, "pit": 0, "slime": 0,
+		"streak": 0, "debris": [], "trail": [], "narrow": 0,
 		"_air_distance": 0.0, "_fall_peak": 0.0,
 		"_victim_left": 0.0, "_drift_ticks": 0, "_air_ticks": 0, "_mods": 0,
 		"_gates": 0, "_previous": 0.99, "_points": 0.0, "_reset_wait": 0.0,
@@ -92,6 +96,7 @@ static func step(
 	s._mods = mods
 	s._elapsed = race_tick
 	s._forklift = car.get("id", "") == "fork"
+	s._fridge = car.get("id", "") == "fridge"
 	if mods & Rules.RANDOM_STEERING and Rules.inverted(race_tick):
 		steer *= -1.0
 	if mods & Rules.NO_BRAKES:
@@ -101,12 +106,16 @@ static func step(
 	s._capsule = car.get("capsule", CAPSULE)
 	s._last_pos = Vector2(s.x, s.z)
 	s._last_y = s.y
+	var tune := int(s.get("tune", 0))
+	if mods & (Rules.DAMAGE_MASK | Rules.CARGO | Rules.SLIME | Rules.EARTHQUAKE):
+		Mechanics.tick(s, car, throttle)
 	s.protect = maxf(0.0, s.protect - dt)
 	s.stun = maxf(0.0, s.stun - dt)
 	s._reset_wait = maxf(0.0, s.get("_reset_wait", 0.0) - dt)
 	if s.protect < 0.2:
 		s.crash = maxf(0.0, s.crash - 3.5 * dt)
 	if s.air > 0.0:
+		s.streak = 0
 		if s.fall <= 0.0:
 			s._air_ticks = int(s.get("_air_ticks", 0)) + 1
 			s.airtime_ms = int(s._air_ticks) * 1000 / 60
@@ -128,7 +137,7 @@ static func step(
 		steer *= 0.2
 		handbrake = false
 	var response := 19.0 if absf(steer) < 0.01 else 13.0
-	s.steer += (clampf(steer, -1.0, 1.0) - s.steer) * (1.0 - exp(-response * dt))
+	s.steer += (clampf(steer + s.get("pull", 0.0), -1.0, 1.0) - s.steer) * (1.0 - exp(-response * dt))
 
 	# Car coordinates. The rightward yaw convention here is inverted on output.
 	var fx := -sin(s.yaw)
@@ -149,6 +158,8 @@ static func step(
 	var drive := throttle * (accel if throttle > 0.0 else accel * 0.60)
 	if opposite:
 		drive = BRAKE * throttle
+	elif throttle > 0.0 and (tune % 6 != 0 or mods & Rules.DAMAGE_MASK):
+		drive *= Mechanics.torque(s, motion, top)
 	# The engine runs out of push at rated speed, even in a powerslide.
 	# Lifting on ice leaves only a small amount of rolling resistance.
 	var drag := accel * pow(motion / top, 3) * (0.10 + 0.90 * maxf(0.0, throttle))
@@ -164,7 +175,7 @@ static func step(
 		if not opposite:
 			thrust -= drive * 0.45
 		thrust -= longitudinal * 0.43
-	var transfer := clampf(-thrust * signf(longitudinal) * 0.0018, -0.035, 0.055)
+	var transfer := clampf(-thrust * signf(longitudinal) * Mechanics.TRANSFER[tune / 18], -0.085, 0.105)
 
 	# Single-track tire model. Front and rear contact velocities include yaw.
 	# Braking shifts load forward. The handbrake cuts rear cornering grip.
@@ -178,6 +189,8 @@ static func step(
 	var slip_factor := clampf((motion - 9.0) / 7.0, 0.0, 1.0)
 	if mods & Rules.ICE:
 		grip *= 1.0 - 0.82 * slip_factor
+	if s.get("slime", 0) > 0:
+		grip *= 1.0 - 0.84 * clampf(motion / 8.0, 0.0, 1.0) * minf(1.0, float(s.slime) / 45.0)
 	if s.dirt > 0 and not s.offroad:
 		grip *= 1.0 - 0.24 * slip_factor * s.dirt / Rules.DIRT_TICKS
 	var wind_factor := 0.0
@@ -191,8 +204,9 @@ static func step(
 		grip *= 1.25
 	if s.offroad:
 		grip *= 1.5
-	var front := -grip * clampf(front_slip * rolling, -9.0, 9.0) * (1.0 + transfer)
-	var rear := -grip * clampf(rear_slip * rolling, -9.0, 9.0) * (1.0 - transfer)
+	var bite := Mechanics.axle_grip(s, int(car.get("layout", 0)), throttle, lateral, transfer)
+	var front := -grip * clampf(front_slip * rolling, -9.0, 9.0) * bite.x
+	var rear := -grip * clampf(rear_slip * rolling, -9.0, 9.0) * bite.y
 	if mods & Rules.MISSING_WHEEL:
 		rear *= 0.52
 	if sliding:
@@ -207,7 +221,7 @@ static func step(
 	if sliding:
 		target = s.steer * car.turn * 1.35 * minf(1.0, motion / 12.0)
 	var slip_ratio := clampf(lateral / rolling, -1.2, 1.2)
-	var assist := slip_ratio * absf(slip_ratio) * (0.0 if sliding else 1.35)
+	var assist: float = slip_ratio * absf(slip_ratio) * (0.0 if sliding else Mechanics.ASSIST[tune / 6 % 3])
 	omega += dt * ((front - rear) * 0.19 + (target - omega) * 6.8 + assist)
 	s.yaw_rate = -omega
 	s.yaw = wrapf(s.yaw + (s.yaw_rate + s.spin) * dt, -PI, PI)
@@ -240,7 +254,8 @@ static func step(
 	var travel := sqrt(s.vx * s.vx + s.vz * s.vz)
 	var slip := atan2(absf(lateral), maxf(1.0, absf(longitudinal)))
 	s.drifting = clampf((slip - 0.11) / 0.45, 0.0, 1.0) if travel > 6.0 and not stunned else 0.0
-	s._points = s.get("_points", s.drift) + s.drifting * travel * 10.0 * dt
+	s.streak = int(s.get("streak", 0)) + 1 if s.drifting > 0.12 else 0
+	s._points = s.get("_points", s.drift) + s.drifting * travel * 10.0 * dt * Rules.combo(s)
 	s.drift = int(s._points)
 	if s.drifting > 0.0:
 		s._drift_ticks = int(s.get("_drift_ticks", 0)) + 1
@@ -345,6 +360,19 @@ static func update_progress(s: Dictionary, track: Dictionary, near: Dictionary, 
 	return cleared >= laps * GATES
 
 
+static func turn_around(s: Dictionary) -> void:
+	# The same start plane is shared by both directions of Double Back.
+	s.vx = -s.vx
+	s.vz = -s.vz
+	s.yaw = wrapf(s.yaw + PI, -PI, PI)
+	s.spin = 0.0
+	s.steer = 0.0
+	s.yaw_rate = 0.0
+	s.protect = maxf(s.protect, 0.85)
+	s._previous = 0.0
+	s.progress = float(maxi(0, s._gates - 1) / GATES)
+
+
 static func reset_car(s: Dictionary, track: Dictionary, automatic := false) -> void:
 	if (s.get("_reset_wait", 0.0) > 0.0 and not automatic) or s.finish_ms != 0:
 		return
@@ -371,6 +399,10 @@ static func reset_car(s: Dictionary, track: Dictionary, automatic := false) -> v
 	s._victim_left = 0.0
 	s.dirt = 0
 	s.draft = 0
+	s.roll = 0.0
+	s.pit = 0
+	s.slime = 0
+	s.streak = 0
 	s._drift_ticks = 0
 	s._reset_wait = 2.0
 	s._previous = progress(path, near)
@@ -381,6 +413,7 @@ static func _impact(s: Dictionary, power: float, spin: float, stun: float) -> vo
 	s.spin = spin
 	s.stun = stun
 	s.protect = 0.50
+	Mechanics.damage(s, power, spin)
 
 
 static func _begin_fall(s: Dictionary, offset: float, dt: float) -> void:
@@ -462,7 +495,7 @@ static func _ramp_contact(
 		var before := (last - path[lip]).dot(tangent)
 		var after := (pos - path[lip]).dot(tangent)
 		if (
-			s.air == 0.0 and along >= MIN_TAKEOFF and absf(near.offset) <= track.half_width
+			s.air == 0.0 and along >= MIN_TAKEOFF and absf(near.offset) <= track.half_width * Rules.lane_ratio(s)
 			and before <= 0.0 and after >= 0.0 and after > before
 		):
 			if bank != lip:
@@ -473,7 +506,7 @@ static func _ramp_contact(
 				along += boost
 			s.air = dt
 			s.y = heights[lip]
-			s.vy = clampf(along * 0.28, 5.5, 9.0)
+			s.vy = 10.2 if track.get("two_way", false) else clampf(along * 0.28, 5.5, 9.0)
 			s.offroad = false
 			s.pitch = atan2(s.vy, along)
 			return true
@@ -553,6 +586,8 @@ static func _hazard_contact(
 		if s.air > 0.0 or s.protect > 0.0:
 			continue
 		var tangent := _ramp_tangent(track.points, i)
+		if hazard.get("mirrored", false):
+			tangent = -_ramp_tangent(track.points, i - 1)
 		var relative := Vector2(s.x, s.z) - Vector2(track.path[i])
 		var size := Rules.scale_for(s._mods, s.hits) * (TINY_SCALE if s._mods & Rules.TINY else 1.0)
 		var direction := Roads.obstacle(hazard.kind, clock, tangent.dot(relative), tangent.cross(relative), size)
@@ -566,12 +601,16 @@ static func _hazard_contact(
 
 
 static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: float, hazards := false) -> void:
-	var path: PackedVector2Array = track.path
-	var heights: PackedFloat32Array = track.heights
 	var height := _elevation(track, near)
 	var i: int = near.segment
-	var j := (i + 1) % path.size()
-	var slope := (heights[j] - heights[i]) / path[i].distance_to(path[j])
+	var slope := 0.0
+	if track.has("slopes"):
+		slope = track.slopes[i]
+	else:
+		# Synthetic test and preview surfaces may not have a catalog entry.
+		var path: PackedVector2Array = track.path
+		var j := (i + 1) % path.size()
+		slope = (track.heights[j] - track.heights[i]) / path[i].distance_to(path[j])
 	var shortcut := bool(near.get("shortcut", false))
 	if shortcut:
 		height = near.height
@@ -582,6 +621,8 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 	if s.air > 0.0:
 		s.air += dt
 		var down := LOW_GRAVITY if int(s.get("_mods", 0)) & Rules.GRAVITY else GRAVITY
+		if hazards and track.get("id") == "orbit" and int(s.get("_elapsed", 0)) % 720 >= 360:
+			down = minf(down, 15.0)
 		s.vy -= down * dt
 		s.y += s.vy * dt
 		if s.fall > 0.0:
@@ -599,6 +640,7 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 	if offset > track.half_width + SHOULDER:
 		_begin_fall(s, near.offset, dt)
 		return
+	Mechanics.repair(s, track, near, SHOULDER)
 	# Pull along the road even while sliding sideways or reversing. Fade
 	# below walking pace so a stopped car stays put at a checkpoint.
 	if not shortcut and s.air == 0.0 and track.road_accel[i] != 0.0:
@@ -612,11 +654,18 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 		s.vx *= retained
 		s.vz *= retained
 		along *= retained
+	if int(s.get("_mods", 0)) & Rules.BOUNCY and s.air > 0.0 and s.vy - along * slope < -4.0:
+		var restitution: float = Mechanics.REBOUND[int(s.get("tune", 0)) / 18]
+		s.y = height
+		s.air = dt
+		s.vy = minf(6.0, (along * slope - s.vy) * restitution)
+		s.pitch = atan2(s.vy, maxf(8.0, Vector2(s.vx, s.vz).length()))
+		return
 	s.air = 0.0
 	s.y = height
 	s.vy = along * slope
 	s.pitch = atan(slope * forward(s.yaw).dot(near.tangent))
-	s.offroad = offset > track.half_width
+	s.offroad = s.get("pit", 0) == 0 and offset > track.half_width * Rules.lane_ratio(s)
 
 
 static func collide(a: Dictionary, b: Dictionary) -> float:
@@ -634,6 +683,10 @@ static func collide(a: Dictionary, b: Dictionary) -> float:
 	var bumper_b: float = dimensions_b[1] * size_b
 	var spine_a: float = dimensions_a[0] * size_a - bumper_a
 	var spine_b: float = dimensions_b[0] * size_b - bumper_b
+	if a.get("_fridge", false) and a.drifting > 0.35:
+		bumper_a += 0.55 * size_a
+	if b.get("_fridge", false) and b.drifting > 0.35:
+		bumper_b += 0.55 * size_b
 	var delta := Vector2(b.x - a.x, b.z - a.z)
 	var reach := spine_a + spine_b + bumper_a + bumper_b
 	if delta.length_squared() > reach * reach:

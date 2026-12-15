@@ -22,6 +22,7 @@ type carSpec struct {
 	ID                             string
 	Speed, Accel, Turn, Grip, Mass float64
 	Paint                          int
+	Layout                         int        `json:"layout"` // rear, front or all-wheel drive
 	Capsule                        [2]float64 // optional half length and bumper radius in metres
 }
 
@@ -33,17 +34,20 @@ type segment struct {
 }
 
 type circuit struct {
-	ID         string
-	HalfWidth  float64 `json:"half_width"`
-	Points     [][3]float64
-	RampStarts []int `json:"ramp_starts"`
-	Ramps      []int
-	Landings   []int
-	Shortcuts  []shortcut
-	Hazards    []hazard
-	segments   []segment
-	spacing    float64
-	limits     []float64
+	ID            string
+	HalfWidth     float64 `json:"half_width"`
+	Points        [][3]float64
+	RampStarts    []int `json:"ramp_starts"`
+	Ramps         []int
+	Landings      []int
+	Shortcuts     []shortcut
+	Hazards       []hazard
+	segments      []segment
+	spacing       float64
+	limits        []float64
+	bidirectional bool
+	backwards     bool
+	paired        *twoWayPair
 }
 
 type projection struct {
@@ -79,7 +83,7 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit, map[string]*circui
 			panic(fmt.Sprintf("invalid capsule on %q", m.ID))
 		}
 		if m.ID == "" || cars[m.ID] != nil || m.Accel <= 0 || m.Turn <= 0 || m.Speed <= 0 ||
-			m.Grip <= 0 || m.Mass <= 0 || m.Paint < 0 || m.Paint > maxPaint {
+			m.Grip <= 0 || m.Mass <= 0 || m.Paint < 0 || m.Paint > maxPaint || m.Layout < 0 || m.Layout > 2 {
 			panic(fmt.Sprintf("invalid or duplicate car %q", m.ID))
 		}
 		cars[m.ID] = m
@@ -95,6 +99,7 @@ func readCatalog() (map[string]*carSpec, map[string]*circuit, map[string]*circui
 		if reverse[id] == nil {
 			panic("missing reverse course " + id)
 		}
+		pairDirections(tracks[id], reverse[id])
 	}
 	return cars, tracks, reverse
 }
@@ -146,7 +151,12 @@ func circuits(paths []circuit) map[string]*circuit {
 		// A raised ramp and the guide across its gap aren't natural hills.
 		// Keep the geometric slope for pitch and the separate launch model.
 		for j, start := range path.RampStarts {
-			for k := start; k < path.Landings[j]; k++ {
+			end := path.Landings[j]
+			if path.bidirectional {
+				// The far bank is another launch ramp facing us.
+				end += 6
+			}
+			for k := start; k < end; k++ {
 				path.segments[k].roadAccel = 0
 			}
 		}

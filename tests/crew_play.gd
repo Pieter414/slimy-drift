@@ -99,6 +99,19 @@ func _run() -> void:
 	if not radio.is_visible_in_tree() or radio.get_node("Go").get_global_rect().intersects(hud._roles):
 		_fail("radio layout")
 		return
+	# Rebind all ten number keys and the first two fallback letters.
+	var original: Dictionary = profile.keys
+	var remapped: Dictionary = original.duplicate()
+	var slots := remapped.keys()
+	for i in slots.size():
+		remapped[slots[i]] = radio.SHORTCUTS[i]
+	profile.keys = remapped
+	radio._layout()
+	if radio._keys.size() != 5 or radio._keys.any(func(k): return k in remapped.values()):
+		_fail("crew shortcut collision")
+		return
+	profile.keys = original
+	radio._layout()
 	var touch := InputEventScreenTouch.new()
 	touch.pressed = true
 	touch.index = 3

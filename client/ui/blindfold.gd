@@ -6,6 +6,19 @@ const BG := Color("251d47")
 const STRIPE := Color("30265a")
 const BAND := Color("4a336d")
 const HIGHLIGHT := Color("b9ffdc")
+var hiding := false:
+	set(value):
+		if hiding != value:
+			hiding = value
+			queue_redraw()
+var tunnel := false:
+	set(value):
+		if tunnel == value:
+			return
+		tunnel = value
+		_visor.visible = value
+		queue_redraw()
+var _visor := ColorRect.new()
 var _bounds := Vector2.ZERO
 var _band := UI.shape(BAND, 10)
 var _shadow := UI.shape(Color("191333"), 12)
@@ -26,14 +39,22 @@ func _init() -> void:
 	z_index = -1024
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	hide()
+	_visor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_visor.material = ShaderMaterial.new()
+	_visor.material.shader = preload("res://client/ui/visor.gdshader")
+	_visor.hide()
+	add_child(_visor)
 
 
 func layout(bounds: Vector2) -> void:
 	_bounds = bounds
+	_visor.size = bounds
 	queue_redraw()
 
 
 func _draw() -> void:
+	if tunnel:
+		return
 	draw_rect(Rect2(Vector2.ZERO, _bounds), BG)
 	for i in range(-int(_bounds.y), int(_bounds.x), 115):
 		draw_line(Vector2(i, 0), Vector2(i + _bounds.y, _bounds.y), STRIPE, 48.0)
@@ -42,9 +63,9 @@ func _draw() -> void:
 		_draw_driver(center - Vector2(0, 49))
 	var font := UI.STYLE.get_font("font", "Heading")
 	var line := center + Vector2(-220, 48)
-	draw_string(font, line, "Blind Driver", HORIZONTAL_ALIGNMENT_CENTER, 440, 40, UI.HONEY)
+	draw_string(font, line, "Eyes closed" if hiding else "Blind Driver", HORIZONTAL_ALIGNMENT_CENTER, 440, 40, UI.HONEY)
 	if show_hint:
-		draw_string(font, line + Vector2(0, 38), "Listen to your crew!", HORIZONTAL_ALIGNMENT_CENTER, 440, 23, UI.PAPER)
+		draw_string(font, line + Vector2(0, 38), "Give them a head start" if hiding else "Listen to your crew!", HORIZONTAL_ALIGNMENT_CENTER, 440, 23, UI.PAPER)
 
 
 func _draw_driver(origin: Vector2) -> void:

@@ -1,6 +1,14 @@
 // Inline in the exported index.html. Only one document ever starts Godot.
 (() => {
-    const touch = navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches;
+    // Phones and tablets may report a fine primary pointer when a mouse
+    // or trackpad is paired. Their touchscreen still needs the rotated
+    // coordinate system, including iPad's desktop browser identity.
+    const touch = navigator.maxTouchPoints > 0 && (
+        matchMedia("(pointer: coarse), (any-pointer: coarse)").matches ||
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+        navigator.userAgentData?.mobile === true
+    );
     // The visual viewport can shrink for the keyboard without a rotation.
     const portrait = view => view.innerHeight > view.innerWidth;
     if (!touch || window !== window.top) {

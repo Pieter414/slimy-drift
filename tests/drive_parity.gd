@@ -100,6 +100,7 @@ func _initialize() -> void:
 		out.bumpers.append(_sample(a))
 		out.bumpers.append(_sample(b))
 	_chaos(out)
+	_mechanics(out)
 	print("PARITY ", JSON.stringify(out, "", true, true))
 	quit()
 
@@ -170,6 +171,53 @@ func _chaos(out: Dictionary) -> void:
 		out["hazard_" + kind] = samples
 
 
+func _mechanics(out: Dictionary) -> void:
+	const DT := 1.0 / 60.0
+	const MODS := Rules.HARDCORE | Rules.EARTHQUAKE | Rules.SLIME | Rules.CARGO
+	out.setups = []
+	for tune in 54:
+		var car: Dictionary = Data.cars[["rotary", "civic", "grt"][tune % 3]]
+		var state := Drive.spawn(Vector2.ZERO, 0)
+		state.tune = tune
+		state.vx = 10.0
+		state.vz = -14.0
+		for tick in 72:
+			Drive.step(state, car, .89, .42, tick < 13, DT, MODS, 1060 + tick)
+			if tick % 24 == 23:
+				out.setups.append(_sample(state))
+	out.damage = []
+	for mods in [0, Rules.ARCADE, Rules.HARDCORE]:
+		var state := Drive.spawn(Vector2.ZERO, 0)
+		state._mods = mods
+		state.vz = -16.0
+		Drive._impact(state, .95, -4, .3)
+		out.damage.append(_sample(state))
+		for tick in 54:
+			Drive.step(state, Data.cars.grt, 1.0, 0.0, false, DT, mods)
+			if tick % 18 == 17:
+				out.damage.append(_sample(state))
+	var track: Dictionary = Data.tracks.tide
+	out.repair = []
+	var parked := Drive.spawn(Vector2.ZERO, 0)
+	parked.x = track.half_width + .75
+	parked._mods = Rules.HARDCORE
+	Drive._impact(parked, .91, 1.5, .2)
+	for tick in 120:
+		Drive.step(parked, Data.cars.grt, 0.0, 0.0, false, DT, Rules.HARDCORE)
+		_surface(parked, track)
+		if tick >= 118:
+			out.repair.append(_sample(parked))
+	out.springs = []
+	for i in 3:
+		var landing := _approach(track.points, 6, 15)
+		landing.tune = i * 18
+		landing.air = .2
+		landing.vy = -8.0
+		Drive.step(landing, Data.cars.grt, 0.0, 0.0, false, DT, Rules.BOUNCY)
+		_surface(landing, track)
+		out.springs.append(_sample(landing))
+
+
 func _approach(points: Array, i: int, speed: float) -> Dictionary:
 	# Both simulations must start with the same velocity, including at
 	# distant locations where Vector2 would round the initial heading.
@@ -203,5 +251,8 @@ func _sample(s: Dictionary) -> Array:
 		s.x, s.z, s.vx, s.vz, s.yaw, s.yaw_rate, s.steer, s.drifting, int(s.braking),
 		s.hits, s.spin, s.stun, s.crash, s.protect,
 		s.y, s.vy, s.air, s.fall, s.pitch, int(s.offroad),
-		s.contacts, s.victims, s._victim_left, s.dirt, s.draft
-	]
+		s.contacts, s.victims, s._victim_left, s.dirt, s.draft, s.tune,
+		s.temp, s.wear, s.heat, s.flat, s.lost, s.pull, s.roll, s.pit, s.slime,
+		s.streak, s.narrow,
+	] + ([0, 0, 0, 0, 0] if s.debris.is_empty() else s.debris) + (
+		[0, 0, 0, 0, 0, 0] if s.trail.is_empty() else s.trail)

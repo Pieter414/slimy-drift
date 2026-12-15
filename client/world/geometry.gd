@@ -80,6 +80,29 @@ func band(
 	column(base, height, bottom, top, color, sides, lean, Vector3.ONE, false)
 
 
+## Ellipsoids share their latitude rings. End each pole in a triangle fan
+## so there are no zero-area faces in the baked normals or collision mesh.
+func oval(
+	center: Vector3, radii: Vector3, color: Color, sides := 8, bands := 5, basis := Basis.IDENTITY
+) -> void:
+	var last := PackedVector3Array()
+	for i in range(bands + 1):
+		var angle := PI * (float(i) / bands - .5)
+		var y := sin(angle)
+		var ring := PackedVector3Array()
+		for j in sides:
+			var azimuth := TAU * j / sides
+			var p := Vector3(cos(azimuth) * cos(angle), y, sin(azimuth) * cos(angle))
+			ring.append(center + basis * (p * radii))
+		if i > 0:
+			for j in sides:
+				if i > 1:
+					tri(last[j - 1], last[j], ring[j], color)
+				if i < bands:
+					tri(last[j - 1], ring[j], ring[j - 1], color)
+		last = ring
+
+
 ## A tapered column. Offset the crown to lean a trunk or shape a rock face.
 func column(
 	base: Vector3, height: float, bottom: float, top: float, color: Color,

@@ -2,6 +2,7 @@ extends Node3D
 ## Rendering only. The game and server own collision, checkpoints and race state.
 
 const Path := preload("res://client/world/circuit_path.gd")
+const Catalog := preload("res://client/game/catalog.gd")
 const Scenery := preload("res://client/world/scenery.gd")
 const Atmosphere := preload("res://client/world/atmosphere.gd")
 const Raceway := preload("res://client/world/raceway.gd")
@@ -23,26 +24,75 @@ const Dragon := preload("res://client/world/dragon.gd")
 const Kitchen := preload("res://client/world/kitchen.gd")
 const Port := preload("res://client/world/port.gd")
 const Junction := preload("res://client/world/junction.gd")
+const Peaks := preload("res://client/world/peaks.gd")
+const Stone := preload("res://client/world/stone.gd")
+const Dino := preload("res://client/world/dino.gd")
+const Playroom := preload("res://client/world/playroom.gd")
+const Skyline := preload("res://client/world/skyline.gd")
+const Airport := preload("res://client/world/airport.gd")
+const Orbit := preload("res://client/world/orbit.gd")
 const View := preload("res://client/world/track_view.gd")
 const CrashProps := preload("res://client/world/crash_props.gd")
 const Hazards := preload("res://client/world/hazards.gd")
 const BAKED_DIR := "res://client/world/baked"
-const BAKE_VERSION := 6  # Bump when changing meshes without changing the route.
+const BAKE_VERSION := 7  # Bump when changing meshes without changing the route.
 
 var props: CrashProps
+var low_gravity := false
 var _view: View
+var _draft: View
 var _ground: TriangleMesh
 var _has_water := false
 var _hazards: Hazards
+var _reversed_view := false
 
 
-func build(track: Dictionary, quality: int) -> void:
+func build(track: Dictionary, quality: int, prepared: PackedScene = null) -> void:
+	track = _start(track, prepared)
+	if not _view:
+		_view = generate(track)
+	_finish(track, quality)
+
+
+## Keep workshop courses and bidirectional ramps cancellable when they
+## need fresh geometry. Bake tools run the same steps without yielding.
+func build_loading(track: Dictionary, quality: int, prepared: PackedScene, progress: Callable) -> void:
+	track = _start(track, prepared)
+	if not _view:
+		_draft = View.new()
+		var steps := _generation_steps(track, _draft)
+		for i in steps.size():
+			var label: String = ["Painting the skyline", "Raising the hills", "Laying the ice", "Placing landmarks"][i]
+			progress.call(label, .09 + i * .025)
+			await get_tree().process_frame
+			if not _draft:
+				return
+			steps[i].call()
+		_view = _draft
+		_draft = null
+	_finish(track, quality)
+
+
+func _exit_tree() -> void:
+	# A cancelled preparation owns a partially constructed, off-tree view.
+	if _draft:
+		_draft.free()
+		_draft = null
+
+
+func _start(track: Dictionary, prepared: PackedScene) -> Dictionary:
 	if _view:
 		_view.free()
 	_hazards = null
-	_view = load_baked(track)
-	if not _view:
-		_view = generate(track)
+	# Use the same skyline, road markings and hazards from either grid.
+	_reversed_view = track.get("two_way", false) and track.get("reverse", false)
+	if _reversed_view:
+		track = Catalog.two_way(track.id)
+	_view = load_baked(track, prepared)
+	return track
+
+
+func _finish(track: Dictionary, quality: int) -> void:
 	_view.set_quality(quality)
 	add_child(_view)
 	if not track.get("hazards", []).is_empty():
@@ -56,7 +106,7 @@ func build(track: Dictionary, quality: int) -> void:
 
 func tick(elapsed: int, hazards_enabled: bool) -> void:
 	if _hazards:
-		_hazards.tick(elapsed, hazards_enabled)
+		_hazards.tick(elapsed, hazards_enabled, low_gravity)
 
 
 ## The valley is a visual landing surface after a missed corner. It has
@@ -80,22 +130,25 @@ func apply_reflections(material: ShaderMaterial) -> void:
 		_view.apply_reflections(material)
 
 
-func set_next_gate(index: int) -> void:
+func set_next_gate(index: int, opposite := false) -> void:
 	if _view:
-		_view.rings.set_shader_parameter("next_gate", index)
+		var gate := posmod(-index, Path.GATES) if opposite != _reversed_view and index >= 0 else index
+		_view.rings.set_shader_parameter("next_gate", gate)
 
 
 static func baked_path(id: String, reverse := false) -> String:
 	return BAKED_DIR.path_join(id + ("_reverse" if reverse else "") + ".scn")
 
 
-static func load_baked(track: Dictionary) -> View:
-	if track.id != track.get("theme", track.id):
+static func load_baked(track: Dictionary, prepared: PackedScene = null) -> View:
+	if track.id != track.get("theme", track.id) or track.get("two_way", false):
 		return null
 	var path := baked_path(track.id, track.get("reverse", false))
-	if not ResourceLoader.exists(path):
-		return null
-	var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
+	var packed := prepared
+	if not packed:
+		if not ResourceLoader.exists(path):
+			return null
+		packed = ResourceLoader.load(path, "PackedScene") as PackedScene
 	if packed:
 		var instance := packed.instantiate()
 		if instance is View and instance.layout_hash == _layout_hash(track) and instance.has_runtime_handles():
@@ -116,14 +169,26 @@ static func _layout_hash(track: Dictionary) -> int:
 ## Always regenerate from source when baking, even if a prior export exists.
 static func generate(track: Dictionary) -> View:
 	var view := View.new()
+	for step in _generation_steps(track, view):
+		step.call()
+	return view
+
+
+static func _generation_steps(track: Dictionary, view: View) -> Array[Callable]:
 	view.name = "Scenery"
 	view.layout_hash = _layout_hash(track)
 	var scene := Scenery.new(view, Path.new(track))
 	var atmosphere := Atmosphere.new()
-	atmosphere.build(scene)
 	var terrain := Terrain.new()
-	terrain.build(scene)
-	view.rings = Raceway.new().build(scene)
+	return [
+		atmosphere.build.bind(scene),
+		terrain.build.bind(scene),
+		func(): view.rings = Raceway.new().build(scene),
+		_decorate.bind(view, scene, terrain, atmosphere),
+	]
+
+
+static func _decorate(view: View, scene: Scenery, terrain: Terrain, atmosphere: Atmosphere) -> void:
 	match scene.path.id:
 		"tide": Tidepool.new().build(scene, terrain)
 		"mesa": Mesa.new().build(scene, terrain)
@@ -142,9 +207,15 @@ static func generate(track: Dictionary) -> View:
 		"kitchen": Kitchen.new().build(scene)
 		"port": Port.new().build(scene)
 		"junction": Junction.new().build(scene)
+		"himalaya", "wall": Peaks.new().build(scene, terrain)
+		"stone": Stone.new().build(scene, terrain)
+		"dino": Dino.new().build(scene, terrain)
+		"bath", "bedroom": Playroom.new().build(scene)
+		"shibuya", "build": Skyline.new().build(scene)
+		"airport": Airport.new().build(scene)
+		"orbit": Orbit.new().build(scene)
 	scene.finish()
 	view.light = atmosphere.light
 	view.clouds = atmosphere.clouds
 	view.detail = scene.detail
 	view.sparse = scene.sparse
-	return view

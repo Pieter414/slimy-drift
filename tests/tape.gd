@@ -24,7 +24,7 @@ func _run() -> void:
 	_finish_photo()
 	_late_join()
 	# The largest allowed race fits without relying on compression.
-	var metadata := Tape.HEADER + Tape.DIGEST + 510 + 10 * (8 + 64 * 4 + 255)
+	var metadata := Tape.HEADER + Tape.DIGEST + 510 + 10 * (12 + 64 * 4 + 255)
 	_check(metadata + Tape.MAX_FRAMES * (Tape.ROW + 10 * Tape.CAR) <= Tape.MAX_BYTES, "size bound")
 	if _errors == 0:
 		print("Replay recording, seeking, highlights and safe imports passed")
@@ -187,18 +187,18 @@ func _validate(bytes: PackedByteArray) -> void:
 	# Recompute a valid digest on every malformed payload. A checksum alone
 	# should never allow arbitrary metadata, bogus ranks or out-of-range reads.
 	var first := Tape.HEADER + bytes[10] + bytes[11]
-	var second := first + 8 + 4 * bytes[first + 2] + bytes[first + 3]
+	var second := first + 12 + 4 * bytes[first + 2] + bytes[first + 3]
 	var stride := Tape.ROW + 2 * Tape.CAR
 	var row := bytes.size() - Tape.DIGEST - 3 * stride
 	var car := row + Tape.ROW
 	for pair in [
 		[8, 1], [8, 255], [10, 255], [11, 255], [12, 0], [13, 6], [14, 11], [15, 11],
 		[16, 55], [Tape.HEADER, 0], [first - 1, 0], [first, 30], [first + 1, 9],
-		[first + 2, 255], [first + 3, 255], [first + 7, 255], [first + 11, 255],
+		[first + 2, 255], [first + 3, 255], [first + 10, 255], [first + 11, 255], [first + 15, 255], [23, 255],
 		[second - 1, 63], [second, 3], [row + 4, 255], [row + stride, 0],
 		[car + 21, 128], [car + 23, 8], [car + 24, 0], [car + 25, 8], [car + 26, 8],
 		[car + 27, 2], [car + 42, 128],
-		[car + 33, 1], [car + 41, 255], [car + 17, 255], [car + 19, 255],
+		[car + 44, 54], [car + 47, 2], [car + 48, 30], [car + 33, 1], [car + 41, 255], [car + 17, 255], [car + 19, 255],
 		[car + 1, 120], [car + 3, 127], [car + 7, 127], [car + 13, 127], [car + 29, 1],
 		[car + 35, 1], [car + 39, 255], [car + 43, 255], [car + stride * 2 + 28, 0],
 	]:

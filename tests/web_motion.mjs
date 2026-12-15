@@ -5,6 +5,43 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 const script = readFileSync(new URL("../tools/web/motion.js", import.meta.url), "utf8");
+const landscape = readFileSync(new URL("../tools/web/landscape.js", import.meta.url), "utf8");
+
+test("a tablet with a trackpad retains landscape and safe touch coordinates", () => {
+    for (const platform of ["MacIntel", "Android"]) {
+        const view = Object.assign(new EventTarget(), { innerWidth: 390, innerHeight: 844 });
+        view.top = view;
+        view.visualViewport = Object.assign(new EventTarget(), { width: 390, height: 844 });
+        let frame;
+        const body = { style: {}, replaceChildren(child) { frame = child; } };
+        runInNewContext(landscape, {
+            URL, window: view, location: { href: "https://example.test/game?invite=ABCDEF" },
+            navigator: { maxTouchPoints: 5, platform, userAgent: platform === "MacIntel" ? "Macintosh" : platform },
+            matchMedia: () => ({ matches: false }),
+            document: { body, title: "Drift", createElement: () => ({ style: {} }) },
+            getComputedStyle: () => ({
+                paddingTop: "33px", paddingBottom: "11px", paddingLeft: "5px", paddingRight: "5px",
+            }),
+        });
+        assert.equal(frame.id, "slimmy-landscape");
+        assert.equal(new URL(frame.src).searchParams.get("invite"), "ABCDEF");
+        assert.equal(frame.style.width, "800px");
+        assert.equal(frame.style.height, "380px");
+        assert.equal(frame.style.left, "5px");
+        assert.equal(frame.style.top, "33px");
+        assert.match(frame.style.transform, /rotate\(90deg\)/);
+        // A soft keyboard shrinks only the visual viewport.
+        view.visualViewport.height = 320;
+        view.visualViewport.dispatchEvent(new Event("resize"));
+        assert.match(frame.style.transform, /rotate\(90deg\)/);
+        view.innerWidth = view.visualViewport.width = 844;
+        view.innerHeight = view.visualViewport.height = 390;
+        view.dispatchEvent(new Event("resize"));
+        assert.equal(frame.style.transform, "none");
+        assert.equal(frame.style.width, "834px");
+        assert.equal(frame.style.height, "346px");
+    }
+});
 
 function phone({ ios = false, allowed = true, requestPermission } = {}) {
     const view = new EventTarget();

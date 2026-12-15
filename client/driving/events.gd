@@ -1,0 +1,422 @@
+extends RefCounted
+## Match server/events.go. Online clients only predict deck contact.
+## Capture state and win conditions always come from authoritative frames.
+const Rules := preload("res://client/game/rules.gd")
+const Data := preload("res://client/game/catalog.gd")
+const Drive := preload("res://client/driving/drive_model.gd")
+const GREEN := 540
+const HIDE := 20 * 60
+const DURATIONS := {"seek": 110, "arena": 90, "tandem": 150, "infection": 120}
+const IDS := ["", "wrong_way", "potato", "cops", "arena", "infection", "delivery", "tandem", "relay", "lava", "seek", "teams"]
+const TITLES := [
+	"Circuit", "Wrong Way", "Hot Potato", "Cops & Robbers", "Last Car Standing",
+	"Infection", "Delivery Disaster", "Tandem Drift", "Relay Race",
+	"The Floor Is Lava", "Hide and Seek", "Team Racing",
+]
+const HELP := [
+	"First across the final line wins.",
+	"Two directions. One road. Follow your rings.",
+	"Bump a rival to pass it on before the timer hits zero.",
+	"Escape or pin the getaway cars. Hard hits help you arrest them.",
+	"Keep your wheels inside the shrinking disc. Push everyone else off.",
+	"Infected cars spread slime on impact. Survive two minutes or finish.",
+	"Keep your cargo intact. A broken load costs time to replace.",
+	"Slide together within 16 m. Most points wins when time runs out or someone finishes.",
+	"One teammate drives at a time. Pass all controls every two rings.",
+	"Outrun the lava front. A recovery can drop you into it.",
+	"Tiny cars. Hide behind giant drums. After 20 seconds the seeker can tag you.",
+	"Mint vs Cherry. Your whole team's finishing positions count.",
+]
+const MINT := Color("5dffd3")
+const RED := Color("ff6576")
+var cooldown := 0
+
+
+static func title(id: String) -> String:
+	return TITLES[maxi(0, IDS.find(id))]
+
+
+static func tip(id: String) -> String:
+	return HELP[maxi(0, IDS.find(id))]
+
+
+static func platform(id: String) -> bool:
+	return id in ["arena", "seek"]
+
+
+static func blocked(id: String, split_controls := false) -> int:
+	# Both Pairs and Trios can contain a three-person crew, whose third
+	# teammate normally owns the brake and drift. Relay gives one driver all six.
+	var mask := Rules.NO_BRAKES if split_controls and id != "relay" else 0
+	if platform(id):
+		return (mask | Rules.DEATH | Rules.DOUBLE_BACK | Rules.SHRINKING | Rules.MUSICAL_CARS |
+			Rules.SHARED_FATE | Rules.INVISIBLE | Rules.GRAVITY | Rules.BOUNCY | Rules.REVERSE)
+	if id in ["cops", "infection", "potato", "lava", "tandem"]:
+		return mask | Rules.DEATH
+	return Rules.BLIND_DRIVER if id == "relay" else mask
+
+
+static func needs_rivals(id: String, mods := 0) -> bool:
+	return id not in ["", "delivery", "relay", "lava"] or bool(mods & Rules.RIVAL_MODS)
+
+
+static func rival_requirement(id: String, mods: int) -> String:
+	if needs_rivals(id):
+		return title(id)
+	var names := Rules.names(mods & Rules.RIVAL_MODS)
+	return names[0] if names else ""
+
+
+static func allows_swap(id: String) -> bool:
+	return id != "relay" and not platform(id)
+
+
+static func choose(options: Dictionary, id: String, split_controls := false) -> void:
+	options.event = id
+	options.mods &= ~blocked(id, split_controls)
+	if not allows_swap(id):
+		options.swap = false
+
+
+## The miniature hull and visuals belong to this event. Leave the host's
+## Tiny Trouble toggle alone when the room switches back to a normal race.
+static func race_mods(id: String, mods: int) -> int:
+	return mods | Rules.TINY if id == "seek" else mods
+
+
+static func two_way(id: String, mods: int) -> bool:
+	return id == "wrong_way" or bool(mods & Rules.DOUBLE_BACK)
+
+
+static func route(id: String, event: String, mods: int, opposite := false) -> Dictionary:
+	var reverse := bool(mods & Rules.REVERSE) != opposite
+	return Data.two_way(id, reverse) if two_way(event, mods) else Data.route(id, reverse)
+
+
+static func chaser(event: String, s: Dictionary) -> bool:
+	return (event == "cops" and s.job == 2) or (event == "infection" and s.job == 1)
+
+
+static func spawn(track: Dictionary, event: String, position: int, count: int) -> Dictionary:
+	var index := position
+	var opposite := event == "wrong_way" and position % 2 == 0
+	if event == "wrong_way":
+		index -= (position + 1) % 2
+	var course := Data.two_way(track.id, not track.reverse) if opposite else track
+	var s := Drive.grid(course.path, index, course)
+	s.id = position
+	s.place = position
+	s.job = 0
+	s.meter = 0
+	s.until = 0
+	s.opposite = opposite
+	s._pin = 0
+	match event:
+		"teams", "cops":
+			s.job = 1 + (position - 1) % 2
+		"seek", "infection", "potato":
+			if position == 1:
+				s.job = 1
+				if event == "potato":
+					s.until = GREEN + 18 * 60
+				if event == "seek":
+					s.until = GREEN + HIDE
+		"delivery":
+			s.meter = 100
+		"tandem":
+			s.job = mini(1 + (position - 1) / 2, maxi(1, count / 2))
+			s._tandem = true
+	if platform(event):
+		var angle := (position - 1) * PI / 5
+		s.x = sin(angle) * 17.
+		s.z = cos(angle) * 17.
+		s.yaw = angle
+		s.y = deck(track)
+	return s
+
+
+static func ring(id: String, tick: int) -> float:
+	return 105. if id == "seek" else maxf(2., 36. - maxi(0, tick - GREEN - 360) * .0075)
+
+
+static func deck(track: Dictionary) -> float:
+	return track.heights[0] + 44.
+
+
+static func crate(i: int) -> Vector2:
+	var a := (i % 10) * PI / 5 + (i / 10) * .31
+	return Vector2(sin(a), cos(a)) * (28. + (i / 10) * 27.)
+
+
+static func platform_surface(id: String, tick: int, s: Dictionary, track: Dictionary) -> bool:
+	var p := Vector2(s.x, s.z)
+	var v := Vector2(s.vx, s.vz)
+	if id == "seek":
+		for i in 30:
+			var offset := p - crate(i)
+			var length := offset.length()
+			if length >= 7.5 or length == 0.:
+				continue
+			var normal := offset.normalized()
+			p += normal * (7.5 - length)
+			v -= normal * (1.5 * minf(0., v.dot(normal)))
+	if p.length() > ring(id, tick):
+		if id == "arena":
+			return false
+		p = p.normalized() * 93.
+		v *= -.3
+		s.recoveries += 1
+	s.x = p.x
+	s.z = p.y
+	s.vx = v.x
+	s.vz = v.y
+	s.y = deck(track)
+	s.vy = 0.
+	s.pitch = 0.
+	s.air = 0.
+	s.fall = 0.
+	s.offroad = false
+	return true
+
+
+func hit(id: String, tick: int, a: Dictionary, b: Dictionary) -> void:
+	match id:
+		"potato":
+			if tick >= cooldown and a.job != b.job:
+				var old := int(a.job)
+				var timer := int(a.until)
+				a.job = b.job
+				a.until = b.until
+				b.job = old
+				b.until = timer
+				cooldown = tick + 90
+		"infection":
+			if a.job != b.job and tick >= cooldown:
+				a.job = 1
+				b.job = 1
+				cooldown = tick + 36
+		"delivery":
+			for s in [a, b]:
+				if tick >= s.until and s.meter > 0:
+					s.meter = maxi(0, s.meter - 25)
+					s.until = tick + 45
+		"cops":
+			if a.job != b.job:
+				var robber := b if a.job == 2 else a
+				if tick >= robber.until:
+					robber.meter += 30
+					robber.until = tick + 60
+
+
+static func recovery(id: String, tick: int, s: Dictionary) -> void:
+	if id == "delivery":
+		s.meter = maxi(0, s.meter - 40)
+		if s.meter == 0:
+			s.until = tick + 90
+
+
+static func frozen(id: String, tick: int, s: Dictionary) -> bool:
+	if id == "seek" and s.job == 1 and tick <= GREEN + HIDE:
+		s.vx = 0.
+		s.vz = 0.
+		s.protect = 1.
+		return true
+	if id == "delivery" and s.meter == 0:
+		s.vx *= .92
+		s.vz *= .92
+		if tick >= s.until:
+			s.meter = 100
+		return true
+	return false
+
+
+static func chase(id: String, tick: int, s: Dictionary, cars: Array, fallback: Vector2) -> Vector2:
+	if not platform(id) and not chaser(id, s) and not (id == "potato" and s.job == 1):
+		return fallback
+	var nearest := {}
+	var gap := INF
+	var p := Vector2(s.x, s.z)
+	var v := Vector2(s.vx, s.vz)
+	for b in cars:
+		if b.id == s.id or b.finish_ms or (id != "arena" and b.job == s.job):
+			continue
+		var dist := p.distance_to(Vector2(b.x, b.z))
+		if dist < gap:
+			nearest = b
+			gap = dist
+	if nearest.is_empty():
+		return fallback
+	var t := Vector2(nearest.x, nearest.z)
+	var target := t + Vector2(nearest.vx, nearest.vz) * .32
+	var front := Vector2(-sin(s.yaw), -cos(s.yaw))
+	if not platform(id) and (gap > 14. or absf(s.y - nearest.y) > 2. or front.dot(target - p) < 0.):
+		return fallback
+	if id == "arena" and (p + v * .96).length() > ring(id, tick) * .88:
+		target = Vector2.ZERO
+	if id == "seek":
+		if s.job != 1:
+			target = crate(20 + (s.id - 1) % 10) * 1.14
+			if gap < 27.:
+				target = (p - (t - p)) * .75
+		for i in 30:
+			var offset := crate(i) - p
+			if offset.length() < 14. and offset.dot(target - p) > 0.:
+				target = crate(i) + Vector2(-offset.y, offset.x).normalized() * 10.
+				break
+	var angle := front.angle_to(target - p)
+	var pace := 8. if id == "arena" else 16.
+	if absf(angle) > 1.15:
+		pace = 3.
+	if id == "seek" and s.job != 1 and target.distance_to(p) < 4.:
+		pace = 0.
+	return Vector2(clampf(angle * 2., -1., 1.), clampf((pace - v.length()) * .5, -1., 1.))
+
+
+static func _retire(race: RefCounted, s: Dictionary) -> void:
+	s.retired_tick = race.frame.tick
+	race._finish(s, -1)
+
+
+static func _win(race: RefCounted, s: Dictionary) -> void:
+	s._finish_tick = race.frame.tick - GREEN
+	race._finish(s, maxi(1, race.frame.time_ms))
+
+
+static func resolve(race: RefCounted) -> void:
+	var id: String = race.event
+	if id in ["", "wrong_way", "delivery", "teams", "relay"]:
+		return
+	var cars: Array = race.cars
+	var active := cars.filter(func(s): return s.finish_ms == 0)
+	if active.is_empty():
+		return
+	var tick: int = race.frame.tick
+	var elapsed := tick - GREEN
+	var timed_out: bool = tick >= race._frame_limit
+	match id:
+		"potato":
+			var holder := active.find_custom(func(s): return s.job == 1)
+			if holder >= 0 and tick >= active[holder].until and active.size() > 1:
+				_retire(race, active[holder])
+				holder = -1
+			if holder < 0:
+				for s in active:
+					if s.finish_ms == 0:
+						s.job = 1
+						s.until = tick + 1080
+						break
+		"arena":
+			if timed_out:
+				var winner: Dictionary = active[0]
+				for s in active:
+					if Vector2(s.x, s.z).length_squared() < Vector2(winner.x, winner.z).length_squared():
+						winner = s
+				for s in active:
+					if s.id == winner.id:
+						_win(race, s)
+					else:
+						_retire(race, s)
+		"lava":
+			var front := (elapsed / 60. - 16.) / 360. * 1.7
+			for s in active:
+				if s.progress < front:
+					_retire(race, s)
+		"cops", "seek", "infection":
+			var hunters := active.filter(func(s): return s.job == (2 if id == "cops" else 1))
+			var runners := active.filter(func(s): return s not in hunters)
+			if (id == "cops" and elapsed > 3 * 60) or (id == "seek" and elapsed > HIDE):
+				for s in runners:
+					for hunter in hunters:
+						if Vector2(hunter.x - s.x, hunter.z - s.z).length() > 4.6 or absf(hunter.y - s.y) > 2.8:
+							continue
+						if id == "seek":
+							s.meter = 100
+						elif Vector2(s.vx, s.vz).length() < 5.:
+							s._pin += 1
+							s.meter += int(s._pin) % 2
+					if s.meter >= 100:
+						_retire(race, s)
+			var escaped := cars.any(func(s): return s.finish_ms > 0)
+			var caught := not runners.any(func(s): return s.finish_ms == 0)
+			if escaped or caught or hunters.is_empty() or timed_out:
+				for s in active:
+					if s.finish_ms == 0:
+						if (s in hunters) == (caught and not escaped):
+							_win(race, s)
+						else:
+							_retire(race, s)
+		"tandem":
+			for s in active:
+				if s.drifting < .1:
+					continue
+				for b in active:
+					if b.job != s.job or b.id <= s.id or b.drifting < .1 or absf(b.y - s.y) > 2.:
+						continue
+					var dist := Vector2(b.x - s.x, b.z - s.z).length()
+					if dist < 16.:
+						var points := 1 + int((16. - dist) * .24)
+						s.meter += points
+						b.meter += points
+			if timed_out or cars.any(func(s): return s.finish_ms > 0):
+				for s in active:
+					_win(race, s)
+	if id in ["potato", "arena", "lava"] and cars.size() > 1 and not cars.any(func(s): return s.finish_ms > 0):
+		var live := active.filter(func(s): return s.finish_ms == 0)
+		if live.size() == 1:
+			_win(race, live[0])
+
+static func status(id: String, s: Dictionary, tick: int) -> String:
+	var job := int(s.get("job", 0))
+	var meter := int(s.get("meter", 0))
+	var seconds := maxi(0, ceili((s.get("until", 0) - tick) / 60.))
+	match id:
+		"wrong_way":
+			return "Oncoming traffic"
+		"potato":
+			return "Pass it!  %ds" % seconds if job else "Dodge the potato"
+		"cops":
+			return "Police  ·  Pin a car" if job == 2 else "Getaway  ·  %d%% held" % mini(100, meter)
+		"arena":
+			return "Radius  %d m" % ceili(ring(id, tick))
+		"infection":
+			return "Infected  ·  Tag them" if job else "Stay clean"
+		"delivery":
+			return "Cargo  %d%%" % meter if meter else "Reloading  %ds" % seconds
+		"tandem":
+			return "Group %d  ·  %d pts" % [job, meter]
+		"relay":
+			return "Handoff next ring" if int(s.checkpoint) % 2 else "Handoff in 2 rings"
+		"lava":
+			var gap: float = s.get("progress", 0.) * 360. / 1.7 - (tick - GREEN) / 60. + 16.
+			return "Lava  %.1fs behind" % maxf(gap, 0.)
+		"seek":
+			return ("Search in %ds" % seconds if seconds else "Seeker  ·  Tag them") if job else "Hide behind drums"
+		"teams":
+			return "Mint team" if job == 1 else "Cherry team"
+	return ""
+
+
+static func outcome(id: String, cars: Array) -> String:
+	if id == "teams":
+		var points := [0, 0]
+		for car in cars:
+			if car.finish_ms > 0 and car.get("job", 0) in [1, 2]:
+				points[car.job - 1] += Rules.POINTS[car.place - 1]
+		var winner := "Teams tied" if points[0] == points[1] else ("Mint wins" if points[0] > points[1] else "Cherry wins")
+		return "%s   ·   Mint %d   /   Cherry %d" % [winner, points[0], points[1]]
+	var first := cars.find_custom(func(s): return s.place == 1 and s.finish_ms > 0)
+	if first < 0:
+		return ""
+	var s: Dictionary = cars[first]
+	match id:
+		"tandem":
+			if cars.size() <= 3:
+				return "Tandem high score  ·  %d pts" % s.meter
+			return "Group %d wins  ·  %d pts" % [s.job, s.meter]
+		"cops":
+			return "Police win" if s.job == 2 else "Getaway crew wins"
+		"seek":
+			return "Seeker wins" if s.job else "Hiders win"
+		"infection":
+			return "Everyone infected" if s.job else "Survivors win"
+	return ""

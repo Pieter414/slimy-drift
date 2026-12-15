@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,18 +22,20 @@ PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
 # tests in one checkout and shares one temporary server across online groups.
 CLIENT = (
     "network", "net_motion", "crew", "balance", "vehicles", "audio", "garage",
-    "updates", "archive", "weather", "split_screen", "tape", "replay_library", "results",
+    "updates", "archive", "weather", "split_screen", "tape", "studio", "replay_library", "results",
     "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
+    "events", "mechanics", "training", "performance",
 )
 ROAD = ("road_surface", "road_clearance", "road_features_view")
 ROOMS = {
-    "lobby": ("multiplayer", "lobby", "room_play", "shared_race", "crew_play"),
-    "party": ("party_online", "watch_party"),
-    "paddock": ("practice",),
+    "lobby": ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "guided_online", "social"),
+    "party": ("party_online", "watch_party", "court_online"),
+    "paddock": ("practice", "cloud"),
+    "hybrid": ("hybrid",),
     "race": ("online_race",),
     "spectating": ("spectate_online",),
 }
-SOLO_SHARDS = 8
+SOLO_SHARDS = 16
 SOLO = tuple(f"solo-{i + 1}" for i in range(SOLO_SHARDS))
 GROUPS = ("server", "client", "roads", *ROOMS, *SOLO)
 OFFLINE = (*CLIENT, *ROAD, "solo")
@@ -52,8 +55,14 @@ def run(*args, timeout=180, capture=False):
 
 def godot(*args, timeout=150):
     # Some import, script and export errors leave the editor exit status at zero.
-    result = run(os.environ["GODOT_BIN"], "--headless", "--path", ".", *args,
-                 capture=True, timeout=timeout)
+    try:
+        result = run(os.environ["GODOT_BIN"], "--headless", "--path", ".", *args,
+                     capture=True, timeout=timeout)
+    except subprocess.CalledProcessError as exc:
+        # Preserve scene assertions in CI even when Godot exits non-zero.
+        if "--script" in args or "--quit-after" in args:
+            print((exc.stdout or "") + (exc.stderr or ""), file=sys.stderr)
+        raise
     output = result.stdout + result.stderr
     if "ERROR:" in output:
         print(output, file=sys.stderr)
@@ -73,6 +82,7 @@ def prepare():
     (BUILD / ".gdignore").touch()
     godot("--import", timeout=300)
     godot("--script", "res://tools/bake_tracks.gd")
+    godot("--script", "res://tools/bake_vehicles.gd")
 
 
 @contextlib.contextmanager
@@ -85,7 +95,8 @@ def room_server():
             probe.bind(("127.0.0.1", 0))
             addr = "127.0.0.1:" + str(probe.getsockname()[1])
         env = dict(os.environ, LISTEN_ADDR=addr, TRUST_PROXY="false", ALLOWED_ORIGINS="",
-                   MAX_CONNECTIONS="32", MAX_ROOMS="8", ROOM_CAPACITY="20")
+                   MAX_CONNECTIONS="32", MAX_ROOMS="8", ROOM_CAPACITY="20",
+                   CLOUD_DIR=str(Path(temp) / "saves"), CLOUD_LIMIT="8", SERVER_REGION="Local test")
         os.environ["SLIMMY_SERVER_URL"] = f"ws://{addr}/ws"
         process = subprocess.Popen([str(binary)], cwd=ROOT, env=env)
         try:
@@ -118,14 +129,23 @@ def check_server(race):
         raise RuntimeError(f"Run gofmt on\n{pending}")
     run("go", "-C", "server", "mod", "verify")
     run("go", "-C", "server", "vet", "./...")
-    # Combining -race and -cover instruments every hot-loop counter with
-    # atomic writes. CI gets coverage from the separate bot-matrix pass.
-    flag = "-race" if race else "-cover"
-    run("go", "-C", "server", "test", "-count=1", flag, "./...", timeout=540)
+    # These two long, single-threaded driving sweeps account for millions
+    # of ticks but own no concurrent state. Keep them in every check and
+    # run the race detector on the room, service and network tests.
+    base = ("go", "-C", "server", "test", "-count=1")
+    sweeps = "^Test(CircuitsAreDrivable|JumpsAfterCheckpointReset)$"
+    if race:
+        run(*base, "-race", "-skip", sweeps, "./...", timeout=540)
+        run(*base, "-run", sweeps, "./...", timeout=360)
+    else:
+        run(*base, "-cover", "./...", timeout=540)
 
 
-def check_solo(shard):
-    godot("--script", "res://tests/solo.gd", "--", str(shard), str(SOLO_SHARDS), timeout=540)
+def check_solo(shard, *, parallel=False):
+    # Three simulations sharing one development machine can take over
+    # 20 minutes under load. CI runs each group on a dedicated runner.
+    timeout = 1800 if parallel else 810
+    godot("--script", "res://tests/solo.gd", "--", str(shard), str(SOLO_SHARDS), timeout=timeout)
 
 
 def check(race, group="all"):
@@ -140,9 +160,9 @@ def check(race, group="all"):
             godot("--script", f"res://tests/{name}.gd", timeout=300)
     if group == "all":
         # The pure solo simulations share the prepared assets read-only.
-        workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+        workers = min(3, max(1, (os.cpu_count() or 2) // 2))
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            list(pool.map(check_solo, range(SOLO_SHARDS)))
+            list(pool.map(lambda i: check_solo(i, parallel=True), range(SOLO_SHARDS)))
     elif group in SOLO:
         check_solo(SOLO.index(group))
     if group == "all" or group in ROOMS:
@@ -178,6 +198,7 @@ def check_package(preset):
     required.extend(f"client/world/previews/{track['id']}.png.import" for track in tracks)
     required.extend(f"client/audio/{track['id']}.ogg.import" for track in tracks)
     required.append("client/audio/menu.ogg.import")
+    required.extend(f"client/vehicles/baked/{car['id']}.res" for car in cars)
     required.extend(f"client/audio/vehicles/{car['id']}_{clip}.wav.import"
                     for car in cars for clip in ("engine", "horn"))
     for path in required:
@@ -204,14 +225,30 @@ def configure_web(index):
                      f'<script>\n{script}</script>\n{end}{tail}', encoding="utf-8")
 
 
+def export_mode(preset, env):
+    if preset != "Android":
+        return "--export-release"
+    credentials = [env.get("GODOT_ANDROID_KEYSTORE_RELEASE_" + name)
+                   for name in ("PATH", "USER", "PASSWORD")]
+    if any(credentials) and not all(credentials):
+        raise RuntimeError("Provide all three Godot Android release keystore variables")
+    return "--export-release" if all(credentials) else "--export-debug"
+
+
 def export(presets):
     for preset in presets:
         (BUILD / preset.lower()).mkdir(exist_ok=True)
-        mode = "--export-debug" if preset == "Android" else "--export-release"
+        mode = export_mode(preset, os.environ)
+        if preset == "Android":
+            marker = BUILD / "android" / "release.sha256"
+            marker.unlink(missing_ok=True)
         godot(mode, preset, timeout=600)
         if preset == "Web":
             configure_web(BUILD / "web/index.html")
         check_package(preset)
+        if preset == "Android" and mode == "--export-release":
+            package = BUILD / "android" / "SlimmyDrift.apk"
+            marker.write_text(hashlib.sha256(package.read_bytes()).hexdigest() + "\n", encoding="ascii")
         print(f"Exported {preset} to {BUILD / preset.lower()}")
 
 
@@ -219,7 +256,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     tasks = parser.add_subparsers(dest="command", required=True)
     tasks.add_parser("matrix", help="Print the Actions test groups as JSON")
-    tasks.add_parser("prepare", help="Import resources and bake circuit scenes")
+    tasks.add_parser("prepare", help="Import resources and bake circuits and stock vehicles")
     checks = tasks.add_parser("check", help="Verify the server, scenes and a full multiplayer race")
     checks.add_argument("--group", choices=("all", *GROUPS), default="all",
                         help="Run a single independent Actions job locally")

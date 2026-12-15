@@ -6,6 +6,7 @@ const Data := preload("res://client/game/catalog.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Balance := preload("res://client/driving/balance.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Events := preload("res://client/driving/events.gd")
 const Crew := preload("res://client/game/crew.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const Minimap := preload("res://client/ui/minimap.gd")
@@ -78,6 +79,9 @@ var wrong := false
 var online := false
 var shared := false
 var actions := 0
+var event_id := ""
+var guided := false
+var is_pilot := false
 var ping_ms := -1
 var reconnecting := false
 var mirror: Texture2D
@@ -203,14 +207,16 @@ func approach(surface: Dictionary, velocity: Vector2) -> void:
 		_assisted = current - _last_speed > 0.25
 	_last_speed = current
 	_to_lip = -1
-	if driver.air > 0 or wrong or driver.finish_ms != 0:
+	if Events.platform(event_id) or driver.air > 0 or wrong or driver.finish_ms != 0:
 		return
 	for jump in _jumps:
-		var ahead := fposmod(jump.lip - surface.segment - surface.t, _path.size()) * _spacing
+		var back: bool = driver.get("opposite", false)
+		var samples: float = surface.segment + surface.t - jump.bank if back else jump.lip - surface.segment - surface.t
+		var ahead := fposmod(samples, _path.size()) * _spacing
 		if ahead <= 80.0:
 			_to_lip = ceili(ahead)
 			_target_speed = Drive.jump_kmh(jump.target, driver.mass)
-			_on_pace = velocity.dot(surface.tangent) * 3.6 >= _target_speed
+			_on_pace = velocity.dot(surface.tangent) * (-3.6 if back else 3.6) >= _target_speed
 			return
 
 
@@ -301,16 +307,22 @@ func notify(text: String, duration := 1.4, color := UI.HONEY) -> void:
 func blind() -> bool:
 	# Exactly one active seat owns Left, even with a custom split.
 	# A solo survivor keeps their view while a teammate reconnects.
+	if event_id == "seek" and not spectating and driver.get("job", 0) == 1 and int(frame.get("tick", 0)) < Events.GREEN + Events.HIDE:
+		return true
+	if guided and shared and online:
+		return is_pilot and not spectating and driver.get("finish_ms", 0) == 0
 	return (online and shared and not spectating and bool(mods & Rules.BLIND_DRIVER)
 		and bool(actions & Crew.LEFT) and actions != Crew.ALL and driver.get("finish_ms", 0) == 0)
 
 
 func _process(dt: float) -> void:
 	_notice_time = maxf(0, _notice_time - dt)
+	_blindfold.hiding = event_id == "seek" and driver.get("job", 0) == 1 and int(frame.get("tick", 0)) < Events.GREEN + Events.HIDE
+	_blindfold.tunnel = guided and not _blindfold.hiding
 	_blindfold.visible = blind()
 	_blindfold.show_icon = not reconnecting and frame.get("time_ms", 0) >= 850
 	_blindfold.show_hint = driver.get("fall", 0.) <= 0. and _notice_time <= 0.
-	_map.visible = not _blindfold.visible
+	_map.visible = not _blindfold.visible and not Events.platform(event_id)
 	if not driver.is_empty() and not frame.is_empty():
 		_map.sync(driver, frame.cars, _colors)
 		_order.sync(frame.cars, local_id, driver.id)
@@ -338,7 +350,7 @@ func _notice_center() -> Vector2:
 	var y := _roles.get_center().y
 	if spectating:
 		y -= 78.0
-	elif shared and actions != 0:
+	elif not local_roles.is_empty() or (shared and (actions != 0 or guided or event_id == "relay")):
 		y -= 58.0
 	return Vector2(size.x * 0.5, y)
 
@@ -351,14 +363,14 @@ func project_tags(camera: Camera3D, vehicles: Dictionary, roster: Dictionary) ->
 	for id in _labels:
 		var label := _labels[id]
 		var car: Vehicle = vehicles[id]
-		if id == driver.id or not car.visible or _blindfold.visible:
+		if event_id == "seek" or id == driver.id or not car.visible or _blindfold.visible or Rules.invisible(int(frame.get("tick", 0)) - 540, mods):
 			label.hide()
 			continue
 		var pose := car.get_global_transform_interpolated()
 		var pivot := pose * (Vector3.UP * Fleet.CENTER_HEIGHT)
 		var anchor := pivot + Vector3.UP * (car.tag_height() + 0.12 - Fleet.CENTER_HEIGHT) * pose.basis.y.length()
 		var depth := lens.basis.z.dot(lens.origin - anchor)
-		if depth <= camera.near or depth > camera.far:
+		if depth <= camera.near or depth > camera.far or (mods & Rules.FOG and depth > 30.):
 			label.hide()
 			continue
 		var tip := camera.unproject_position(anchor)
@@ -405,7 +417,12 @@ func _draw() -> void:
 	var top := _rank.position.y
 	var label_width := _rank.size.x
 	draw_line(Vector2(edge + 84, top + 14), Vector2(edge + 84, top + 62), Color(1, 1, 1, .27), 2)
-	if practice:
+	if frame.has("drill"):
+		_text("TRY", Vector2(edge + 42, top + 20), 15, UI.MINT)
+		_text(str(frame.drill.attempt), Vector2(edge + 42, top + 47), 22, UI.HONEY)
+		_text("TO", Vector2(edge + label_width - 40, top + 20), 15, UI.MINT)
+		_text(str(frame.drill.to) if frame.drill.to else "LINE", Vector2(edge + label_width - 40, top + 47), 21)
+	elif practice:
 		# The server wraps its internal lap counter. Practice has no last lap.
 		_text("CARS", Vector2(edge + 42, top + 20), 15, UI.MINT)
 		_text(str(count), Vector2(edge + 42, top + 47), 23, UI.HONEY)
@@ -414,20 +431,31 @@ func _draw() -> void:
 	else:
 		_text(str(int(driver.place)), Vector2(edge + 26, top + 36), 34 if driver.place >= 10 else 43, UI.HONEY)
 		_text("/%d" % count, Vector2(edge + 63, top + 41), 19 if count >= 10 else 23, LIGHT)
-		_text("LAP", Vector2(edge + label_width - 36, top + 20), 15, UI.MINT)
-		_text("%d/%d" % [driver.lap, _laps], Vector2(edge + label_width - 36, top + 47), 23)
+		var timed := event_id in Events.DURATIONS
+		var value := "%d/%d" % [driver.lap, _laps]
+		if timed:
+			value = "%ds" % maxi(0, ceili(frame.remaining_ms / 1000.0)) if frame.phase == "racing" else "–"
+		_text("LEFT" if timed else "LAP", Vector2(edge + label_width - 36, top + 20), 15, UI.MINT)
+		_text(value, Vector2(edge + label_width - 36, top + 47), 23)
 	var time_ms := maxi(0, int(frame.time_ms))
 	if driver.finish_ms > 0:
 		time_ms = int(driver.finish_ms)
 	_text("FREE DRIVE" if practice else Data.format_time(time_ms), _clock.get_center() - Vector2(0, 13), 23 if _compact else 25)
-	_draw_gate()
+	if frame.has("drill"):
+		var best := int(frame.drill.best_ms)
+		var line := "Best  " + Data.format_time(best) if best else "Corner practice"
+		_text(line, _clock.get_center() + Vector2(0, 15), 15, UI.MINT)
+	elif Events.platform(event_id):
+		_text("Hide and Seek" if event_id == "seek" else "Survival", _clock.get_center() + Vector2(0, 15), 15, UI.MINT)
+	elif not blind():
+		_draw_gate()
 	_draw_conditions()
 	_draw_rule_status()
 	if online:
 		_draw_connection()
 	if not local_roles.is_empty() and not spectating and driver.finish_ms == 0:
 		_draw_local_roles()
-	elif shared and not spectating and actions != 0 and driver.finish_ms == 0:
+	elif shared and not spectating and (actions != 0 or guided or event_id == "relay") and driver.finish_ms == 0:
 		_draw_assignments()
 	var change := roundi(Balance.strength(driver.get("assist", 0.0)) * 14.0)
 	if change != 0 and driver.finish_ms == 0:
@@ -447,7 +475,7 @@ func _draw() -> void:
 		var n := ceili(-frame.time_ms / 1000.0)
 		_text(str(maxi(1, n)), center, 117, UI.HONEY, 17)
 		_draw_hints()
-	elif frame.time_ms < 850 and not practice:
+	elif frame.time_ms < 850 and not practice and not (frame.has("drill") and frame.drill.attempt > 1):
 		_text("GO!", center, 82, UI.MINT, 14)
 	elif driver.finish_ms > 0:
 		_text("FINISHED!", center, 43, UI.HONEY, 9)
@@ -474,26 +502,28 @@ func _draw() -> void:
 		_text("JUMP  %d m" % _to_lip, callout - Vector2(0, 14), 17, LIGHT)
 		_text("%d+ km/h" % _target_speed, callout + Vector2(0, 11), 21, color)
 	elif driver.drifting > 0.12:
-		_text("DRIFT  %d" % driver.drift, callout, 19, UI.MINT, 6)
+		_text(Rules.drift_label(driver), callout, 19, UI.MINT, 6)
 
 
 func _draw_rule_status() -> void:
-	var message := Rules.status(driver, int(frame.get("render_tick", frame.tick)), mods)
+	var message := Rules.status(driver, int(frame.get("render_tick", frame.tick)), mods, Events.platform(event_id))
+	if event_id != "" and (message.is_empty() or frame.tick % 300 < 160):
+		message = Events.status(event_id, driver, int(frame.tick))
 	var tint := UI.MINT
 	if message.begins_with("Steering") or message.begins_with("Reversed") or message.begins_with("Dirty"):
 		tint = UI.HONEY
 	if (message.is_empty() and online and shared and not spectating and not _blindfold.visible
-		and mods & Rules.BLIND_DRIVER and actions != Crew.ALL and driver.finish_ms == 0):
+		and (guided or mods & Rules.BLIND_DRIVER) and actions != Crew.ALL and driver.finish_ms == 0):
 		message = "Guide your driver!"
 	if not message.is_empty():
-		var width := 212.0
+		var width := 240.0
 		var box := Rect2(size.x * 0.5 - width * 0.5, _mirror_bounds.end.y + 15, width, 33)
 		# A private call or a Hot Swap countdown owns the center lane.
 		var crew := not spectating and (shared or not local_roles.is_empty())
 		if crew:
 			box = Rect2(_cue.position.x, _cue.end.y + 6.0, _cue.size.x, 33.0)
 		draw_style_box(_plate, box)
-		_text(message, box.get_center(), 14 if crew else 18, tint)
+		_text(message, box.get_center(), 13 if crew else 16, tint)
 
 
 func _draw_gate() -> void:
@@ -503,7 +533,7 @@ func _draw_gate() -> void:
 		status = "Finished"
 	elif practice:
 		status = ("Next ring" if driver.gate else "Start line") + "   ·   %d m" % distance
-	elif frame.phase == "racing" and frame.remaining_ms < 30000:
+	elif event_id not in Events.DURATIONS and frame.phase == "racing" and frame.remaining_ms < 30000:
 		status = "Finish in %ds" % ceili(frame.remaining_ms / 1000.0)
 		tint = UI.HONEY
 	elif frame.phase == "racing" and (driver.gate != 0 or driver.progress > 0.0):
@@ -553,15 +583,17 @@ func _draw_diagnostics(net: Dictionary) -> void:
 	_text(timing, center - Vector2(0, 22), px, tint)
 	_text("Age %s ms   Queue %d" % [age, net.pending], center, px,
 		UI.HONEY if net.age_ms >= 100 or net.pending >= 12 else LIGHT)
-	_text("Correction %.2f m" % minf(999.99, net.correction_m), center + Vector2(0, 22),
-		px, UI.HONEY if net.correction_m > 1.0 else LIGHT)
+	var gaps := int(net.get("gap_percent", -1))
+	var skipped := "–" if gaps < 0 else "%d%%" % gaps
+	_text("Corr %.1f m   Gaps %s" % [minf(999.9, net.correction_m), skipped], center + Vector2(0, 22),
+		px, UI.HONEY if net.correction_m > 1.0 or gaps > 10 else LIGHT)
 
 
 func _draw_conditions() -> void:
 	var items := PackedStringArray()
 	var color := UI.MINT
 	if mods & Rules.WEATHER:
-		var phase := Drive.weather(maxi(0, int(frame.get("render_tick", frame.tick)) - 540))
+		var phase := Drive.weather(maxi(0, int(frame.tick) - 540))
 		items.append(["Clear", "Rain", "Snow", "Fog", "Wind"][phase])
 	if mods & Rules.DEATH and frame.cars.size() > 1 and frame.phase == "racing":
 		if not frame.cars.any(func(s): return s.finish_ms > 0):
@@ -595,6 +627,10 @@ func _draw_local_roles() -> void:
 
 func _draw_assignments() -> void:
 	var text := "All controls" if actions == Crew.ALL else Crew.label(actions)
+	if event_id == "relay":
+		text = "Drive now" if actions else "Wait for baton"
+	if guided:
+		text = "Blind driver" if is_pilot else "Navigator"
 	var pixels := 19
 	var font := UI.STYLE.get_font("font", "Heading")
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
@@ -610,7 +646,7 @@ func _draw_speed(box: Rect2) -> void:
 	var pos := box.get_center()
 	_text(str(speed), pos + Vector2(-27, -13), 44)
 	_text("km/h", pos + Vector2(-26, 20), 16, LIGHT, 0, false)
-	_text("R" if gear < 0 else str(gear), pos + Vector2(51, -4), 26, UI.INK)
+	_text("R" if gear < 0 else Rules.gear_label(driver, gear), pos + Vector2(51, -4), 26, UI.INK)
 	for i in 13:
 		var active := speed > i * 10
 		var color := UI.MINT if i < 10 else UI.HONEY
@@ -619,11 +655,13 @@ func _draw_speed(box: Rect2) -> void:
 
 
 func _draw_hints() -> void:
-	if Profile.has_touch_controls() or shared or spectating or not local_roles.is_empty():
+	if Profile.has_touch_controls() or online or shared or spectating or not local_roles.is_empty():
 		return
 	var text := "Arrows to drive     %s to drift     %s to recover" % [
 		OS.get_keycode_string(Profile.keys.drift), OS.get_keycode_string(Profile.keys.reset)]
 	if not Input.get_connected_joypads().is_empty():
 		text = "RT to accelerate     A to drift     Y to recover"
+	if Events.platform(event_id):
+		text = "Stay inside the shrinking ring!" if event_id == "arena" else "Hiders get a 20-second head start."
 	if size.x > 840:
 		_text(text, Vector2(size.x * 0.5, size.y - 52), 20, LIGHT, 6)

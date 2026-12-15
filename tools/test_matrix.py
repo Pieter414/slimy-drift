@@ -16,9 +16,20 @@ class MatrixTest(unittest.TestCase):
                 run.return_value.stdout = ""
                 project.check_server(race)
                 tests = [call.args for call in run.call_args_list if "test" in call.args]
-                self.assertEqual(len(tests), 1)
+                self.assertEqual(len(tests), 2 if race else 1)
                 self.assertEqual("-race" in tests[0], race)
                 self.assertEqual("-cover" in tests[0], not race)
+                if race:
+                    # Exactly the two pure simulation sweeps omitted from
+                    # instrumentation must still run in this same job.
+                    sweeps = "^Test(CircuitsAreDrivable|JumpsAfterCheckpointReset)$"
+                    self.assertEqual(tests[0][tests[0].index("-skip") + 1], sweeps)
+                    self.assertEqual(tests[1][tests[1].index("-run") + 1], sweeps)
+                    self.assertNotIn("-race", tests[1])
+                    self.assertNotIn("-cover", tests[1])
+                else:
+                    self.assertNotIn("-skip", tests[0])
+                    self.assertNotIn("-run", tests[0])
 
     def test_every_godot_test_has_one_owner(self):
         # The parity fixture runs under the Go test harness.
@@ -40,6 +51,7 @@ class MatrixTest(unittest.TestCase):
                     if "--" in args:
                         self.assertEqual(args[2:3], ("--",))
                         shards.append(tuple(map(int, args[3:])))
+                        self.assertEqual(invocation.kwargs["timeout"], 1800 if group == "all" else 810)
                 else:
                     self.assertEqual(args, ("--quit-after", "5"))
                     scripts.append("boot")

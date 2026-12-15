@@ -93,6 +93,17 @@ func tether(a, b *body) {
 
 // Take a simultaneous wake sample before applying any rope impulses.
 func (r *race) interactions() {
+	if r.mods&shrinkingRoad != 0 {
+		// The leader shrinks the same road for everyone, including racers
+		// a lap behind, without ever changing the shared track asset.
+		stage := 0
+		for _, d := range r.order {
+			stage = max(stage, min(r.laps-1, (d.gates-1)/gateCount))
+		}
+		for _, d := range r.order {
+			d.Narrow = min(4, stage)
+		}
+	}
 	if len(r.order) < 2 {
 		if len(r.order) == 1 {
 			// A second driver may return to the lobby during free drive.
@@ -107,6 +118,24 @@ func (r *race) interactions() {
 			d.draft = max(0, d.draft-1)
 		}
 	}
+	if r.mods&(slipperySlime|looseCargo|damageMask|magnetCars|repulsion) != 0 {
+		for i, a := range r.order {
+			if a.finishMS != 0 || !a.online() {
+				continue
+			}
+			for _, c := range r.order[i+1:] {
+				if c.finishMS != 0 || !c.online() {
+					continue
+				}
+				b := &c.body
+				if r.mods&(magnetCars|repulsion) != 0 {
+					magnet(&a.body, b, r.mods)
+				}
+				a.dodge(b)
+				b.dodge(&a.body)
+			}
+		}
+	}
 	if r.mods&sharedFate == 0 {
 		return
 	}
@@ -119,6 +148,63 @@ func (r *race) interactions() {
 			tether(&a.body, &b.body)
 		}
 	}
+}
+
+func magnet(a, b *body, mods int) {
+	if a.fall > 0 || b.fall > 0 || a.protect > .5 || b.protect > .5 || math.Abs(a.y-b.y) > 3 {
+		return
+	}
+	diff := b.pos.sub(a.pos)
+	d2 := diff.dot(diff)
+	if d2 < .01 || d2 > 18*18 {
+		return
+	}
+	d := math.Sqrt(d2)
+	force := 0.
+	if mods&magnetCars != 0 {
+		force += 4.5 * (1 - d/18)
+	}
+	if mods&repulsion != 0 {
+		force -= 11 * max(0, 1-d/9)
+	}
+	// Do not move stationary grid cars or interrupt the two-second
+	// service countdown. Ramp to full strength at a jog.
+	force *= min(1, min(a.vel.length(), b.vel.length())/4)
+	impulse := diff.mul(force * dt / d)
+	a.vel = a.vel.add(impulse.mul(1 / a.mass))
+	b.vel = b.vel.sub(impulse.mul(1 / b.mass))
+}
+
+// Each car owns one streak and one physical obstacle. Age and replace
+// them in-place, giving a strict cap even in a crowded indefinite race.
+func (b *body) dodge(owner *body) {
+	if b.air > 0 || b.protect > .5 {
+		return
+	}
+	t := owner.Trail
+	if t[5] > 0 && math.Abs(b.y-t[1]) < 2 {
+		diff := b.pos.sub(vec{t[0], t[2]})
+		line := vec{t[3], t[4]}
+		along := diff.dot(line)
+		if along >= -1 && along <= 7 && math.Abs(diff.dot(line.right())) <= 1.1 {
+			b.Slime = slipperyTicks
+		}
+	}
+	item := owner.Debris
+	if item[4] == 0 || b.protect > 0 || math.Abs(b.y-item[2]) >= 1.6 {
+		return
+	}
+	diff := b.pos.sub(vec{item[1], item[3]})
+	if diff.dot(diff) > 1.55*1.55 || b.vel.dot(b.vel) < 9 {
+		return
+	}
+	side := 1.
+	if diff.dot(forward(b.yaw).right()) < 0 {
+		side = -1
+	}
+	b.vel = b.vel.mul(.76).add(forward(b.yaw).right().mul(side * 2))
+	b.impact(.33, -side*1.55, .12)
+	owner.Debris = [5]float64{}
 }
 
 // Ordinary honks keep their one-second per-seat interval. The wave is

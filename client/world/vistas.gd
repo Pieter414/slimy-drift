@@ -2,6 +2,56 @@ extends RefCounted
 ## Three two-second camera moves per circuit, framed at 65 degrees vertical.
 ## Each row is [camera from, camera to, target from, target to].
 const FLIGHTS := {
+	"shibuya": [
+		[Vector3(268, 335, 261), Vector3(182, 270, 174), Vector3(3, 68, -95), Vector3(12, 79, -127)],
+		[Vector3(15, 59, 58), Vector3(14, 24, -6), Vector3(-51, 36, -98), Vector3(-43, 31, -116)],
+		[Vector3(8, 31, 54), Vector3(-1, 11, 35), Vector3(-6, 7, -26), Vector3(0, 3, -10)],
+	],
+	"bath": [
+		[Vector3(208, 307, 220), Vector3(122, 229, 163), Vector3(-45, 46, -46), Vector3(-63, 58, -69)],
+		[Vector3(98, 115, 43), Vector3(26, 76, -12), Vector3(-71, 49, -149), Vector3(-64, 46, -145)],
+		[Vector3(16, 36, 56), Vector3(2, 11, 34), Vector3(-7, 13, -35), Vector3(0, 2, -9)],
+	],
+	"airport": [
+		[Vector3(-224, 305, 224), Vector3(-188, 213, 117), Vector3(96, 78, -68), Vector3(112, 70, -92)],
+		[Vector3(19, 54, 63), Vector3(16, 25, 3), Vector3(-57, 26, -107), Vector3(-62, 23, -120)],
+		[Vector3(-13, 29, 51), Vector3(1, 10, 35), Vector3(-6, 4, -16), Vector3(0, 2, -9)],
+	],
+	"build": [
+		[Vector3(244, 349, 252), Vector3(154, 288, 180), Vector3(26, 106, -44), Vector3(29, 104, -53)],
+		[Vector3(20, 61, 78), Vector3(15, 27, -1), Vector3(-47, 50, -127), Vector3(-52, 50, -126)],
+		[Vector3(10, 22, 51), Vector3(-1, 11, 35), Vector3(-5, 7, -20), Vector3(0, 2, -10)],
+	],
+	"bedroom": [
+		[Vector3(-209, 313, 268), Vector3(-126, 229, 192), Vector3(53, 65, -60), Vector3(47, 64, -64)],
+		[Vector3(23, 49, 57), Vector3(13, 19, -7), Vector3(-36, 25, -97), Vector3(-17, 23, -92)],
+		[Vector3(-11, 35, 57), Vector3(0, 10, 35), Vector3(12, 8, -15), Vector3(0, 3, -10)],
+	],
+	"orbit": [
+		[Vector3(272, 322, 301), Vector3(194, 236, 176), Vector3(-50, 55, -66), Vector3(-66, 66, -87)],
+		[Vector3(-56, 53, 89), Vector3(-20, 28, 27), Vector3(23, 40, -143), Vector3(30, 36, -166)],
+		[Vector3(-16, 30, 55), Vector3(0, 11, 35), Vector3(8, 14, -12), Vector3(0, 2, -11)],
+	],
+	"himalaya": [
+		[Vector3(243, 287, 234), Vector3(135, 230, 178), Vector3(-96, 57, -90), Vector3(-100, 69, -100)],
+		[Vector3(44, 44, 23), Vector3(12, 18, -14), Vector3(-53, 16, -96), Vector3(-43, 14, -80)],
+		[Vector3(19, 22, 65), Vector3(1, 10, 36), Vector3(-13, 9, -23), Vector3(0, 2, -12)],
+	],
+	"wall": [
+		[Vector3(292, 302, 215), Vector3(234, 220, 157), Vector3(-93, 83, -76), Vector3(-71, 74, -119)],
+		[Vector3(-21, 45, 45), Vector3(-16, 20, -14), Vector3(38, 25, -113), Vector3(36, 23, -77)],
+		[Vector3(-14, 29, 51), Vector3(1, 11, 35), Vector3(13, 8, -29), Vector3(0, 2, -7)],
+	],
+	"stone": [
+		[Vector3(228, 322, 301), Vector3(179, 231, 188), Vector3(-50, 64, -33), Vector3(-76, 87, -76)],
+		[Vector3(-20, 24, 2), Vector3(5, 16, -21), Vector3(36, 18, -91), Vector3(36, 18, -79)],
+		[Vector3(-8, 35, 52), Vector3(0, 10, 35), Vector3(13, 7, -18), Vector3(0, 3, -10)],
+	],
+	"dino": [
+		[Vector3(-249, 313, 233), Vector3(-186, 230, 112), Vector3(76, 64, -63), Vector3(53, 78, -90)],
+		[Vector3(7, 44, 43), Vector3(6, 27, -3), Vector3(7, 25, -115), Vector3(16, 25, -104)],
+		[Vector3(-20, 37, 56), Vector3(2, 11, 35), Vector3(6, 8, -24), Vector3(0, 2, -10)],
+	],
 	"swiss": [
 		[Vector3(-247, 257, -224), Vector3(-181, 213, -171), Vector3(65, 36, 13), Vector3(85, 46, -12)],
 		[Vector3(-7, 49, 53), Vector3(-4, 20, 7), Vector3(24, 19, -92), Vector3(14, 13, -92)],

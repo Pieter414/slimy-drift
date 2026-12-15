@@ -201,7 +201,11 @@ func _run() -> void:
 		_fail("independent practice controls")
 		return
 	host.set_circuit("tide", 2)
-	if not await _until("track change", func(): return friend.phase == "lobby" and friend.track_id == "tide"):
+	# Both sockets must acknowledge the new revision before either readies.
+	var changed := func():
+		return (friend.phase == "lobby" and friend.track_id == "tide"
+			and host.track_id == "tide" and host.revision == friend.revision)
+	if not await _until("track change", changed):
 		return
 	host.set_ready(true)
 	friend.set_ready(true)

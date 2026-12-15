@@ -9,6 +9,7 @@ const Display := preload("res://client/driving/touch_display.gd")
 const Motion := preload("res://client/driving/gyro_steering.gd")
 const Pad := preload("res://client/driving/pad_input.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Rules := preload("res://client/game/rules.gd")
 const ACTIONS := {
 	"gas": Crew.GAS, "brake": Crew.BRAKE, "left": Crew.LEFT, "right": Crew.RIGHT,
 	"drift": Crew.DRIFT, "reset": Crew.RECOVER,
@@ -44,6 +45,10 @@ var _pad := -1
 var _enabled := true
 var _touch := false
 var _focused := true
+var _gear := 1
+var _shift_touches := {}
+const SHIFT_TRAVEL := .32
+const SHIFT_RETURN := .10
 
 
 func _ready() -> void:
@@ -59,6 +64,17 @@ func _ready() -> void:
 
 func use_gamepad(device: int) -> void:
 	_pad = device
+
+
+func tune() -> int:
+	if not actions & Crew.GAS:
+		return 0
+	return Rules.tune(_gear if Profile.transmission else 0, Profile.countersteer, Profile.suspension)
+
+
+func _shift(direction: int) -> void:
+	if Profile.transmission and actions & Crew.GAS:
+		_gear = clampi(_gear + direction, 1, 5)
 
 
 func set_actions(mask: int) -> void:
@@ -86,6 +102,7 @@ func _release() -> void:
 	drifting = false
 	rear = false
 	_touches.clear()
+	_shift_touches.clear()
 	_drift_points.clear()
 	_center_thumb()
 	_refresh_controls()
@@ -93,6 +110,9 @@ func _release() -> void:
 
 
 func _preferences() -> void:
+	if not Profile.transmission:
+		_gear = 1
+		_shift_touches.clear()
 	if _touch != (preview or Profile.has_touch_controls()) or (
 		_mode != Profile.mobile_control or _inset != Profile.touch_inset or _edits_hash != Profile.touch_layouts.hash()
 	):
@@ -198,20 +218,30 @@ func poll() -> void:
 		rear = rear or Input.is_joy_button_pressed(_pad, JOY_BUTTON_RIGHT_SHOULDER)
 	axes.x = clampf(steer * Profile.sensitivity / 100.0, -1.0, 1.0)
 	axes.y = -brake if brake > 0.01 else gas
+	axes = Crew.masked(axes, actions)
 
 
 func _input(event: InputEvent) -> void:
 	if preview or not _enabled or not _focused or not is_visible_in_tree():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == Profile.keys.shift_up:
+			_shift(1)
+		elif event.keycode == Profile.keys.shift_down:
+			_shift(-1)
 		if event.keycode == Profile.keys.reset and actions & Crew.RECOVER:
 			recover.emit()
 		elif event.keycode == Profile.keys.camera:
 			switch_camera.emit()
 		elif event.keycode == Profile.keys.horn:
 			honk.emit()
-	if event is InputEventJoypadButton and event.pressed:
-		if event.button_index == JOY_BUTTON_Y and actions & Crew.RECOVER:
+	if event is InputEventJoypadButton and event.pressed and event.device == _pad:
+		# Right-stick motion is reserved for the online crew radio.
+		if event.button_index == JOY_BUTTON_RIGHT_STICK:
+			_shift(1)
+		elif event.button_index == JOY_BUTTON_LEFT_STICK:
+			_shift(-1)
+		elif event.button_index == JOY_BUTTON_Y and actions & Crew.RECOVER:
 			recover.emit()
 		elif event.button_index == JOY_BUTTON_X:
 			switch_camera.emit()
@@ -250,6 +280,7 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 		if not _touches.has(id):
 			return
 		_touches.erase(id)
+		_shift_touches.erase(id)
 		if _drift_points.erase(id):
 			queue_redraw()
 		if id == _thumb:
@@ -259,6 +290,8 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 		if action.is_empty() or (action in ANALOG and _thumb != NO_POINTER):
 			return
 		_touches[id] = action
+		if action == "gas" and Profile.transmission:
+			_shift_touches[id] = {"start": point, "armed": true}
 		if action in ANALOG:
 			_thumb = id
 			_move_thumb(action, point, true)
@@ -271,11 +304,23 @@ func _pointer(id: int, point: Vector2, down: bool) -> void:
 		elif action == "drift" and _road.has_point(point):
 			_drift_points[id] = point
 			queue_redraw()
+	elif id in _shift_touches and absf(point.x - _shift_touches[id].start.x) <= _areas.gas.size.x * 0.65:
+		# Keep the accelerator pressed while shifting, even past its top.
+		# The trip back to the resting point must not undo the shift. A
+		# second deliberate swipe can then shift again without lifting.
+		var swipe: Dictionary = _shift_touches[id]
+		var delta_y: float = swipe.start.y - point.y
+		if swipe.armed and absf(delta_y) >= _areas.gas.size.y * SHIFT_TRAVEL:
+			_shift(1 if delta_y > 0.0 else -1)
+			swipe.armed = false
+		elif absf(delta_y) <= _areas.gas.size.y * SHIFT_RETURN:
+			swipe.armed = true
 	elif id == _thumb:
 		# A thumb stays captured outside the pad until this finger lifts.
 		_move_thumb(_touches[id], point, false)
 	else:
 		var previous: String = _touches[id]
+		_shift_touches.erase(id)
 		# Bridge the small gaps between buttons and allow sliding between
 		# pedals. Drags can never fire a horn, recovery or drift.
 		if previous not in ["reset", "horn", "drift", "gyro"] and (

@@ -11,14 +11,18 @@ const ENAMEL := Color("#fff2d8")
 const PAINT := Color(1, 1, 1, 2)
 
 
-func make(d: Spec) -> ArrayMesh:
+func make(d: Spec, choice := 0) -> ArrayMesh:
 	var r := d.radius
-	var truck := d.id in ["bison", "winch", "bus", "rsr", "fork"]
+	if d.id == "flint" and choice == 0:
+		return _roller(r)
+	var truck := d.id in ["bison", "winch", "bus", "rsr", "fork", "safari", "trans", "metro"]
 	var rim := 0.54 if truck else 0.673
-	if d.id in ["papaya", "zed", "sting", "bull", "soup"]:
+	if d.id in ["papaya", "zed", "sting", "bull", "soup", "bug", "firenza", "rotary"]:
 		rim = .727
 	elif d.id in ["pip", "skiff", "derby", "peel", "cart", "sundae", "chair"]:
 		rim = .59
+	if choice:
+		rim = .726
 	var segments := 18
 	var profile := [
 		Vector2(-0.37, rim),
@@ -57,6 +61,9 @@ func make(d: Spec) -> ArrayMesh:
 	var rim_color := BRONZE if d.id in ["tofu", "zed", "rsr"] else ALLOY
 	ring(-edge, Vector3.UP * r, Vector3.FORWARD * r, 0, INK, segments)
 	ring(edge, Vector3.UP * rr, Vector3.BACK * rr, 0, INK, segments)
+	if choice:
+		_custom(choice, edge, rr)
+		return build()
 	if d.id in ["pip", "skiff", "sundae", "peel"]:
 		ring(edge * 1.05, Vector3.UP * r * .844, Vector3.BACK * r * .844, .77, ENAMEL, segments)
 	if d.id in ["derby", "sting", "papaya", "bull", "chair"]:
@@ -65,23 +72,24 @@ func make(d: Spec) -> ArrayMesh:
 		rim_color = GUNMETAL
 	ring(edge * 1.018, Vector3.UP * rr, Vector3.BACK * rr, 0.871, rim_color, segments)
 	ring(edge * 1.021, Vector3.UP * rr, Vector3.BACK * rr, 0.969, GUNMETAL, segments)
-	if d.id in ["pip", "derby", "winch", "peel", "brick", "fork", "bus", "sundae", "cart"]:
+	if d.id in ["pip", "derby", "winch", "peel", "brick", "fork", "bus", "sundae", "cart",
+			"trans", "metro", "angkot", "bajaj", "safari", "medic", "banso"]:
 		_steel(d.id, edge, rr)
 		return build()
 	var spokes := 5
-	if d.id in ["bison", "sprint", "soup"]:
+	if d.id in ["bison", "sprint", "soup", "civic", "evo"]:
 		spokes = 6
-	if d.id in ["tofu", "papaya", "rsr"]:
+	if d.id in ["tofu", "papaya", "rsr", "rally", "rotary"]:
 		spokes = 8
 	if d.id == "zed":
 		spokes = 7
-	if d.id in ["sting", "bull"]:
+	if d.id in ["sting", "bull", "bug", "firenza"]:
 		spokes = 10
 	if d.id in ["skiff", "chair"]:
 		spokes = 3
 	for i in spokes:
 		var phi := TAU * i / spokes
-		var twist := 0.28 if d.id in ["rocket", "sprint", "papaya", "skiff", "bull", "chair"] else 0.0
+		var twist := .28 if d.id in ["rocket", "sprint", "papaya", "skiff", "bull", "chair", "rotary", "bug"] else 0.
 		var start := Vector3(0, cos(phi), sin(phi)) * rr
 		var end := Vector3(0, cos(phi + twist), sin(phi + twist)) * rr
 		var w := Vector3.RIGHT.cross(start)
@@ -124,3 +132,48 @@ func _steel(id: String, edge: Vector3, rr: float) -> void:
 		var center := Color("#ff9837") if id in ["winch", "bus", "fork"] else Color("#40ffcf")
 		ring(edge * 1.089, Vector3.UP * rr * .359, Vector3.BACK * rr * .359, 0, INK)
 		ring(edge * 1.11, Vector3.UP * rr * .244, Vector3.BACK * rr * .244, 0, center, 8)
+
+
+func _custom(choice: int, edge: Vector3, rr: float) -> void:
+	var tint: Color = [ALLOY, ENAMEL, BRONZE, Color(.23, 1., .86, 4.)][choice]
+	var blades: int = [0, 14, 10, 5][choice]
+	var twist: float = [0., .57, 0., -.62][choice]
+	var width: float = [0., .162, .075, .235][choice]
+	ring(edge * 1.027, Vector3.UP * rr, Vector3.BACK * rr, .913, tint, 20)
+	if choice == 1:
+		ring(edge * 1.04, Vector3.UP * rr * .89, Vector3.BACK * rr * .89, 0., ALLOY, 20)
+	elif choice == 3:
+		ring(edge * 1.041, Vector3.UP * rr * 1.15, Vector3.BACK * rr * 1.15, .951, tint, 20)
+	for i in blades:
+		var a := TAU * i / blades
+		var shaft := Vector3(0., cos(a), sin(a)) * rr
+		var fin := Vector3(0., cos(a + twist), sin(a + twist)) * rr
+		var crossbeam := Vector3.RIGHT.cross(shaft) * width
+		var outer := edge * 1.072 + fin * .952
+		var inner := edge * 1.111 + shaft * .239
+		var dark := INK if choice == 1 else GUNMETAL
+		quad(inner, inner + crossbeam, outer + crossbeam * .41, outer, Vector3.RIGHT, dark)
+		quad(inner - crossbeam, inner, outer, outer - crossbeam * .66, Vector3.RIGHT, tint)
+	ring(edge * 1.144, Vector3.UP * rr * .347, Vector3.BACK * rr * .347, 0., GUNMETAL, 12)
+	ring(edge * 1.16, Vector3.UP * rr * .193, Vector3.BACK * rr * .193, 0., tint, 8)
+
+
+func _roller(r: float) -> ArrayMesh:
+	# A quarried stone with a wood axle and pale chisel facets.
+	var face := Vector3.RIGHT * r * .391
+	var rock := Color("#b9a491")
+	ring(face, Vector3.UP * r * .902, Vector3.BACK * r * .902, 0., rock, 12)
+	ring(-face, Vector3.UP * r, Vector3.FORWARD * r, 0., Color("#79635e"), 12)
+	for i in 12:
+		var a := TAU * i / 12.
+		var b := a + TAU / 12.
+		var u := Vector3(0., cos(a), sin(a)) * r
+		var v := Vector3(0., cos(b), sin(b)) * r
+		var c := Color("#957c6b") if i % 3 else Color("#7c665a")
+		quad(u - face, v - face, v + face * .69, u + face * .69, u, c)
+		quad(u + face * .69, v + face * .69, v * .901 + face, u * .901 + face,
+			Vector3.RIGHT, Color("#d3bfab") if i % 2 else rock)
+	ring(face * 1.03, Vector3.UP * r * .57, Vector3.BACK * r * .57, .87, Color("#967d6b"), 9)
+	ring(face * 1.05, Vector3.UP * r * .34, Vector3.BACK * r * .34, 0., Color("#6e4631"), 8)
+	oval(face * 1.06, Vector3(.141,.235,.235) * r, Color("#d39248"), 8, 4)
+	return build()

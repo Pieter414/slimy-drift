@@ -26,15 +26,60 @@ const (
 	blindDriver
 	musicalCars
 	missingWheel
-	allMods = 2*missingWheel - 1
+	earthquake
+	magnetCars
+	repulsion
+	invisibleRivals
+	slipperySlime
+	bouncySuspension
+	shrinkingRoad
+	fogOfWar
+	looseCargo
+	doubleBack
+	arcadeDamage
+	hardcoreDamage
+	damageMask   = arcadeDamage | hardcoreDamage
+	modifierMask = arcadeDamage - 1
+	// Damage is a choice, never two independent toggles.
+	allMods = hardcoreDamage | modifierMask
+	// These affect another vehicle, or require a collision or model exchange.
+	// Count cars, not seats. A single shared car can still play other rules.
+	rivalModifiers = bumperCars | suddenDeath | sharedFate | growingCars | explosiveHorn |
+		musicalCars | magnetCars | repulsion | invisibleRivals | slipperySlime | looseCargo
 )
 
+func validMods(mask int) bool {
+	return mask >= 0 && mask <= allMods && mask&damageMask != damageMask
+}
+
+func blockedOptions(event, mode string) int {
+	blocked := blockedMods(event)
+	if mode != pairs && mode != trios {
+		blocked |= blindDriver
+	} else if event != relay {
+		// Both of a trio's brake/drift controls would be ineffective.
+		// Relay hands a driver the whole car, so it has no split to protect.
+		blocked |= noBrakes
+	}
+	return blocked
+}
+
 type Options struct {
-	Bots   int  `json:"bots"`
-	Level  int  `json:"level"`
-	Rounds int  `json:"rounds"`
-	Mods   int  `json:"mods"`
-	Swap   bool `json:"swap"`
+	Event  string `json:"event,omitempty"`
+	Bots   int    `json:"bots"`
+	Level  int    `json:"level"`
+	Rounds int    `json:"rounds"`
+	Mods   int    `json:"mods"`
+	Swap   bool   `json:"swap"`
+}
+
+// A lap-changing rule must survive at least the first finish line.
+// Enforce this for manual picks, random rolls, presets and later lap edits.
+func (o Options) minimumLaps() int {
+	if o.Swap || o.Mods&(musicalCars|shrinkingRoad|doubleBack) != 0 {
+		return 2
+	}
+	return 1
 }
 
 type standing struct {
@@ -47,9 +92,10 @@ type standing struct {
 // Standings belong to a driver's reservation, independent of who is
 // currently steering the car or captain. Bots have their own stable IDs.
 type championship struct {
-	round  int
-	played []string
-	scores map[int]standing
+	teamScores [2]int
+	round      int
+	played     []string
+	scores     map[int]standing
 }
 
 func (c *championship) table() []standing {
@@ -78,6 +124,10 @@ func (r *room) scoreRound() {
 			continue
 		}
 		place := r.race.place(d)
+		// One finish per vehicle. Personal points still go to every crew member.
+		if r.race.event == teams && d.Job >= 1 && d.Job <= 2 && d.finishMS > 0 {
+			r.cup.teamScores[d.Job-1] += finishPoints[place-1]
+		}
 		credit := func(s *seat) {
 			entry := r.cup.scores[s.id]
 			entry.ID, entry.Name = s.id, s.name
@@ -171,31 +221,17 @@ func (r *room) election() string {
 func (r *room) changeOptions(cmd command) string {
 	switch cmd.Type {
 	case "options":
-		next := Options{Bots: *cmd.Bots, Rounds: *cmd.Rounds, Mods: *cmd.Mods, Swap: *cmd.Swap}
-		next.Level = r.options.Level
-		if cmd.Level != nil {
-			next.Level = *cmd.Level
-		}
-		if next.Bots < 0 || next.Bots > maxBots || next.Mods < 0 || next.Mods > allMods || next.Level < 0 || next.Level > 2 ||
-			(next.Rounds != 1 && next.Rounds != 3 && next.Rounds != 5 && next.Rounds != 10) {
-			return "invalid_options"
-		}
-		if len(cmd.Schedule) > 0 {
-			if next.Rounds == 1 || len(cmd.Schedule) != next.Rounds {
-				return "invalid_options"
-			}
-			for _, id := range cmd.Schedule {
-				if tracks[id] == nil {
-					return "invalid_track"
-				}
-			}
+		next, reason := r.parseOptions(cmd, r.mode)
+		if reason != "" {
+			return reason
 		}
 		order := cmd.Schedule
 		// Adjusting the lobby's bots or modifiers preserves a planned cup.
 		if order == nil && next.Rounds == r.options.Rounds {
 			order = r.schedule
 		}
-		changed := next.Rounds != r.options.Rounds || !slices.Equal(order, r.schedule)
+		changed := next.Rounds != r.options.Rounds || !slices.Equal(order, r.schedule) ||
+			(next.Event == teams) != (r.options.Event == teams)
 		if next == r.options && !changed {
 			return ""
 		}
@@ -209,10 +245,29 @@ func (r *room) changeOptions(cmd command) string {
 		}
 		r.options = next
 	case "roll":
-		// At least one modifier, and never the same roll twice in a row.
-		next := 1 + rand.IntN(allMods)
-		for next == r.options.Mods || (r.mode == classic && next&blindDriver != 0) {
-			next = 1 + rand.IntN(allMods)
+		// Leave the chosen event and damage level alone. Match the picker
+		// by rolling two to four compatible modifiers with no duplicates.
+		blocked := blockedOptions(r.options.Event, r.mode)
+		if r.humanCars()+r.options.Bots < 2 {
+			blocked |= rivalModifiers
+		}
+		if r.occupancy() < 2 {
+			blocked |= blindDriver
+		}
+		if r.options.Event == seek {
+			blocked |= tinyTrouble // Automatically enabled for the event.
+		}
+		next := r.options.Mods
+		for next == r.options.Mods {
+			next = r.options.Mods & damageMask
+			for count := 2 + rand.IntN(3); count > 0; {
+				flag := 1 << rand.IntN(26)
+				if blocked&flag != 0 || next&flag != 0 {
+					continue
+				}
+				next |= flag
+				count--
+			}
 		}
 		r.options.Mods = next
 	case "restart":
@@ -229,6 +284,7 @@ func (r *room) changeOptions(cmd command) string {
 		r.track = track
 		r.clearVotes()
 	}
+	r.laps = max(r.laps, r.options.minimumLaps())
 	r.revision++
 	r.unready(0)
 	r.snapshot()
@@ -248,6 +304,16 @@ type botInfo struct {
 var botNames = [maxBots]string{"Fizz", "Pebble", "Miso", "Bubble", "Crumb", "Toast", "Mochi", "Noodle", "Basil"}
 var garageIDs = slices.Sorted(maps.Keys(cars))
 
+func (r *room) humanCars() int {
+	count := 0
+	for _, s := range r.seats {
+		if s != nil && s.id == s.team {
+			count++
+		}
+	}
+	return count
+}
+
 func (r *room) botGrid() []botInfo {
 	if r.race != nil {
 		return r.race.grid
@@ -255,12 +321,7 @@ func (r *room) botGrid() []botInfo {
 	if r.options.Bots == 0 {
 		return nil
 	}
-	spaces := maxCars
-	for _, s := range r.seats {
-		if s != nil && s.id == s.team {
-			spaces--
-		}
-	}
+	spaces := maxCars - r.humanCars()
 	grid := make([]botInfo, min(spaces, r.options.Bots))
 	for i := range grid {
 		model := cars[garageIDs[i%len(garageIDs)]]
@@ -273,4 +334,35 @@ func randomGrid() []string {
 	choices := slices.Clone(garageIDs)
 	rand.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
 	return choices
+}
+
+// Validate the whole proposal before changing any roster, vote or cup data.
+func (r *room) parseOptions(cmd command, mode string) (Options, string) {
+	next := Options{Event: cmd.Event, Bots: *cmd.Bots, Rounds: *cmd.Rounds, Mods: *cmd.Mods, Swap: *cmd.Swap}
+	next.Level = r.options.Level
+	if cmd.Level != nil {
+		next.Level = *cmd.Level
+	}
+	if !validEvent(next.Event) || next.Mods&blockedOptions(next.Event, mode) != 0 || (next.Event == relay && (next.Swap || mode != pairs && mode != trios)) {
+		return Options{}, "invalid_options"
+	}
+	if next.Bots < 0 || next.Bots > maxBots || !validMods(next.Mods) || next.Level < 0 || next.Level > 2 ||
+		(next.Rounds != 1 && next.Rounds != 3 && next.Rounds != 5 && next.Rounds != 10) {
+		return Options{}, "invalid_options"
+	}
+	if len(cmd.Schedule) > 0 {
+		if next.Rounds == 1 || len(cmd.Schedule) != next.Rounds {
+			return Options{}, "invalid_options"
+		}
+		for _, id := range cmd.Schedule {
+			if tracks[id] == nil {
+				return Options{}, "invalid_track"
+			}
+		}
+	}
+
+	if next.Swap && ((mode != pairs && mode != trios) || next.Event == arena || next.Event == seek) {
+		return Options{}, "invalid_options"
+	}
+	return next, ""
 }

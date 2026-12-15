@@ -12,6 +12,7 @@ type shortcut struct {
 type hazard struct {
 	Kind                 string
 	Index, Period, Phase int
+	mirrored             bool
 }
 
 const shortcutWidth = 1.8 // metres either side, no grass shoulder
@@ -96,6 +97,10 @@ func (b *body) hazardContact(c *circuit, near projection, along float64) bool {
 			continue
 		}
 		base := c.segments[h.Index]
+		if h.mirrored {
+			// Project into the same world-space crossing frame both ways.
+			base.tangent = c.segments[h.Index-1].tangent.mul(-1)
+		}
 		relative := b.pos.sub(base.start)
 		forward := base.tangent.dot(relative)
 		if math.Abs(forward) > 3 {

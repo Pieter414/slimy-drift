@@ -11,6 +11,7 @@ const reconnectGrace = 30 * time.Second
 // The lobby serializes seat changes and queues snapshots in the same order.
 // All socket I/O happens outside this lock, in one writer per client.
 type lobby struct {
+	region   string
 	mu       sync.Mutex
 	rooms    map[string]*room
 	sessions map[string]*seat
@@ -19,6 +20,7 @@ type lobby struct {
 }
 
 type room struct {
+	listed   bool
 	practice *race
 	workshop *workshopPair
 	schedule []string
@@ -36,6 +38,7 @@ type room struct {
 }
 
 type seat struct {
+	nextReaction   time.Time
 	room           *room
 	id             int
 	token          string
@@ -52,6 +55,7 @@ type seat struct {
 }
 
 type peer struct {
+	browsed   bool
 	measured  time.Time
 	latencyMS int
 	voice     voiceChannel
@@ -177,11 +181,15 @@ func (r *room) snapshot() {
 	msg := event{Type: "room", Code: r.code, Capacity: r.capacity(r.mode), Track: r.track, Laps: r.laps, Phase: "lobby"}
 	if r.race != nil && r.race.phase == "results" {
 		r.scoreRound()
+		msg.Court = r.race.court
 	}
 	msg.Links = r.links(time.Now())
 	msg.RoomRules = &RoomRules{
-		Mode: r.mode, Adaptive: r.adaptive, Revision: r.revision, Options: r.options,
+		Listed: r.listed, Mode: r.mode, Adaptive: r.adaptive, Revision: r.revision, Options: r.options,
 		Round: r.cup.round, Schedule: r.schedule, Played: r.cup.played, Standings: r.cup.table(), Grid: r.botGrid(),
+	}
+	if r.options.Event == teams && r.options.Rounds > 1 {
+		msg.TeamScores = r.cup.teamScores[:]
 	}
 	watcher := 0
 	for i, s := range r.seats {
@@ -263,7 +271,7 @@ func (l *lobby) enter(p *peer, cmd command, now time.Time) string {
 		}
 		if race := s.room.race; race != nil && !s.watching() {
 			driver := &race.drivers[s.id-1]
-			driver.seq, driver.input = 0, controls{}
+			driver.seq, driver.input, driver.tune = 0, controls{}, 0
 			// Phase through traffic on a genuine return. A connection
 			// takeover or another teammate joining a live car grants no shield.
 			d := race.cars[s.team-1]
@@ -327,13 +335,18 @@ func (l *lobby) handle(p *peer, cmd command, now time.Time) string {
 	defer l.mu.Unlock()
 	s := p.seat
 	if s == nil {
+		if cmd.Type == "rooms" && !p.browsed {
+			p.browsed = true
+			p.send(l.directory().encode())
+			return ""
+		}
 		return l.enter(p, cmd, now)
 	}
 	if s.owner != p {
 		return "session_replaced"
 	}
 	switch cmd.Type {
-	case "practice", "pit", "ready", "car", "settings", "rules", "crew", "start", "rematch",
+	case "listing", "preset", "practice", "pit", "ready", "car", "settings", "rules", "crew", "start", "rematch",
 		"options", "roll", "vote", "tally", "restart":
 		if code := s.room.action(s, cmd); code != "" {
 			p.send(event{Type: "notice", Code: code}.encode())
@@ -348,6 +361,13 @@ func (l *lobby) handle(p *peer, cmd command, now time.Time) string {
 		p.voice.mode, p.voice.mutes = *cmd.Channel, cmd.Mutes
 	case "ping":
 		p.send(event{Type: "pong", Seq: cmd.Seq, Links: s.room.links(now)}.encode())
+	case "judge":
+		s.room.judge(s, cmd.Cue)
+	case "react":
+		if r := s.room.race; r != nil && (r.phase == "racing" || r.phase == "countdown") && !s.watching() && !now.Before(s.nextReaction) {
+			s.nextReaction = now.Add(2 * time.Second)
+			s.room.broadcast(event{Type: "react", ID: s.id, Cue: cmd.Cue})
+		}
 	case "wave":
 		s.room.broadcast(event{Type: "wave", ID: s.id})
 	case "leave":
@@ -393,7 +413,7 @@ func (r *room) rosterChanged() {
 // transition or a host change. Its rejection never costs the player a seat.
 func (r *room) action(s *seat, cmd command) string {
 	switch cmd.Type {
-	case "start", "rematch", "settings", "rules", "crew", "options", "roll", "tally", "restart":
+	case "listing", "preset", "start", "rematch", "settings", "rules", "crew", "options", "roll", "tally", "restart":
 		if s.id != r.host {
 			return "host_only"
 		}
@@ -426,6 +446,10 @@ func (r *room) action(s *seat, cmd command) string {
 		return "settings_changed"
 	}
 	switch cmd.Type {
+	case "listing":
+		r.listed = *cmd.Listed
+	case "preset":
+		return r.applyPreset(cmd)
 	case "practice":
 		return r.freeDrive(s)
 	case "pit":
@@ -481,7 +505,7 @@ func (r *room) action(s *seat, cmd command) string {
 			r.unready(s.team)
 		}
 	case "rules":
-		if cmd.Mode != classic && cmd.Mode != pairs && cmd.Mode != trios {
+		if cmd.Mode != classic && cmd.Mode != pairs && cmd.Mode != trios && !guided(cmd.Mode) {
 			return "invalid_crew"
 		}
 		if r.occupancy() > r.capacity(cmd.Mode) {
@@ -492,6 +516,13 @@ func (r *room) action(s *seat, cmd command) string {
 		}
 		if r.mode != cmd.Mode {
 			r.mode = cmd.Mode
+			if guided(r.mode) || r.mode == classic {
+				r.options.Swap = false
+				if r.options.Event == relay {
+					r.options.Event = ""
+				}
+			}
+			r.options.Mods &^= blockedOptions(r.options.Event, r.mode)
 			r.regroup()
 		}
 		r.adaptive = *cmd.Adaptive
@@ -518,6 +549,7 @@ func (r *room) action(s *seat, cmd command) string {
 		if (tracks[cmd.Track] == nil && cmd.workshop == nil) || cmd.Laps < 1 || cmd.Laps > 5 {
 			return "invalid_track"
 		}
+		cmd.Laps = max(cmd.Laps, r.options.minimumLaps())
 		if r.track == cmd.Track && r.laps == cmd.Laps {
 			return ""
 		}
@@ -573,7 +605,7 @@ func (l *lobby) expireRoom(r *room, now time.Time) bool {
 				delete(r.cup.scores, s.id)
 			} else if !s.watching() {
 				d := r.race.cars[s.team-1]
-				if d.finishMS == 0 && !d.hasSeats(r.seats) {
+				if d.finishMS == 0 && (!d.hasSeats(r.seats) || (d.guided && s.id == d.seat.id)) {
 					if r.race.mods&suddenDeath != 0 {
 						d.retiredTick = r.race.tick
 					}

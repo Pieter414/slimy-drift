@@ -6,9 +6,11 @@ signal leave
 signal options
 signal play_replay(highlight: bool)
 signal save_replay
+signal replay_case(at_ms: int, subject: int)
 
 const UI := preload("res://client/ui/widgets.gd")
 const Ceremony := preload("res://client/ui/ceremony.gd")
+const Court := preload("res://client/ui/crash_court.gd")
 const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Data := preload("res://client/game/catalog.gd")
@@ -138,6 +140,10 @@ func results(
 	elif online and count == 1:
 		title = "Crew finished!"
 	var rows := Board.capture(frame, roster, 0 if extras.get("split", false) else me.id)
+	if extras.get("outcome", ""):
+		title = extras.outcome
+	elif extras.get("event", "") in ["arena", "potato", "lava"] and me.finish_ms < 0 and not observer:
+		title = "Eliminated!"
 	_results_header(title, me, rows, observer or extras.get("split", false))
 	_tabs_row = UI.row(10)
 	_column.add_child(_tabs_row)
@@ -157,12 +163,24 @@ func results(
 		var podium := Ceremony.new()
 		podium.populate(extras.claims, me.id)
 		_add_page("Podium & bill", podium)
+	if online and not GameSession.court.is_empty() and extras.has("case_available"):
+		var court := Court.new()
+		court.setup(roster, extras.case_available)
+		court.replay_case.connect(func(at_ms: int, subject: int):
+			_last_focus = court._watch
+			replay_case.emit(at_ms, subject)
+		)
+		_add_page("Crash Court", court)
 	_highlight = UI.button("Highlights", _watch.bind(true), "", 46)
 	_highlight.name = "PlayHighlight"
 	_highlight.add_theme_font_size_override("font_size", 18)
 	_highlight.visible = extras.get("highlight", false)
 	_tabs_row.add_child(UI.expand(_highlight))
 	_tabs_row.visible = _pages.size() > 1 or _highlight.visible
+	if _tabs_row.get_child_count() >= 6:
+		_tabs_row.add_theme_constant_override("separation", 6)
+		for tab in _tabs_row.get_children():
+			tab.add_theme_font_size_override("font_size", 16)
 	var height := maxf(300. if extras.has("claims") else 0., board.get_combined_minimum_size().y)
 	if _pages.size() > 1:
 		height = maxf(height, 85.0 * ceili(maxi(awards.size(), unlocked.size()) / 2.0))
@@ -254,6 +272,10 @@ func _footer(extras: Dictionary, gp: bool, final: bool, finish_ms: int) -> void:
 		hints.append("Lap verified! Return to Workshop to share." if finish_ms > 0 else "Finish one lap to share this layout.")
 	elif extras.has("ghost"):
 		hints.append(_comparison(extras.ghost, finish_ms))
+	elif gp and extras.cup.get("team_scores", []).size() == 2:
+		var scores: Array = extras.cup.team_scores
+		var top := "Tie" if scores[0] == scores[1] else ("Mint" if scores[0] > scores[1] else "Cherry")
+		hints.append(("GP winner  " if final else "GP leader  ") + top + "   ·   Mint %d   Cherry %d" % [scores[0], scores[1]])
 	elif gp and final:
 		var table: Array = extras.cup.standings
 		if not table.is_empty() and table[0].points > 0:

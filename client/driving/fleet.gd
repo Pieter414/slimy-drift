@@ -6,6 +6,10 @@ signal landed(id: int, power: float)
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Events := preload("res://client/driving/events.gd")
+const EventStage := preload("res://client/world/event_stage.gd")
+var _stage: EventStage
+var _platform := false
 const RuleFX := preload("res://client/driving/rule_fx.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Circuit := preload("res://client/world/circuit.gd")
@@ -16,6 +20,7 @@ const CENTER_HEIGHT := 0.72
 var vehicles := {}
 var road := {}
 var layers: Dictionary[int, int] = {}
+var invisible := false
 var surface: RoadSurface
 var size_factor := 1.0
 var _motion := {}
@@ -27,6 +32,9 @@ var _starting_models: Array[String] = []
 var _slots := {}
 var _active := {}
 var _fx: RuleFX
+var _save_detail := false
+var _eye := Vector2.ZERO
+var _detail_phase := 0
 
 
 func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit, mods := 0) -> void:
@@ -34,10 +42,10 @@ func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit, mods
 	surface = RoadSurface.new(track)
 	_mods = mods
 	_sync_players(players)
-	if mods & (Rules.SHARED_FATE | Rules.EXPLOSIVE_HORN):
+	if mods & (Rules.SHARED_FATE | Rules.EXPLOSIVE_HORN | Rules.DAMAGE_MASK | Rules.CARGO | Rules.SLIME | Rules.SHRINKING):
 		_fx = RuleFX.new()
 		add_child(_fx)
-		_fx.setup(mods, players)
+		_fx.setup(mods, players, track, circuit, surface)
 	Profile.changed.connect(_effects)
 
 
@@ -84,7 +92,28 @@ func _install(player: Dictionary) -> void:
 	_active[player.id] = player.car
 
 
+func set_event(id: String, track: Dictionary) -> void:
+	_platform = Events.platform(id)
+	if id in ["", "wrong_way", "relay"]:
+		return
+	_stage = EventStage.new()
+	add_child(_stage)
+	_stage.create(id, track)
+
+
 func prepare_frame(frame: Dictionary, roster: Dictionary, focus_id: int) -> void:
+	_save_detail = false
+	if Profile.handheld and Profile.auto_resolution and (Profile.quality == 0 or Profile.mobile_scale() < .9):
+		for state in frame.cars:
+			if state.id == focus_id:
+				_eye = Vector2(state.x, state.z)
+				_save_detail = true
+				_detail_phase ^= 1
+				break
+	invisible = Rules.invisible(int(frame.tick) - 540, _mods) and frame.phase == "racing"
+	if _mods & Rules.INVISIBLE:
+		for state in frame.cars:
+			state._invisible = invisible
 	surface.elapsed = maxi(0, int(frame.get("render_tick", frame.tick)) - 540) if frame.cars.size() > 1 else -1
 	if not _mods & Rules.MUSICAL_CARS:
 		return
@@ -99,7 +128,18 @@ func prepare_frame(frame: Dictionary, roster: Dictionary, focus_id: int) -> void
 			Sound.update_model(player.car)
 
 
+func camera_mask(mask: int, id: int, cockpit: bool) -> int:
+	# Keep the per-screen checkpoint and scenery bits. A hidden car's
+	# shadows, smoke, panels and slime must vanish from that view too.
+	const CAR_BITS := (1 << 11) - 2
+	var own := layers.get(id, 0) as int
+	var cars := own if invisible else CAR_BITS
+	return (mask & ~CAR_BITS) | (cars & ~own if cockpit else cars)
+
+
 func draw_links(frame: Dictionary) -> void:
+	if _stage:
+		_stage.sync(frame, self, _mods)
 	if _fx:
 		_fx.update(frame, vehicles)
 
@@ -150,6 +190,10 @@ func move_ghost(pose: Dictionary, driver: Dictionary, challenge := false) -> voi
 func _project(id: int, s: Dictionary, factor := 1.0) -> Transform3D:
 	var hint: int = road[id].segment if id in road else -1
 	var near := surface.sample(Vector2(s.x, s.z), hint, s.get("y", INF) if s.air == 0.0 else INF)
+	if _platform:
+		near.height = s.y
+		near.slope = 0.
+		near.tangent = Drive.forward(s.yaw)
 	var height: float = near.height
 	var slope: float = near.slope
 	var normal := Vector3(-near.tangent.x * slope, 1, -near.tangent.y * slope).normalized()
@@ -165,6 +209,11 @@ func _project(id: int, s: Dictionary, factor := 1.0) -> Transform3D:
 	if s.fall > 0:
 		return _tumble(id, s, pose, factor)
 	_bounces.erase(id)
+	if s.get("roll", 0.0) != 0.0:
+		# Rotate around the center of mass, not the bottoms of the tires.
+		var center := Vector3(s.x, height + CENTER_HEIGHT * factor, s.z)
+		pose = pose * Basis(Vector3.BACK, s.roll)
+		return Transform3D(pose, center - pose.y * CENTER_HEIGHT * factor)
 	return Transform3D(pose, Vector3(s.x, height + 0.022, s.z))
 
 
@@ -238,11 +287,19 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 	var factor := size_factor * Rules.scale_for(_mods, int(s.get("hits", 0)))
 	var pose := _project(s.id, s, factor)
 	car.transform = pose.scaled_local(Vector3.ONE * factor)
+	# On phones keep every rival, tag, contact cue, root transform and
+	# camera at full rate. Far away we can skip four road queries and
+	# stagger the small suspension, tyre and slime animations.
+	var distant := _save_detail and not is_local and _eye.distance_squared_to(Vector2(s.x, s.z)) > 52.0 * 52.0
 	if not bounced and s.id in _bounces:
 		var strength: float = _bounces[s.id].speed / 9.0
 		car.crash(strength)
 		landed.emit(s.id, strength)
 	var reset: bool = first or s.recoveries != prev.recoveries
+	var serviced: bool = s.get("pit", 0) == 120 and int(prev.get("pit", 0)) < 120
+	if serviced:
+		car.repair()
+	prev.pit = s.get("pit", 0)
 	if reset:
 		if not first:
 			car.repair()
@@ -260,12 +317,18 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 		car.set_airborne(maxf(0.08, absf(s.y - road[s.id].height)))
 	else:
 		car.set_airborne(0.0)
-		car.set_wheel_heights(_contacts(car.transform, road[s.id], factor))
+		car.set_wheel_heights(Vector4.ZERO if distant else _contacts(car.transform, road[s.id], factor))
 		if prev.air > 0.05 and not reset:
 			var power := clampf((s.vy - prev.velocity.y) / 12.0, 0.25, 1.0)
 			car.landing(power)
 			landed.emit(s.id, power)
-	car.animate(dt, -local.z, s.steer, signf(local.x) * s.drifting, acceleration, s.braking, local.x)
+	car.set_condition(s, not reset)
+	if distant and not reset and (int(s.id) & 1) == _detail_phase:
+		prev.detail_dt = dt
+	else:
+		var elapsed := dt if reset else dt + float(prev.get("detail_dt", 0.0))
+		prev.detail_dt = 0.0
+		car.animate(elapsed, -local.z, s.steer, signf(local.x) * s.drifting, acceleration, s.braking, local.x)
 	prev.velocity = velocity
 	prev.crash = s.crash
 	prev.recoveries = s.recoveries

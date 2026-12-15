@@ -94,6 +94,8 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	else:
 		return
+	if pressed and GameSession.local_party and not GameSession.local_party.mic_allowed(event):
+		return
 	if pressed and _held.is_empty():
 		_held = control
 		_start_mic()

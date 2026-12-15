@@ -16,6 +16,10 @@ const TINT := {
 	"amalfi": Color("ffdf60"), "aurora": Color("85ffde"), "caldera": Color("ff9665"),
 	"swiss": Color("87e0ff"), "jakarta": Color("ffc961"), "dragon": Color("ff8975"),
 	"kitchen": Color("ffd377"), "port": Color("65e6e3"), "junction": Color("fc9df7"),
+	"himalaya": Color("a9edff"), "shibuya": Color("ff8ad9"), "bath": Color("83edf4"),
+	"airport": Color("ffc097"), "wall": Color("ff9f87"), "build": Color("ffcb56"),
+	"bedroom": Color("bdaaff"), "orbit": Color("75e8ff"), "stone": Color("ffb46f"),
+	"dino": Color("abf777"),
 }
 
 var _lens: Camera3D

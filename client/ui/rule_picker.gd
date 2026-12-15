@@ -5,6 +5,7 @@ signal canceled
 
 const UI := preload("res://client/ui/widgets.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Events := preload("res://client/driving/events.gd")
 const Protocol := preload("res://client/network/lobby_protocol.gd")
 const DESCRIPTIONS := [
 	"Even less grip on every bend.",
@@ -23,12 +24,35 @@ const DESCRIPTIONS := [
 	"Online crews guide a blind steerer.",
 	"Take the next car every lap.",
 	"Lose a back wheel and pull right.",
+	"Feel the road quake every 20s.",
+	"Nearby cars pull you toward them.",
+	"Keep rivals away without touching.",
+	"Listen for rivals when they disappear.",
+	"Leave slippery trails for followers.",
+	"Bounce on touchdown after a jump.",
+	"Lose road width with every lap.",
+	"See only the next 32 metres.",
+	"Drop crates into the racing line.",
+	"Turn back at each lap line.",
 ]
 const LEVELS := ["Chill", "Quick", "Wild"]
-const PAGES := ["Classic", "No Insurance"]
+const PAGES := ["Classic", "No Insurance", "Chaos", "Damage"]
+const DAMAGE_INFO := [
+	"Flying parts and battered bodywork. The car keeps its full performance.",
+	"Hard hits can puncture a tire, bend the steering or send you rolling. Watch the engine heat.",
+	"Tires wear faster and a hard impact can rip off a wheel. A missing wheel costs grip and speed.",
+]
 const PER_PAGE := 8
 
 var editable := true
+var guided := false
+var blocked := 0
+var hint := ""
+var _human_cars := 2
+var _seats := 2
+var _offline_bots := 0
+var _event_id := ""
+var _unavailable := 0
 var _draft := {}
 var _initial_rounds := 1
 var _online := false
@@ -36,6 +60,10 @@ var _crew_online := false
 var _page := 0
 var _tabs: Array[Button] = []
 var _rules: GridContainer
+var _damage: VBoxContainer
+var _presets: Array[Button] = []
+var _damage_note: Label
+var _pit_note: Label
 var _counts: HBoxContainer
 var _mode: HBoxContainer
 var _level: HBoxContainer
@@ -56,16 +84,17 @@ func _ready() -> void:
 	add_child(panel)
 	var content := UI.column(13)
 	panel.add_child(content)
-	var header := UI.row()
-	header.add_child(UI.expand(UI.label("Race rules", 34, true)))
+	var header := UI.row(7)
+	header.add_child(UI.expand(UI.label("Race rules", 29, true)))
 	for i in PAGES.size():
 		var tab := UI.button(PAGES[i], _show_page.bind(i), "Quiet", 48)
 		tab.name = "Page%d" % i
-		tab.add_theme_font_size_override("font_size", 19)
+		tab.add_theme_font_size_override("font_size", 17)
 		header.add_child(tab)
 		_tabs.append(tab)
 	_swap = UI.button("", _toggle_swap, "Quiet", 48)
 	_swap.name = "HotSwap"
+	_swap.add_theme_font_size_override("font_size", 17)
 	_swap.tooltip_text = "Rotate teammates’ controls three seconds after each lap."
 	header.add_child(_swap)
 	content.add_child(header)
@@ -92,6 +121,7 @@ func _ready() -> void:
 	content.add_child(_rules)
 	for i in Rules.TITLES.size():
 		_add_card(i)
+	_add_damage(content)
 	var bottom := UI.row(11)
 	_random = UI.button("Randomize", _shuffle, "", 54)
 	_random.name = "Randomize"
@@ -104,6 +134,33 @@ func _ready() -> void:
 		bottom.add_child(UI.expand(button))
 	content.add_child(bottom)
 	hide()
+
+
+func _add_damage(content: VBoxContainer) -> void:
+	_damage = UI.column(8)
+	_damage.custom_minimum_size.y = 248
+	_damage.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_child(_damage)
+	_damage.add_child(UI.label("Vehicle damage", 24, true))
+	var row := UI.row(12)
+	_damage.add_child(row)
+	for i in Rules.DAMAGE_LEVELS.size():
+		var button := UI.button(Rules.DAMAGE_LEVELS[i], _set_damage.bind(i), "Quiet", 56)
+		button.name = Rules.DAMAGE_LEVELS[i]
+		button.tooltip_text = DAMAGE_INFO[i]
+		row.add_child(UI.expand(button))
+		_presets.append(button)
+	_damage_note = UI.label("", 18)
+	_damage.add_child(_damage_note)
+	_damage.add_child(UI.label("Pit stop", 20, true))
+	_pit_note = UI.label("", 17)
+	_damage.add_child(_pit_note)
+
+
+func _set_damage(level: int) -> void:
+	if editable and level >= 0 and level < Rules.DAMAGE_LEVELS.size():
+		_draft.mods = (_draft.mods & Rules.MODIFIER_MASK) | (level * Rules.ARCADE)
+		_refresh()
 
 
 func _draw() -> void:
@@ -135,16 +192,40 @@ func _add_card(index: int) -> void:
 	_cards.append(toggle)
 
 
+func set_grid(human_cars: int, seats: int, offline_bots := 0) -> void:
+	if _human_cars == human_cars and _seats == seats and _offline_bots == offline_bots:
+		return
+	_human_cars = human_cars
+	_seats = seats
+	_offline_bots = offline_bots
+	if visible and not _draft.is_empty():
+		_refresh()
+
+
+func _one_car() -> bool:
+	return _human_cars + (int(_draft.bots) if _online else _offline_bots) < 2
+
+
 func open(options: Dictionary, shared: bool, can_edit := true, online := false) -> void:
 	_online = online
-	_crew_online = online and shared
+	_crew_online = online and shared and not guided
 	editable = can_edit
 	_draft = Rules.DEFAULT.merged(options, true)
-	_page = 1 if _draft.mods > 255 and (_draft.mods & 255) == 0 else 0
+	_event_id = _draft.get("event", "")
+	_unavailable = blocked | Events.blocked(_event_id, shared and not guided)
+	if editable:
+		_draft.mods &= ~_unavailable
+		if not _crew_online:
+			_draft.mods &= ~Rules.BLIND_DRIVER
+	_page = 0
+	while _page < PAGES.size() - 1 and _draft.mods != 0 and not (_draft.mods & (255 << (_page * PER_PAGE))):
+		_page += 1
 	_initial_rounds = _draft.rounds
 	if online and not _draft.has("level"):
 		_draft.level = 1
-	_swap.visible = shared
+	_swap.visible = shared and not guided and Events.allows_swap(_event_id)
+	if not _swap.visible and editable:
+		_draft.swap = false
 	_swap.disabled = not editable
 	_counts.get_parent().visible = online
 	_level.get_parent().visible = online
@@ -158,10 +239,21 @@ func open(options: Dictionary, shared: bool, can_edit := true, online := false) 
 
 
 func _refresh() -> void:
+	var level := Rules.damage_level(_draft.mods)
+	_damage.visible = _page == 3
+	_damage_note.text = DAMAGE_INFO[level]
+	_pit_note.text = ("No service pads on this platform. Damage lasts until the finish." if Events.platform(_event_id)
+		else "Stop on a mint service pad beside a checkpoint for two seconds to repair your car.")
+	for index in _presets.size():
+		var preset := _presets[index]
+		preset.disabled = not editable or (index > 0 and bool(_unavailable & (index * Rules.ARCADE)))
+		preset.theme_type_variation = &"Primary" if index == level else &"Quiet"
+		preset.add_theme_stylebox_override("disabled", UI.shape(UI.HONEY if index == level else UI.SOFT, 16))
+		preset.accessibility_name = "%s damage%s" % [preset.name, ", selected" if index == level else ""]
 	for index in _tabs.size():
 		var tab := _tabs[index]
 		var selected := Rules.names(_draft.mods & (255 << (PER_PAGE * index))).size()
-		tab.text = "%s  ·  %d" % [PAGES[index], selected]
+		tab.text = "%s  ·  %d" % [PAGES[index], selected] if index != 3 else "Damage · " + Rules.DAMAGE_LEVELS[level]
 		tab.theme_type_variation = &"Primary" if index == _page else &"Quiet"
 		tab.accessibility_name = "%s modifiers, %d enabled" % [PAGES[index], selected]
 	_mode.get_node("Value").text = "Single race" if _draft.rounds == 1 else "GP · %d races" % _draft.rounds
@@ -184,22 +276,48 @@ func _refresh() -> void:
 		notes.append("Hot Swap rotates controls every lap.")
 	if _page == 1 and not _crew_online:
 		notes = PackedStringArray(["Blind Driver needs an online crew. Musical Cars changes models on lap 2."])
+	if _page == 1 and _unavailable & Rules.NO_BRAKES:
+		notes = PackedStringArray(["Split controls keep brake and drift available to every crew."])
+	if _page == 2:
+		notes = PackedStringArray(["Magnet Cars and Repulsion together attract at range and repel up close."])
+	if _page == 3:
+		notes = PackedStringArray(["Double Back needs at least two laps. Every car shares the same damage level."])
+	if Events.platform(_event_id):
+		notes = PackedStringArray(["This platform has no laps, jumps or pit stops."])
+		if _event_id == "seek":
+			notes.append("Tiny Trouble is automatic.")
+	if Rules.minimum_laps(_draft) > 1:
+		notes = PackedStringArray(["Lap changes are active. Races will use at least two laps."])
+	if not hint.is_empty():
+		notes = PackedStringArray([hint])
+	if _one_car() and Events.needs_rivals(_event_id, _draft.mods):
+		var action := "Add a bot above or invite another crew" if _online else "Increase Rivals on the setup screen"
+		notes = PackedStringArray(["%s needs two cars. %s." % [Events.rival_requirement(_event_id, _draft.mods), action]])
+	if _seats < 2 and (_event_id == "relay" or Rules.needs_crew(_draft)):
+		notes = PackedStringArray(["Invite a teammate to share the car. Bots drive their own cars."])
 	if notes.is_empty():
 		notes.append("Mix any modifiers. Each race keeps the same rules until the finish.")
 	_hint.text = "  ".join(notes)
 	_clear.disabled = _draft.mods == 0
 	for i in _cards.size():
 		var button := _cards[i]
-		var active := bool(_draft.mods & (1 << i))
-		var locked := (1 << i) == Rules.BLIND_DRIVER and not _crew_online
+		var flag := 1 << i
+		var automatic := _event_id == "seek" and flag == Rules.TINY
+		var active := automatic or bool(_draft.mods & flag)
+		var incompatible := bool(_unavailable & flag) or (guided and flag == Rules.BLIND_DRIVER)
+		var locked := incompatible or (flag == Rules.BLIND_DRIVER and not _crew_online)
 		button.visible = i / PER_PAGE == _page
-		button.disabled = not editable or (locked and not active)
+		button.disabled = not editable or automatic or (locked and not active)
 		button.theme_type_variation = &"Primary" if active else &"Quiet"
 		button.add_theme_stylebox_override("disabled", UI.shape(UI.HONEY if active else UI.SOFT, 16))
 		var status: Label = button.get_node("Caption/Status")
 		status.text = "ON" if active else "OFF"
-		if locked:
-			status.text = "CREW" if not active else "IDLE"
+		if automatic:
+			status.text = "AUTO"
+		elif locked:
+			status.text = "N/A" if incompatible else ("CREW" if not active else "IDLE")
+		elif _one_car() and not active and flag & Rules.RIVAL_MODS:
+			status.text = "2 CARS"
 		status.add_theme_color_override("font_color", Color.WHITE if active else UI.SUBTLE)
 		status.add_theme_stylebox_override("normal", UI.shape(UI.INK if active else UI.PAPER, 12))
 		button.accessibility_name = "%s %s. %s" % [Rules.TITLES[i], status.text, DESCRIPTIONS[i]]
@@ -227,11 +345,15 @@ func _difficulty(direction: int) -> void:
 
 
 func _toggle(index: int) -> void:
+	if not editable or _cards[index].disabled:
+		return
 	_draft.mods ^= 1 << index
 	_refresh()
 
 
 func _toggle_swap() -> void:
+	if not editable or not _swap.visible:
+		return
 	_draft.swap = not _draft.swap
 	_refresh()
 
@@ -243,15 +365,20 @@ func _clear_mods() -> void:
 
 func _shuffle() -> void:
 	# Show the draw to the host before sending it. The same draft works offline.
-	var indexes := range(Rules.TITLES.size())
-	if not _crew_online:
-		indexes.erase(Rules.TITLES.find("Blind Driver"))
+	var skip := Rules.RIVAL_MODS if _one_car() else 0
+	if _seats < 2:
+		skip |= Rules.BLIND_DRIVER
+	var indexes := range(Rules.TITLES.size()).filter(func(i): return not _cards[i].disabled and not ((1 << i) & skip))
+	if indexes.is_empty():
+		return
 	var previous: int = _draft.mods
-	while _draft.mods == previous:
+	for attempt in 10:
 		indexes.shuffle()
-		_draft.mods = 0
-		for i in randi_range(2, 4):
+		_draft.mods &= Rules.DAMAGE_MASK
+		for i in mini(indexes.size(), randi_range(2, 4)):
 			_draft.mods |= 1 << indexes[i]
+		if _draft.mods != previous:
+			break
 	_refresh()
 
 
@@ -267,7 +394,10 @@ func back() -> void:
 
 
 func gamepad_default() -> Control:
-	return _cards[_page * PER_PAGE] if editable else _tabs[_page]
+	for card in _cards:
+		if card.visible and not card.disabled:
+			return card
+	return _tabs[_page]
 
 
 func gamepad_cycle(direction: int) -> void:
@@ -276,10 +406,15 @@ func gamepad_cycle(direction: int) -> void:
 		if selected == -1:
 			selected = _page * PER_PAGE - direction
 		var next := posmod(selected + direction, _cards.size())
-		if _cards[next].disabled:
+		for step in _cards.size():
+			if not _cards[next].disabled:
+				break
 			next = posmod(next + direction, _cards.size())
 		_show_page(next / PER_PAGE)
-		_cards[next].grab_focus()
+		if _cards[next].disabled:
+			_tabs[_page].grab_focus()
+		else:
+			_cards[next].grab_focus()
 	else:
 		_show_page(posmod(_page + direction, _tabs.size()))
 		_tabs[_page].grab_focus()

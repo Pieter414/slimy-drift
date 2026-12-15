@@ -10,13 +10,13 @@ import (
 
 func TestSpeechBurstKeepsSeat(t *testing.T) {
 	a := dial(t, testServer(t))
-	a.send(`{"v":6,"type":"create","name":"Driver"}`)
+	a.send(`{"v":7,"type":"create","name":"Driver"}`)
 	a.receive("welcome")
 	a.receive("room")
-	a.send(`{"v":6,"type":"practice"}`)
+	a.send(`{"v":7,"type":"practice"}`)
 	a.receive("room")
 	a.receive("practice")
-	a.send(`{"v":6,"type":"voice","channel":2}`)
+	a.send(`{"v":7,"type":"voice","channel":2}`)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	b := make([]byte, voiceBytes)
@@ -28,23 +28,23 @@ func TestSpeechBurstKeepsSeat(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.send(`{"v":6,"type":"ping","seq":11}`)
+	a.send(`{"v":7,"type":"ping","seq":11}`)
 	a.receive("pong")
 }
 
 func TestVoiceValidation(t *testing.T) {
 	for _, raw := range []string{
-		`{"v":6,"type":"voice"}`,
-		`{"v":6,"type":"voice","channel":3}`,
-		`{"v":6,"type":"voice","channel":-1}`,
-		`{"v":6,"type":"voice","channel":1,"mutes":1048576}`,
-		`{"v":6,"type":"wave","channel":2}`,
+		`{"v":7,"type":"voice"}`,
+		`{"v":7,"type":"voice","channel":3}`,
+		`{"v":7,"type":"voice","channel":-1}`,
+		`{"v":7,"type":"voice","channel":1,"mutes":1048576}`,
+		`{"v":7,"type":"wave","channel":2}`,
 	} {
 		if _, why := decode([]byte(raw)); why != "invalid_message" {
 			t.Errorf("accepted %s", raw)
 		}
 	}
-	if _, why := decode([]byte(`{"v":6,"type":"voice","channel":2,"mutes":1048575}`)); why != "" {
+	if _, why := decode([]byte(`{"v":7,"type":"voice","channel":2,"mutes":1048575}`)); why != "" {
 		t.Fatal(why)
 	}
 }

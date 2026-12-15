@@ -1,8 +1,9 @@
 # Watch Slimmy Drift
 
-[**Play the complete trailer in the README**](../README.md#full-trailer)
-or pick a shorter, higher-resolution video below. Turn on the sound to
-hear the engines, horns and original music.
+[**Start with Wrong Way!**](#wrong-way) or [play the first nine minutes](../README.md#full-trailer)
+and continue here. Turn on the sound for individual engines, horns and
+original music. The complete edit runs **13m 18s**. All 144 chapters from
+the previous cut play before the 64 new chapters.
 
 [No Insurance](#no-insurance) ·
 [Friendship Destroyer](#friendship-destroyer) ·
@@ -11,6 +12,53 @@ hear the engines, horns and original music.
 [Crews and garage](#crews-and-garage) ·
 [Platforms and controls](#platforms-and-controls) ·
 [Race guide](#race-guide)
+
+## Wrong Way
+
+![Wrong Way! A refrigerator goes over the edge in the Himalayas](media/title-v07.jpg)
+
+**4 minutes · v0.7.0**. A refrigerator loses a wheel. An ambulance
+arrives a little too quickly.
+
+**1 · The mountain rescue, blind crews and eleven new events (1m 15s)**
+
+https://github.com/user-attachments/assets/99d70e61-94a6-4c94-a370-f2f3871bc6ff
+
+**2 · Split screen online, rooms and sixteen new rides (58s)**
+
+https://github.com/user-attachments/assets/8faeaf72-541d-4598-bbb4-5846a9602f1a
+
+**3 · Ten expert circuits and their music (43s)**
+
+https://github.com/user-attachments/assets/2d94fb28-ca2c-4c2d-af66-59c6059c54d6
+
+**4 · Hardcore damage, cockpit view and Replay Studio (1m 04s)**
+
+https://github.com/user-attachments/assets/19081f0d-d826-4767-9e39-80ffa55408bc
+
+| In Wrong Way! | In the complete cut | What happens |
+| --- | --- | --- |
+| 0:00 | 9:18 | A staged mountain rescue with Fridge 3000 and Ambulance of Regret |
+| 0:10 | 9:28 | Meet the other half of the grid on Shibuya Meltdown |
+| 0:14 | 9:32 | Compare the blind driver, the navigator and the phone controls |
+| 0:28 | 9:46 | Hand off the wheel in Relay and pass the potato by impact |
+| 0:37 | 9:55 | Cops, a shrinking arena and an outbreak of slime |
+| 0:50 | 10:08 | Delivery, tandem scoring, lava, hiding and team colors |
+| 1:11 | 10:29 | Vote in Crash Court, then bring four local players online |
+| 1:19 | 10:37 | Find a room, show a QR invite and save the setup |
+| 1:28 | 10:46 | See all sixteen arrivals, starting with four Jakarta rides |
+| 2:03 | 11:21 | Try on a kit, place a sticker and check your car mastery |
+| 2:13 | 11:31 | Fly above ten expert circuits and hear their themes |
+| 2:48 | 12:06 | Look for the mammoths at Stone Age Shakeup and raptors at Dino Stampede |
+| 2:56 | 12:14 | Lose a wheel, dodge debris, hit a tremor and bounce on landing |
+| 3:20 | 12:38 | Pick a damage level and meet the rain on Rush Hour |
+| 3:29 | 12:47 | Get behind the wheel, practice a bend and back up a save |
+| 3:42 | 13:00 | Set a camera path, light a photo and frame a vertical clip |
+
+[Try a blind crew](play.md#blind-pairs-and-trios) ·
+[Meet all 40 vehicles](garage.md#all-40-cars) ·
+[See the expert tracks](circuits.md#ten-expert-circuits) ·
+[Make your own clip](replays.md#replay-studio)
 
 ## No Insurance
 
@@ -37,7 +85,7 @@ https://github.com/user-attachments/assets/8c168eb0-933a-4dd9-b4d7-1ac03b1524d6
 
 [Try the custom loop](circuits.md#drive-the-trailer-circuit) ·
 [Race Bean’s ghost](sharing.md#try-the-trailer-lap) ·
-[Watch all 18 circuit flyovers](circuits.md#watch-the-circuit-tour)
+[Watch the first 18 circuit flyovers](circuits.md#watch-the-circuit-tour)
 
 | **Musical Cars · Lap 1** | **Lap 2** |
 | :---: | :---: |
@@ -45,7 +93,7 @@ https://github.com/user-attachments/assets/8c168eb0-933a-4dd9-b4d7-1ac03b1524d6
 | **Crash cam · Swiss Cheese** | **Off the map · Rush Hour** |
 | [![An ice cream van catches a rally car at the bend](media/slime-v06.jpg)](media/slime-v06.jpg) | [![A bus tumbles under the Jakarta overpass](media/bus-v06.jpg)](media/bus-v06.jpg) |
 
-The complete 9m 18s trailer keeps the previous 102 chapters, then adds
+The 9m 18s v0.6.0 trailer keeps the previous 102 chapters, then adds
 42 new ones. GitHub’s single inline player uses a compact encode. For a
 sharper view, play the individual chapters here or use the 900p files.
 
@@ -106,8 +154,8 @@ the expressway at 1:04.
 
 https://github.com/user-attachments/assets/9419b64f-58e1-4568-a2de-e6f91ee94b02
 
-[Compare all 24 cars](garage.md) ·
-[Explore all 18 circuits](circuits.md)
+[Compare all 40 cars](garage.md) ·
+[Explore all 28 circuits](circuits.md)
 
 ## Crews and garage
 
@@ -145,3 +193,8 @@ speed readout comes from the simulation. The gyro preview uses simulated
 tilt to show the centering control. The update clips use sample drivers,
 local connections and scripted inputs. The proximity voice example uses
 a generated signal. The two downloadable laps use the in-game autopilot.
+
+The new chapter uses local test rooms, sample profiles, scripted races
+and a staged opening and closing shot. The dashboard, room pages and
+role-specific views are captured in Godot. The trailer adds music, sound
+effects and titles during editing. Studio exports in the game are silent.

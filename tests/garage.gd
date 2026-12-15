@@ -1,6 +1,7 @@
 extends SceneTree
 ## godot --headless --path . --script res://tests/garage.gd
 const Career := preload("res://client/game/career.gd")
+const Archive := preload("res://client/game/archive.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Scaler := preload("res://client/game/resolution_scaler.gd")
@@ -27,6 +28,7 @@ func _run() -> void:
 	_scaling()
 	_styles()
 	_results()
+	_progression()
 	await _preview()
 	await _horns()
 	if not _failed:
@@ -78,6 +80,12 @@ func _styles() -> void:
 	_check(Style.horn("grt", Style.MAX_STYLE) == "grt", "reserved horn")
 	_check(Style.count("horn") == Data.cars.size() + 1, "every horn and Stock selectable")
 	_check(Style.horn("grt", 14 << 25) == "sting", "preserve last v5 horn")
+	_check(Style.horn("grt", 24 << 25) == "chair", "preserve last v6 horn")
+	for index in range(25, 32):
+		_check(Style.horn("grt", index << 25) == "grt", "preserve v6 reserved codes")
+	_check(int(JSON.parse_string(JSON.stringify(loadout))) == loadout, "exact style in JSON")
+	_check(Style.plate(loadout) == "ZZ99" and Style.offset(loadout) == Vector2(-1., -1.),
+		"plate lettering and placement offsets")
 	for id: String in Data.cars:
 		var option := Style.HORNS.find(id)
 		_check(option > 0 and Style.horn("grt", Style.replace(0, "horn", option)) == id, id + " horn")
@@ -94,6 +102,10 @@ func _styles() -> void:
 	_check(Vehicle.Jelly._outfits.size() <= Vehicle.Jelly.OUTFIT_LIMIT, "bounded outfit cache")
 	for model: String in Data.cars:
 		car.setup(model, Color.RED, false, loadout)
+		var trim: MeshInstance3D = car._body.get_node("CustomTrim")
+		_check(trim.mesh.get_surface_count() == 1 and trim.material_override == car._paint,
+			model + " plate, wing and kit share a surface")
+		_check(car._wheels.mesh != Vehicle._rims[model], model + " stock wheels on custom car")
 		_check(car._paint.get_shader_parameter("number") == 99, "custom race number")
 		_check(car._paint.get_shader_parameter("livery") == 7, "animated livery")
 		_check(car._paint.get_shader_parameter("sticker") == 3, "decal")
@@ -103,6 +115,68 @@ func _styles() -> void:
 		var smoke: Color = car._effects._smoke[0].color_ramp.colors[0]
 		_check(Color(smoke, 1.) == Style.TINTS[7], "tire color after effects are reenabled")
 	car.free()
+
+
+func _progression() -> void:
+	var p := Career.Progression.new()
+	var result := _driver(1, 105600)
+	p.finish("flint", _driver(2, -1), 1, 0)
+	_check(p.mastery("flint") == [0, 0, 0] and p._bonus == 0, "no DNF mastery")
+	p.finish("flint", result, 1, 0)
+	_check(p.task(0, 0).progress == 1400 and p._bonus == 100, "paid daily bonus")
+	for i in 6:
+		p.finish("flint", result, 1, 0)
+	_check(p._bonus == 450 and p.task(1, 0).progress == 7, "one payment per task")
+	_check(p.mastered("flint") and p.completed() == 1, "bounded car mastery")
+	_check(p.task(0, 1).progress == 0 and p.task(1, 3).progress == 7, "independent UTC rollover")
+	_check(p.task(1, 4).progress == 0, "weekly on Monday")
+	p.finish("flint", result, 2, 1)
+	p.finish("flint", result, 2, 0)
+	_check(p._bonus == 550, "moving the clock backwards did not repay")
+	var career := Career.new()
+	career.progress = p
+	_check(career.level() == 2 and career.xp() == 700, "challenge and mastery XP")
+	var meteor := Style.replace(0, "rim", 3)
+	_check(career.wearable(meteor, "flint") == meteor and career.wearable(meteor, "grt") == 0,
+		"mastery belongs to one car")
+	var cfg := ConfigFile.new()
+	career.save_to(cfg)
+	var restored := Career.new()
+	restored.load_from(cfg)
+	_check(restored.progress.snapshot() == p.snapshot(), "challenge persistence")
+	var data := Archive.collect(_profile).duplicate(true)
+	data.progress = p.snapshot()
+	data.settings.garage_scene = 3
+	data.styles.flint = Style.replace(meteor, "move_y", 3)
+	var backup := Archive.read(_profile, Archive.pack(data))
+	_check(backup.get("progress") == p.snapshot() and backup.styles.flint == data.styles.flint
+		and backup.settings.garage_scene == 3, "validated career archive and high style bits")
+	for attack in [{"cars": {"unknown": [3, 3000, 1]}}, {"cars": {"grt": [4, 1, 0]}},
+			{"counts": [99999999, 0]}, {"bonus": 0.5}, {"periods": ["Jan", 1]}, {"extra": "id"}]:
+		data.progress = p.snapshot()
+		data.progress.merge(attack, true)
+		_check(Archive.read(_profile, Archive.pack(data)).is_empty(), "bad progression data")
+	data.erase("progress")
+	data.keys = data.keys.duplicate()
+	for action in ["shift_up", "shift_down"]:
+		data.keys.erase(action)
+	for option in ["garage_scene", "handheld_rumble", "transmission", "countersteer", "suspension"]:
+		data.settings.erase(option)
+	_check(not Archive.read(_profile, Archive.pack(data)).is_empty(), "legacy profile")
+	# v6 keys had a different hash even for an unchanged street layout.
+	var old_course := "SD6030404040404040447220e6122126e30586e581458620f455a0c02"
+	data.track = "tide"
+	data.circuits = [old_course]
+	data.times = {"records": {"tide_ice6_4b9daebf_1": 73540}, "adaptive_records": {}, "rivals_records": {}}
+	var key := old_course + "_ice6_dff22d5f_3"
+	data.times.rivals_records[key] = 210861
+	var old := Archive.read(_profile, Archive.pack(data))
+	_check(not old.is_empty() and old.times.rivals_records.get(key) == 210861
+		and not old.times.records.has(Data.tracks.tide.record_id + "_1"), "preserve v6 times separately")
+	_check(not old.is_empty() and old.keys.has("shift_up") and old.keys.has("shift_down")
+		and old.keys.shift_up != old.keys.shift_down, "v6 profiles gain two distinct gear controls")
+	data.times.records["tide_ice6_4b9daebe_1"] = 1
+	_check(Archive.read(_profile, Archive.pack(data)).is_empty(), "unknown historical fingerprint")
 
 
 func _driver(place: int, finish: int) -> Dictionary:
@@ -124,8 +198,11 @@ func _results() -> void:
 	survival.record("tide", 5, survivor, captain, 2, true)
 	_check(survival.totals.laps == 2, "Credit only completed laps in a shortened race")
 	survivor.merge({"lap": 5, "progress": 5., "checkpoint": 0}, true)
-	survival.record("tide", 5, survivor, captain, 2, true)
+	var awards := survival.record("tide", 5, survivor, captain, 2, true)
 	_check(survival.totals.laps == 7, "Credit every lap on a full finish")
+	_check(awards.has(Career.MASTERY_TITLE), "first car mastery is announced")
+	awards = survival.record("tide", 5, survivor, captain, 2, true)
+	_check(not awards.has(Career.MASTERY_TITLE), "no duplicate mastery announcements")
 	var first := career.record("tide", 2, _driver(1, 126021), captain, 1, false)
 	_check(first.has("On the board") and not first.has("Victory lap"), "time trial unlocks")
 	_check(career.totals.wins == 0 and career.totals.podiums == 0, "no unopposed wins")
@@ -196,8 +273,41 @@ func _preview() -> void:
 	_check_first_pose(stage)
 	await process_frame
 	_check(stage._burnout != null and not book._save.disabled, "tire preview")
+	book.gamepad_cycle(1)
+	book._step("kit", 1)
+	book._step("wing", 1)
+	book._step("rim", 1)
+	for i in 3:
+		book._scenery(1)
+		_check(stage._decor.visible and stage._decor.mesh != null, "garage diorama")
+	_check(_profile.garage_scene == 0, "unsaved background was not committed")
+	book.gamepad_cycle(1)
+	book._step("first", 2)
+	book._step("second", 10)
+	_check(book._plate.text == "BJ99", "personalized plate")
+	book.gamepad_cycle(1)
+	var original := stage._car as Node3D
+	book._place(7, 3)
+	_check(original == stage._car and Style.offset(stage._car._style) == Vector2(-1., -1.),
+		"live placement keeps the preview car")
+	await process_frame
+	var finger := InputEventScreenTouch.new()
+	finger.index = 4
+	finger.pressed = true
+	finger.position = Vector2.ONE
+	book._pad._gui_input(finger)
+	_check(Style.offset(stage._car._style) == Vector2(-3., 2.), "touch placement")
+	var drag := InputEventScreenDrag.new()
+	drag.index = 4
+	drag.position = book._pad.size - Vector2.ONE
+	book._pad._gui_input(drag)
+	_check(Style.offset(stage._car._style) == Vector2(4., -1.), "drag reaches last cell")
+	finger.pressed = false
+	book._pad._gui_input(finger)
+	_check(root.get_visible_rect().encloses(menu.get_node("%Card").get_global_rect()), "placement controls fit")
 	book._apply()
 	var equipped: int = _profile.style
+	_check(_profile.garage_scene == 3 and Style.plate(equipped) == "BJ99", "save plate and diorama")
 	_check(Style.read(equipped, "hat") == 1 and Style.read(equipped, "number") == 99, "commit style")
 	_profile.model = "bison"
 	_check(_profile.style == 0, "independent cars")
@@ -208,7 +318,7 @@ func _preview() -> void:
 	var career: Control = load("res://client/ui/driver_book.gd").new()
 	menu.get_node("%Page").add_child(career)
 	career.open(stage, 3)
-	for i in 3:
+	for i in 4:
 		await process_frame
 		var panel: Control = career.find_child("CareerPanel", true, false)
 		panel._step(1)

@@ -2,6 +2,8 @@ extends "res://client/vehicles/coachwork.gd"
 ## Each model gets its own lighting signature and aero kit. Everything fixed
 ## to the sprung body shares this one mesh, including the brake lamps.
 
+var plate_mount := Vector3.ZERO
+var plate_joint := 0
 
 func make(spec: Spec) -> ArrayMesh:
 	d = spec
@@ -231,6 +233,8 @@ func _rear() -> void:
 
 
 func _plate(plate: Vector3) -> void:
+	plate_mount = plate
+	plate_joint = joint
 	box(plate, Vector3(0.397, 0.178, 0.072), BLACK)
 	box(plate + Vector3.BACK * 0.039, Vector3(0.338, 0.125, 0.025), Color("#ffe390"))
 	# Embossed chevrons on the little licence plate.

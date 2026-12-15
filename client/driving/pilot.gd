@@ -18,6 +18,7 @@ var _opponent := {}
 var _attack_time := 0.0
 var _cooldown := 0.0
 var _track: Dictionary
+var _technical := false
 var _limits: PackedFloat32Array
 var _spacing: float
 var _retry_gate := -1
@@ -28,8 +29,20 @@ var _recoveries := 0
 func _init(seat: int, level: int, track: Dictionary, limits := PackedFloat32Array()) -> void:
 	_level = level
 	_home_lane = -1.35 if seat % 2 else 1.35
+	set_course(track, limits)
+
+
+## A turnaround reverses the velocities and all path indices. Forget
+## opponents and steering commitments made before the switch.
+func set_course(track: Dictionary, limits := PackedFloat32Array()) -> void:
 	_lane = _home_lane
+	_opponent = {}
+	_attack_time = 0.0
+	_stuck = 0.0
+	_retry_gate = -1
+	_retries = 0
 	_track = track
+	_technical = track.ramps.size() >= 6 and not track.get("two_way", false)
 	_spacing = track.distance / track.path.size()
 	_limits = speed_plan(track) if limits.is_empty() else limits
 
@@ -100,7 +113,15 @@ func input_for(
 	var mods := int(s.get("_mods", 0))
 	if mods & (Rules.ICE | Rules.WEATHER):
 		margin = maxf(margin, 0.05)
-	target_speed *= 1.0 - margin * clampf((18.0 - target_speed) / 6.0, 0.0, 1.0)
+	# Carry up to 10% more through consecutive hairpins. Check the grade
+	# 14 m ahead as well as here. Keep the full margin on steep descents
+	# and leave the jump and adverse-condition plans alone.
+	var corner := -margin
+	if _technical and (mods & (Rules.ICE | Rules.WEATHER | Rules.NO_BRAKES | Rules.GRAVITY)) == 0:
+		var slope := maxf(_track.road_accel[k], _track.road_accel[(k + 5) % size])
+		var pace := clampf((0.48 - slope) * 4.0, 0.0, 1.0)
+		corner += pace * (0.1 + 0.9 * margin)
+	target_speed *= 1.0 + corner * clampf((18.0 - target_speed) / 6.0, 0.0, 1.0)
 	if mods & Rules.NO_BRAKES:
 		# Lift up to 70 m early. Keep the full run-up for each jump.
 		var coast := target_speed * target_speed
@@ -233,6 +254,8 @@ func _choose_line(
 	var limit := INF
 	if not obstruction.is_empty():
 		var offset: float = obstruction.near.offset
+		if along.dot(obstruction.near.tangent) < 0.0:
+			offset = -offset
 		var direction := 1.0 if s.near.offset > offset else -1.0
 		line = clampf(offset + direction * 3.2, -3.7, 3.7)
 		if absf(line - offset) < 2.8:

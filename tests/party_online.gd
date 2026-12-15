@@ -1,9 +1,10 @@
 extends SceneTree
-## Real loopback v6 race. A late spectator becomes a driver without re-entering.
+## Real loopback race. A late spectator becomes a driver without re-entering.
 const Session := preload("res://client/network/game_session.gd")
 const Race := preload("res://client/driving/online_race.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Rules := preload("res://client/game/rules.gd")
+const PAIR_MODS := Rules.MAX_MODS & ~Rules.NO_BRAKES
 
 var _host := Session.new()
 var _mate := Session.new()
@@ -30,15 +31,18 @@ func _run() -> void:
 	if not await _until("create", _host.is_host):
 		return
 	var code := _host.room_code
-	var options := {"bots": 1, "rounds": 3, "mods": Rules.MAX_MODS, "swap": true, "level": 2}
-	_host.set_options(options)
-	if not await _until("all modifiers and rival", func(): return _host.options == options):
-		return
-	if _host.cars().size() != 2 or _host.players.size() != 1 or _host.cars()[1].id != 21:
-		_fail("separate bot roster")
+	_host.set_circuit("tide", 2)
+	if not await _until("two laps", func(): return _host.laps == 2):
 		return
 	_host.set_rules("pairs", false)
 	if not await _until("pairs", func(): return _host.mode == "pairs"):
+		return
+	var options := {"bots": 1, "rounds": 3, "mods": PAIR_MODS, "swap": true, "level": 2, "event": ""}
+	_host.set_options(options)
+	if not await _until("all compatible modifiers and rival", func(): return _host.options == options):
+		return
+	if _host.cars().size() != 2 or _host.players.size() != 1 or _host.cars()[1].id != 21:
+		_fail("separate bot roster")
 		return
 	_mate.join_room("Bun", code, "comet", 7, 3, true)
 	if not await _until("pair grid", func(): return _host.players.size() == 2 and _mate.players.size() == 2):
@@ -73,8 +77,11 @@ func _run() -> void:
 	for seat in _seats:
 		var race := Race.new(seat)
 		_races.append(race)
-		if race.track != Data.reversed.tide or race.mods != Rules.MAX_MODS or race.players.size() != 2:
+		if race.track != Data.two_way("tide", true) or race.mods != PAIR_MODS or race.players.size() != 2:
 			_fail("reverse grid or modifier mismatch")
+			return
+		if race.course_for({"opposite": true}) != Data.two_way("tide"):
+			_fail("Double Back second lap")
 			return
 		if race.players[0].members != [1, 2] or not race.players[1].bot or race.frame.cars.size() != 2:
 			_fail("crew or spectator occupies wrong car")

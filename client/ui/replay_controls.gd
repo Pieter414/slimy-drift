@@ -6,6 +6,8 @@ signal pause_requested
 signal driver_requested(step: int)
 signal camera_requested
 signal speed_requested
+signal studio_requested
+signal frame_requested(direction: int)
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
@@ -13,12 +15,14 @@ var _panel := PanelContainer.new()
 var _play: Button
 var _camera: Button
 var _speed: Button
+var _studio_button: Button
 var _clock: Label
 var _who: Label
 var _seek: HSlider
 var _badge: Label
 var _highlight := false
 var _last_time := -1
+var editing_file := false
 
 
 func setup(track: String, count: int, start_ms: int, end_ms: int, highlight: bool) -> void:
@@ -32,6 +36,7 @@ func setup(track: String, count: int, start_ms: int, end_ms: int, highlight: boo
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.add_child(_panel)
+	_panel.z_index = 1
 	var box := UI.column(4)
 	_panel.add_child(box)
 	var heading := UI.row(16)
@@ -53,6 +58,9 @@ func setup(track: String, count: int, start_ms: int, end_ms: int, highlight: boo
 		_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_clock.custom_minimum_size.x = 218
 		heading.add_child(_clock)
+		_studio_button = _button("Studio", studio_requested.emit, "Primary")
+		_studio_button.name = "Studio"
+		heading.add_child(_studio_button)
 		_seek = HSlider.new()
 		_seek.custom_minimum_size.y = 34
 		_seek.min_value = start_ms
@@ -100,12 +108,12 @@ func _jump(ms: int) -> void:
 
 
 func gamepad_cycle(direction: int) -> void:
-	if not _highlight:
+	if not _highlight and not editing_file:
 		driver_requested.emit(direction)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not event.is_pressed() or event.is_echo():
+	if editing_file or not visible or not event.is_pressed() or event.is_echo():
 		return
 	if event.keycode == KEY_SPACE:
 		if _highlight:
@@ -115,6 +123,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif not _highlight and event.keycode in [KEY_J, KEY_L]:
 		_jump(-5000 if event.keycode == KEY_J else 5000)
+		get_viewport().set_input_as_handled()
+	elif not _highlight and event.keycode in [KEY_COMMA, KEY_PERIOD]:
+		frame_requested.emit(-1 if event.keycode == KEY_COMMA else 1)
 		get_viewport().set_input_as_handled()
 
 

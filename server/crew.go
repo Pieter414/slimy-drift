@@ -3,9 +3,11 @@ package main
 import "math/bits"
 
 const (
-	classic = "classic"
-	pairs   = "pairs"
-	trios   = "trios"
+	classic     = "classic"
+	pairs       = "pairs"
+	trios       = "trios"
+	guidedPairs = "guided"
+	guidedTrios = "guided3"
 )
 
 const (
@@ -18,13 +20,15 @@ const (
 	allActions = gas | stop | left | right | drift | recoverCar
 )
 
+func guided(mode string) bool { return mode == guidedPairs || mode == guidedTrios }
+
 // Groups are ordered smallest first. Leave three at the end of an odd
 // pairs lobby. In trios, take pairs until the remaining count divides by 3.
 func nextGroup(mode string, remaining int) int {
 	if mode == classic || remaining == 1 {
 		return 1
 	}
-	if remaining == 3 || (mode == trios && remaining%3 == 0) {
+	if remaining == 3 || ((mode == trios || mode == guidedTrios) && remaining%3 == 0) {
 		return 3
 	}
 	return 2
@@ -40,10 +44,12 @@ func (r *room) regroup() {
 	for len(members) > 0 {
 		size := nextGroup(r.mode, len(members))
 		masks := [3]int{allActions}
-		switch size {
-		case 2:
+		switch {
+		case guided(r.mode):
+			// The captain drives. Navigators retain their non-driving radio and horn.
+		case size == 2:
 			masks = [3]int{gas | stop | drift, left | right | recoverCar}
-		case 3:
+		case size == 3:
 			masks = [3]int{gas | recoverCar, left | right, stop | drift}
 		}
 		for i, s := range members[:size] {
@@ -71,7 +77,7 @@ func (r *room) validCrew(proposal []assignment) bool {
 		i, team := a.ID-1, a.Team-1
 		if i < 0 || i >= len(r.seats) || r.seats[i] == nil || roster[i].ID != 0 ||
 			team < 0 || team >= len(r.seats) || r.seats[team] == nil ||
-			a.Controls <= 0 || a.Controls > allActions || used[team]&a.Controls != 0 {
+			a.Controls < 0 || a.Controls > allActions || used[team]&a.Controls != 0 {
 			return false
 		}
 		roster[i] = a
@@ -88,7 +94,8 @@ func (r *room) validCrew(proposal []assignment) bool {
 		team := a.Team - 1
 		size := sizes[team]
 		if roster[team].Team != a.Team || used[team] != allActions || size > 3 ||
-			bits.OnesCount(uint(a.Controls))*size != 6 {
+			(!guided(r.mode) && bits.OnesCount(uint(a.Controls))*size != 6) ||
+			(guided(r.mode) && ((a.ID == a.Team && a.Controls != allActions) || (a.ID != a.Team && a.Controls != 0))) {
 			return false
 		}
 		if a.ID == a.Team {
@@ -106,7 +113,7 @@ func (r *room) validCrew(proposal []assignment) bool {
 type driver struct {
 	seat                           *seat
 	mask, seq, lastInput, nextHorn int
-	base, nextCall                 int
+	base, nextCall, tune           int
 	input                          controls
 }
 
@@ -122,7 +129,7 @@ func (p *driver) assigned() int {
 func (d *racer) rotate(tick int) {
 	first := d.crew[0].assigned()
 	for i, p := range d.crew {
-		p.input = controls{}
+		p.input, p.tune = controls{}, 0
 		p.base = first
 		if i+1 < len(d.crew) {
 			p.base = d.crew[i+1].assigned()
@@ -178,6 +185,9 @@ func (r *room) drive(s *seat, cmd command) {
 	case "input":
 		if cmd.Seq > p.seq {
 			p.seq, p.lastInput = cmd.Seq, r.race.tick
+			if p.mask&gas != 0 {
+				p.tune = cmd.Tune
+			}
 			p.input = controls{*cmd.Throttle, *cmd.Steer, *cmd.Handbrake}.allowed(p.mask)
 		}
 	}
@@ -221,7 +231,8 @@ func (d *racer) reassign(tick int) {
 			n++
 		}
 	}
-	if n > 0 {
+	// Never hand a navigator the controls, even while a driver reconnects.
+	if n > 0 && !d.guided {
 		for i := 0; missing != 0; i++ {
 			bit := missing & -missing
 			online[i%n].mask |= bit
@@ -230,19 +241,26 @@ func (d *racer) reassign(tick int) {
 	}
 	for _, p := range d.crew {
 		p.input = p.input.allowed(p.mask)
+		if p.mask&gas == 0 {
+			p.tune = 0
+		}
 	}
+	d.handoff()
 	d.merge(tick)
 }
 
 func (d *racer) merge(tick int) {
-	d.input, d.held = controls{}, 0
+	d.input, d.held, d.tune = controls{}, 0, 0
 	if d.finishMS != 0 {
 		return
 	}
 	for _, p := range d.crew {
 		if p.seat.owner == nil || tick-p.lastInput > inputLifetime {
-			p.input = controls{}
+			p.input, p.tune = controls{}, 0
 			continue
+		}
+		if p.mask&gas != 0 {
+			d.tune = p.tune
 		}
 		in := p.input
 		if in.throttle < 0 {

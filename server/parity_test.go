@@ -44,7 +44,7 @@ func TestGodotParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, engine, "--headless", "--path", "..", "--script", "res://tests/drive_parity.gd", "--quit-after", "2")
 	cmd.Env = append(os.Environ(), "SLIMMY_PARITY_INPUTS="+string(raw))
@@ -80,7 +80,11 @@ func TestGodotParity(t *testing.T) {
 			float64(b.hits), b.spin, b.stun, b.crash, b.protect,
 			b.y, b.vy, b.air, b.fall, b.pitch, grass,
 			float64(b.contacts), float64(b.victims), float64(b.victimTicks) * dt,
-			float64(b.dirt), float64(b.draft)}
+			float64(b.dirt), float64(b.draft), float64(b.Tune), b.Temp, b.Wear, b.Heat,
+			float64(b.Flat), float64(b.Lost), b.Pull, b.Roll, float64(b.Pit), float64(b.Slime),
+			float64(b.Streak), float64(b.Narrow)}
+		want = append(want, b.Debris[:]...)
+		want = append(want, b.Trail[:]...)
 		if len(samples[id]) <= i || len(samples[id][i]) != len(want) {
 			t.Fatalf("missing %s sample %d", id, i)
 		}
@@ -284,7 +288,52 @@ func TestGodotParity(t *testing.T) {
 			}
 		}
 	}
+	verifyMechanics(check)
 	t.Logf("compared %d samples, largest absolute difference %.9f", checked, maxError)
+}
+
+// Cover the full gearbox × countersteer × suspension matrix, then each
+// physical damage tier. Mirror the same inputs in tests/drive_parity.gd.
+func verifyMechanics(check func(string, int, body)) {
+	for tune := range 54 {
+		car := cars[[3]string{"rotary", "civic", "grt"}[tune%3]]
+		b := body{mods: hardcoreDamage | earthquake | slipperySlime | looseCargo, tune: tune, vel: vec{10, -14}}
+		for tick := range 72 {
+			b.elapsed = 1060 + tick
+			b.drive(car, controls{throttle: .89, steer: .42, handbrake: tick < 13})
+			if tick%24 == 23 {
+				check("setups", tune*3+tick/24, b)
+			}
+		}
+	}
+	for i, mods := range []int{0, arcadeDamage, hardcoreDamage} {
+		b := body{mods: mods, vel: vec{0, -16}}
+		b.impact(.95, -4, .3)
+		check("damage", i*4, b)
+		for tick := range 54 {
+			b.drive(cars["grt"], controls{throttle: 1})
+			if tick%18 == 17 {
+				check("damage", i*4+1+tick/18, b)
+			}
+		}
+	}
+	track := tracks[defaultTrack]
+	b := body{mods: hardcoreDamage, pos: vec{track.HalfWidth + .75, 0}}
+	b.impact(.91, 1.5, .2)
+	for tick := range pitTicks {
+		b.drive(cars["grt"], controls{})
+		b.surface(track, track.nearest(b.pos))
+		if tick >= pitTicks-2 {
+			check("repair", tick-(pitTicks-2), b)
+		}
+	}
+	for i := range 3 {
+		b := approach(track.segments[6], 15)
+		b.tune, b.air, b.vy, b.mods = i*18, .2, -8, bouncySuspension
+		b.drive(cars["grt"], controls{})
+		b.surface(track, track.nearest(b.pos))
+		check("springs", i, b)
+	}
 }
 
 // Twelve ticks at 12 m/s cover roughly 2.4 m. Leave a segment of clearance

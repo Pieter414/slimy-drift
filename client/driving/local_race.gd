@@ -2,6 +2,8 @@ extends RefCounted
 ## Offline simulation shared by time trials, couch play and championships.
 ## Emit real samples even when fast-forwarding after the last local finisher.
 signal sample(frame: Dictionary)
+const Drill := preload("res://client/driving/drill.gd")
+const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
@@ -28,6 +30,11 @@ var adaptive := false
 var fast_finish := false
 var mods := 0
 var human_count := 1
+var event := ""
+var drill: Drill
+var tune := 0
+var _event_rules := Events.new()
+var _other: Dictionary
 var _drift: Array[bool] = []
 var _swap := false
 var _pilots: Array[Pilot] = []
@@ -42,14 +49,18 @@ func _init(
 	options: Dictionary = {}, extra_drivers: Array[Dictionary] = []
 ) -> void:
 	track = circuit
-	mods = options.get("mods", 0)
+	event = options.get("event", "")
+	mods = Events.race_mods(event, options.get("mods", 0))
+	if Events.two_way(event, mods):
+		track = Events.route(track.id, event, mods)
+		_other = Events.route(track.id, event, mods, true)
 	_swap = options.get("swap", false)
 	human_count = extra_drivers.size() + 1
 	rivals = clampi(rivals, 0, Crew.MAX_CARS - human_count)
-	adaptive = catch_up and (rivals > 0 or human_count > 1)
+	adaptive = catch_up and not Events.platform(event) and (rivals > 0 or human_count > 1)
 	laps = count
 	_path = track.path
-	_frame_limit = COUNTDOWN + laps * LAP_SECONDS * 60
+	_frame_limit = COUNTDOWN + int(Events.DURATIONS.get(event, laps * LAP_SECONDS)) * 60
 	players.append(driver.duplicate())
 	for other in extra_drivers:
 		players.append(other.duplicate())
@@ -58,6 +69,7 @@ func _init(
 	# Each circuit brings a different lineup, reproducible in headless tests.
 	var first := 3 * Data.tracks.keys().find(track.id)
 	var limits := Pilot.speed_plan(track) if rivals > 0 else PackedFloat32Array()
+	var reverse_limits := Pilot.speed_plan(_other) if not _other.is_empty() and rivals > 0 else PackedFloat32Array()
 	for i in rivals:
 		var id := players.size() + 1
 		var model_id: String = models[posmod(first + i, models.size())]
@@ -65,7 +77,10 @@ func _init(
 			"id": id, "name": NAMES[i], "car": model_id,
 			"paint": int(Data.cars[model_id].paint), "online": true,
 		})
-		_pilots.append(Pilot.new(id, difficulty, track, limits))
+		if event == "wrong_way" and id % 2 == 0:
+			_pilots.append(Pilot.new(id, difficulty, _other, reverse_limits))
+		else:
+			_pilots.append(Pilot.new(id, difficulty, track, limits))
 	if mods & Rules.GARAGE:
 		var choices := Data.cars.keys()
 		choices.shuffle()
@@ -73,9 +88,9 @@ func _init(
 			p.car = choices.pop_back()
 			p.paint = int(Data.cars[p.car].paint)
 	for p in players:
-		var s := Drive.grid(_path, p.id, track)
+		var s := Events.spawn(track, event, p.id, players.size())
 		s._mods = mods # Pilots select their first input before Drive.step runs.
-		s.near = Drive.nearest(s, _path)
+		s.near = Drive.nearest(s, course_for(s).path)
 		# Match every solo rival's engine to the player's choice. Keep its
 		# own chassis, steering, mass and tires. Never modify the catalog.
 		var model: Dictionary = Data.cars[p.car].duplicate()
@@ -93,6 +108,17 @@ func _init(
 		_models.append(model)
 		cars.append(s)
 	frame.cars = cars
+	if options.get("drill") is Dictionary and players.size() == 1 and not mods and not event:
+		drill = Drill.new(options.drill, cars[0], _models[0])
+		drill.restart(self)
+		frame.phase = "countdown"
+		frame.tick = INTRO
+		frame.time_ms = -3000
+		frame.remaining_ms = 3000
+
+
+func course_for(s: Dictionary) -> Dictionary:
+	return _other if s.get("opposite", false) and not _other.is_empty() else track
 
 
 func set_local(index: int, axes: Vector2, drift: bool) -> void:
@@ -101,8 +127,14 @@ func set_local(index: int, axes: Vector2, drift: bool) -> void:
 
 
 func reset_car(index := 0) -> void:
-	if frame.phase == "racing" and cars[index].finish_ms == 0:
-		Drive.reset_car(cars[index], track)
+	if drill and frame.phase == "racing":
+		drill.restart(self)
+		return
+	if frame.phase == "racing" and cars[index].finish_ms == 0 and not Events.platform(event):
+		var old := int(cars[index].recoveries)
+		Drive.reset_car(cars[index], course_for(cars[index]))
+		if old != cars[index].recoveries:
+			Events.recovery(event, frame.tick, cars[index])
 
 
 func blast(id: int) -> void:
@@ -157,12 +189,20 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		Balance.update(cars)
 	# Let all drivers choose their line before any car moves this tick.
 	set_local(0, axes, drift)
+	cars[0].tune = tune
 	for i in range(human_count, cars.size()):
 		if cars[i].finish_ms == 0:
-			_inputs[i] = _pilots[i - human_count].input_for(cars[i], _model(i), STEP, cars)
+			var planned := Vector2.ZERO if Events.platform(event) else _pilots[i - human_count].input_for(cars[i], _model(i), STEP, cars)
+			_inputs[i] = Events.chase(event, frame.tick, cars[i], cars, planned)
+			if event == "tandem":
+				_drift[i] = absf(_inputs[i].x) > .46 and Vector2(cars[i].vx, cars[i].vz).length() > 9.
 			if mods & Rules.RANDOM_STEERING and Rules.inverted(frame.tick - COUNTDOWN - 12):
 				_inputs[i].x *= -1.0
-	if cars.size() > 1:
+	for i in cars.size():
+		if Events.frozen(event, frame.tick, cars[i]):
+			_inputs[i] = Vector2.ZERO
+			_drift[i] = false
+	if cars.size() > 1 or mods & Rules.SHRINKING:
 		Chaos.interactions(cars, mods)
 	for i in cars.size():
 		var s := cars[i]
@@ -178,30 +218,60 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		for j in range(i + 1, cars.size()):
 			if cars[j].finish_ms == 0:
 				if Drive.collide(cars[i], cars[j]) > 0.0:
+					_event_rules.hit(event, frame.tick, cars[i], cars[j])
 					cars[i].impacts[cars[j].id] += 1
 					cars[j].impacts[cars[i].id] += 1
 	for s in cars:
 		if s.finish_ms != 0:
 			continue
-		s.near = Drive.road_project(s, track, s.near.segment)
+		if Events.platform(event):
+			if not Events.platform_surface(event, frame.tick, s, track):
+				s.retired_tick = frame.tick
+				_finish(s, -1)
+			continue
+		var route := course_for(s)
+		var previous := int(s.recoveries)
+		s.near = Drive.road_project(s, route, s.near.segment)
 		if s.fall == 0.0:
 			s._fall_peak = s.y
-		Drive.surface(s, track, s.near, STEP, cars.size() > 1)
+		Drive.surface(s, route, s.near, STEP, cars.size() > 1)
 		if s.fall > 0.0:
 			s._fall_peak = maxf(s._fall_peak, s.y)
 			s.longest_fall = maxi(s.longest_fall, roundi(s._fall_peak - s.y))
 		if s.fall >= Drive.FALL_TIME:
-			Drive.reset_car(s, track, true)
+			Drive.reset_car(s, route, true)
 		var lap: int = s.lap
-		if s.fall == 0.0 and Drive.update_progress(s, track, s.near, laps):
+		var crossed: bool = s.fall == 0.0 and Drive.update_progress(s, route, s.near, laps)
+		if drill:
+			drill.update(self, s.recoveries != previous)
+			return
+		if crossed and event == "delivery" and s.meter == 0:
+			s._gates -= 1
+			Drive.reset_car(s, route, true)
+			crossed = false
+		if s.recoveries > previous:
+			Events.recovery(event, frame.tick, s)
+		if crossed and Events.chaser(event, s):
+			s._gates = 1
+			s.progress = 0.
+			s.lap = 1
+			crossed = false
+		if not crossed and mods & Rules.DOUBLE_BACK and s.lap > lap:
+			s.opposite = not s.opposite
+			Drive.turn_around(s)
+			s.near = Drive.nearest(s, course_for(s).path)
+			if s.id > human_count:
+				_pilots[s.id - 1 - human_count].set_course(course_for(s))
+		if crossed:
 			# Preserve sub-millisecond order even if both clocks display the same time.
 			s._finish_tick = frame.tick - COUNTDOWN - 1 + s._crossing
 			_finish(s, maxi(1, roundi(s._finish_tick * (1000.0 / 60.0))))
-		elif frame.tick >= _frame_limit:
+		elif frame.tick >= _frame_limit and event not in ["infection", "cops", "tandem"]:
 			s.retired_tick = frame.tick
 			_finish(s, -1)
 		elif _swap and s.id == 1 and s.lap > lap:
 			s.swap_tick = frame.tick + 180
+	Events.resolve(self)
 	if mods & Rules.DEATH and (frame.tick - COUNTDOWN) % 1800 == 0:
 		_eliminate()
 	var ranked := cars.duplicate()
@@ -251,6 +321,8 @@ static func _finish(s: Dictionary, time_ms: int) -> void:
 static func _ahead(a: Dictionary, b: Dictionary) -> bool:
 	if (a.finish_ms < 0) != (b.finish_ms < 0):
 		return a.finish_ms >= 0
+	if a.get("_tandem", false) and a.meter != b.meter:
+		return a.meter > b.meter
 	if a.finish_ms < 0 and a.retired_tick != b.retired_tick:
 		return a.retired_tick > b.retired_tick
 	if a.finish_ms > 0 or b.finish_ms > 0:

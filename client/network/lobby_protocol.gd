@@ -1,15 +1,17 @@
 extends RefCounted
 
+const Events := preload("res://client/driving/events.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Style := preload("res://client/game/driver_style.gd")
-const VERSION := 6
+const VERSION := 7
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const MAX_PLAYERS := Crew.MAX_PLAYERS
 const MAX_BOTS := Crew.MAX_CARS - 1
 const MAX_GRID_ID := MAX_PLAYERS + MAX_BOTS
 const MAX_STYLE := Style.MAX_STYLE
+const REACTIONS := {"laugh": "Ha ha!", "sorry": "My bad!", "nice": "Nice!", "foul": "Hey, ref!"}
 const CALLOUTS := ["go", "brake", "left", "right"]
 const ROUNDS := [1, 3, 5, 10]
 const MAX_TIME_MS := 5 * 360_000
@@ -38,6 +40,10 @@ const ERROR_MESSAGES := {
 	"no_votes": "Vote for a circuit first.",
 	"settings_changed": "Race settings changed. Review the setup and ready up again.",
 	"host_only": "Only the host can do that.",
+	"rivals_needed": "These rules need two cars. Add a bot in Race rules or invite another crew.",
+	"crew_needed": "Invite a teammate or turn off Hot Swap and Blind Driver in Race rules.",
+	"relay_needed": "Relay needs at least two friends sharing a car in Pairs or Trios.",
+	"guide_needed": "Invite a navigator for Blind pairs or Blind trios.",
 	"players_needed": "Invite a driver or add bots in Race rules.",
 	"practice_full": "Ten drivers are already practicing. Join when a spot opens.",
 	"not_ready": "Wait until everyone is ready.",
@@ -72,12 +78,18 @@ static func valid_links(links: Variant) -> bool:
 
 
 static func valid_options(options: Dictionary) -> bool:
+	var split_controls: bool = options.get("mode") in ["pairs", "trios"]
+	var event: Variant = options.get("event", "")
 	return (
 		_whole(options.get("rounds"), 1, 10) and int(options.rounds) in ROUNDS
 		and valid_schedule(options.get("schedule", []), int(options.rounds))
 		and _whole(options.get("bots"), 0, MAX_BOTS)
 		and _whole(options.get("level", 1), 0, 2)
-		and _whole(options.get("mods"), 0, Rules.MAX_MODS) and options.get("swap") is bool
+		and _whole(options.get("mods"), 0, Rules.MAX_MODS) and Rules.valid_mods(int(options.mods))
+		and event in Events.IDS and not (int(options.mods) & Events.blocked(event, split_controls))
+		and options.get("swap") is bool
+		and (not options.swap or Events.allows_swap(event))
+		and (not options.has("mode") or split_controls or (not Rules.needs_crew(options) and event != "relay"))
 	)
 
 
@@ -124,6 +136,15 @@ static func _valid_driver(driver: Variant, low: int, high: int) -> bool:
 static func _valid_cup(message: Dictionary) -> bool:
 	var standings: Variant = message.get("standings", [])
 	var played: Variant = message.get("played", [])
+	if message.has("team_scores"):
+		var scores = message.team_scores
+		if message.get("event") != "teams" or scores is not Array or scores.size() != 2:
+			return false
+		for n in scores:
+			if not _whole(n, 0, 101 * int(message.rounds)):
+				return false
+		if int(scores[0]) + int(scores[1]) > 101 * int(message.rounds):
+			return false
 	if (
 		not _whole(message.get("round"), 1, int(message.rounds))
 		or standings is not Array or standings.size() > MAX_GRID_ID
@@ -150,9 +171,29 @@ static func _valid_cup(message: Dictionary) -> bool:
 	return true
 
 
+static func valid_case(value: Variant, grid: Array) -> bool:
+	if (value is not Dictionary or not _whole(value.get("at_ms"), 0, MAX_TIME_MS)
+		or not _whole(value.get("left"), 1, MAX_GRID_ID) or not _whole(value.get("right"), 1, MAX_GRID_ID)
+		or value.left == value.right or not _whole(value.get("voted"), 0, (1 << MAX_PLAYERS) - 1)
+		or value.get("votes") is not Array or value.votes.size() != 3):
+		return false
+	var total := 0
+	for count in value.votes:
+		if not _whole(count, 0, MAX_PLAYERS):
+			return false
+		total += int(count)
+	for i in MAX_PLAYERS:
+		total -= (int(value.voted) >> i) & 1
+	if total != 0:
+		return false
+	for key in ["left", "right", "at_ms", "voted"]:
+		value[key] = int(value[key])
+	return grid.any(func(c): return c.id == value.left) and grid.any(func(c): return c.id == value.right)
+
+
 static func valid_room(message: Dictionary, local_id: int) -> bool:
 	if (
-		message.get("code") is not String or not valid_code(message.code)
+		message.get("code") is not String or not valid_code(message.code) or message.get("listed", false) is not bool
 		or not valid_id(message.get("capacity")) or message.capacity < 2
 		or message.get("players") is not Array
 		or message.players.size() > message.capacity
@@ -188,7 +229,7 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 			or player.get("practice", false) is not bool
 			or player.get("ready") is not bool or player.get("online") is not bool
 			or not valid_id(player.get("team"))
-			or not _whole(player.get("controls"), 1, Crew.ALL)
+			or not _whole(player.get("controls"), 0, Crew.ALL)
 			or not valid_vote(player.get("vote", ""))
 		):
 			return false
@@ -249,6 +290,8 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 		if (
 			car is not Dictionary or not _whole(car.get("id"), 1, MAX_GRID_ID) or int(car.id) in occupied
 			or not Rules.valid_state(car, int(frame.tick))
+			or not _whole(car.get("job", 0), 0, MAX_PLAYERS) or car.get("opposite", false) is not bool
+			or not _whole(car.get("meter", 0), 0, MAX_TIME_MS) or not _whole(car.get("until", 0), 0, 2147483647)
 			or car.get("braking") is not bool or car.get("offroad") is not bool
 			or not _whole(car.get("lap"), 1, 5) or not _whole(car.get("gate"), 0, 7)
 			or not _whole(car.get("checkpoint"), 0, 7) or not _whole(car.get("place"), 1, frame.cars.size())
@@ -286,6 +329,9 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 			return false
 		car.id = int(car.id)
 		car.gate = int(car.gate)
+		car.opposite = car.get("opposite", false)
+		for key in ["job", "meter", "until"]:
+			car[key] = int(car.get(key, 0))
 		car.place = int(car.place)
 		car.finish_ms = int(car.finish_ms)
 		car.recoveries = int(car.recoveries)

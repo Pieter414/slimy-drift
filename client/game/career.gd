@@ -3,7 +3,9 @@ extends RefCounted
 ## roster, account information, invite code or reconnection token.
 const Data := preload("res://client/game/catalog.gd")
 const Style := preload("res://client/game/driver_style.gd")
+const Progression := preload("res://client/game/progression.gd")
 const HISTORY_LIMIT := 40
+const MASTERY_TITLE := "Car mastery"
 const COUNTERS := [
 	"races", "finishes", "contests", "wins", "podiums", "online", "laps", "clean",
 	"hits", "contacts", "drift", "recoveries", "honks", "airtime_ms", "drift_ms",
@@ -34,8 +36,19 @@ const REWARDS := [
 		"slot": "livery", "item": 6},
 	{"title": "Gold standard", "goal": "Win 5 races against rivals", "key": "wins", "target": 5,
 		"slot": "livery", "item": 7},
+	{"title": "Back roads", "goal": "Finish on 2 circuits", "key": "tracks", "target": 2,
+		"slot": "kit", "item": 2},
+	{"title": "Night shift", "goal": "Reach level 8", "key": "level", "target": 8,
+		"slot": "kit", "item": 3},
+	{"title": "Take flight", "goal": "Finish 3 races", "key": "finishes", "target": 3,
+		"slot": "wing", "item": 2},
+	{"title": "Two stories", "goal": "Finish 5 races cleanly", "key": "clean", "target": 5,
+		"slot": "wing", "item": 3},
+	{"title": "Solar flare", "goal": "Reach level 3", "key": "level", "target": 3,
+		"slot": "rim", "item": 2},
 ]
 
+var progress := Progression.new()
 var totals := {}
 var history: Array[Dictionary] = []
 var _models := {}
@@ -47,11 +60,25 @@ func _init() -> void:
 		totals[key] = 0
 
 
+func xp() -> int:
+	return progress.xp(totals)
+
+
+func level() -> int:
+	return 1 + floori(float(xp()) / Progression.LEVEL_XP)
+
+
+func count(reward: Dictionary) -> int:
+	return level() if reward.key == "level" else totals[reward.key]
+
+
 func earned(reward: Dictionary) -> bool:
-	return totals[reward.key] >= reward.target
+	return count(reward) >= reward.target
 
 
-func requirement(slot: String, index: int) -> Dictionary:
+func requirement(slot: String, index: int, model := "") -> Dictionary:
+	if slot == "rim" and index == 3 and not progress.mastered(model):
+		return {"slot": slot, "goal": "Master this car"}
 	for reward in REWARDS:
 		if reward.slot == slot and reward.item == index and not earned(reward):
 			return reward
@@ -60,11 +87,11 @@ func requirement(slot: String, index: int) -> Dictionary:
 
 ## Discard locked slots in a local save. Guests can display their own rewards
 ## even if the local driver has never unlocked them.
-func wearable(style: int) -> int:
+func wearable(style: int, model := "") -> int:
 	var allowed := 0
 	for slot: String in Style.FIELDS:
 		var choice := Style.read(style, slot)
-		if choice != 0 and requirement(slot, choice).is_empty():
+		if choice != 0 and requirement(slot, choice, model).is_empty():
 			allowed = Style.replace(allowed, slot, choice)
 	return allowed
 
@@ -93,8 +120,13 @@ func record(
 	# A Sudden Death survivor earns a win even if they never reach the
 	# finish line. Only completed circuits count towards lap milestones.
 	var crossed: bool = driver.finish_ms > 0 and driver.get("progress", laps) >= laps and driver.get("checkpoint", 0) == 0
-	totals.laps += laps if crossed else clampi(int(driver.get("lap", 1)) - 1, 0, laps)
+	var completed := laps if crossed else clampi(int(driver.get("lap", 1)) - 1, 0, laps)
+	totals.laps += completed
 	if driver.finish_ms > 0:
+		var was_mastered := progress.mastered(player.car)
+		progress.finish(player.car, driver, completed)
+		if not was_mastered and progress.mastered(player.car):
+			unlocked.append(MASTERY_TITLE)
 		_models[player.car] = true
 		_tracks[circuit] = true
 		totals.tracks = _tracks.size()
@@ -115,6 +147,7 @@ func record(
 
 
 func save_to(config: ConfigFile) -> void:
+	config.set_value("career", "progress", progress.snapshot())
 	config.set_value("career", "totals", totals)
 	config.set_value("career", "history", history)
 	config.set_value("career", "models", _models.keys())
@@ -122,6 +155,8 @@ func save_to(config: ConfigFile) -> void:
 
 
 func load_from(config: ConfigFile) -> void:
+	progress = Progression.new()
+	progress.read(config.get_value("career", "progress", {}))
 	var counters: Variant = config.get_value("career", "totals", {})
 	for field in COUNTERS:
 		var value: Variant = counters.get(field, 0) if counters is Dictionary else 0

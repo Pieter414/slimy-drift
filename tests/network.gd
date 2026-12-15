@@ -5,6 +5,7 @@ const Session := preload("res://client/network/game_session.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Protocol := preload("res://client/network/lobby_protocol.gd")
+const Rules := preload("res://client/game/rules.gd")
 
 
 class RecordingSession extends Session:
@@ -88,7 +89,7 @@ func _test_messages() -> void:
 	room.players[1].ready = "true"
 	_check(not Protocol.valid_room(room, 1), "Invalid ready value")
 	for phase in ["intro", "countdown", "racing", "results"]:
-		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v6 snapshot for " + phase)
+		_check(Protocol.valid_snapshot(_frame(phase)), "Valid v7 snapshot for " + phase)
 	for field in ["mode", "revision", "adaptive", "bots", "round", "rounds", "mods", "swap"]:
 		room = _room()
 		room.erase(field)
@@ -191,18 +192,27 @@ func _test_full_grid() -> void:
 func _test_options() -> void:
 	var client := RecordingSession.new()
 	_admit(client)
-	var draft := {"bots": 9, "rounds": 3, "mods": 255, "swap": true, "level": 2}
+	var draft := {"bots": 9, "rounds": 3, "mods": 255, "swap": true, "level": 2, "event": "wrong_way"}
+	var errors := []
+	client.error_received.connect(errors.append)
+	client.set_options(draft)
+	_check(client.sent.is_empty() and errors == [Protocol.ERROR_MESSAGES.invalid_options], "Classic cannot rotate crew controls")
+	var room := _room()
+	room.mode = "pairs"
+	client._receive(room.duplicate(true))
+	errors.clear()
+	client.set_options(draft.merged({"mods": Rules.MAX_MODS}, true))
+	_check(client.sent.is_empty() and errors == [Protocol.ERROR_MESSAGES.invalid_options], "No Brakes cannot disable a crew's controls")
 	client.set_options(draft)
 	client.vote("random")
 	client.vote("bogus")
 	client.tally()
 	client.restart_cup()
 	_check(client.sent == [
-		{"type": "options", "revision": 0, "bots": 9, "rounds": 3, "mods": 255, "swap": true, "level": 2},
+		{"type": "options", "revision": 0, "event": "wrong_way", "bots": 9, "rounds": 3, "mods": 255, "swap": true, "level": 2},
 		{"type": "vote", "track": "random"}, {"type": "tally", "revision": 0},
 		{"type": "restart", "revision": 0},
 	], "Validated race options, vote and championship commands")
-	var room := _room()
 	room.merge(draft, true)
 	room.round = 2
 	room.played = ["tide"]
@@ -216,7 +226,8 @@ func _test_options() -> void:
 	_check(client.options == draft and client.cup.round == 2 and client.cup.standings == room.standings
 		and client.players[0].style == Protocol.MAX_STYLE and client.cars().size() == 10,
 		"Normalize grid and cup fields without creating extra seats")
-	for changes in [{"bots": 10}, {"mods": -1}, {"mods": 65536}, {"swap": 1}, {"round": 4}, {"level": 3},
+	for changes in [{"mode": "classic"}, {"mode": "guided3"}, {"mods": Rules.NO_BRAKES},
+		{"event": "nonsense"}, {"event":"seek", "mods": 32}, {"bots": 10}, {"mods": -1}, {"mods": 1 << 28}, {"swap": 1}, {"round": 4}, {"level": 3},
 		{"rounds": 4}, {"played": ["no"]}, {"grid": []}, {"standings": [{"id": 1}]}]:
 		var bad := room.duplicate(true)
 		bad.merge(changes, true)

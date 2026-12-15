@@ -21,10 +21,15 @@ python3 tools/project.py prepare
 ```
 
 Open `project.godot` and press F5. The helper imports resources and builds
-compressed circuit scenes in `client/world/baked/`. They are disposable. A
-missing scene or changed layout falls back to generating the world in memory.
-Run **prepare** again after editing the scenery or shaders. **check** and
-**export** always prepare the project themselves.
+compressed circuit scenes in `client/world/baked/` and stock vehicle meshes
+in `client/vehicles/baked/`. Both folders are disposable. A missing scene
+or changed layout falls back to generating the world in memory. Source
+builds check vehicle geometry against a hash of the vehicle scripts, driver
+style and car catalog. Missing or outdated meshes regenerate in memory.
+Run **prepare** again after editing scenery, shaders or vehicle geometry.
+**check** and **export** always prepare and verify both sets of assets.
+To update only the stock cars after importing, run Godot with
+`--headless --path . --script res://tools/bake_vehicles.gd`.
 
 ## Tests
 
@@ -37,17 +42,24 @@ The first command reports Go coverage. The second runs the Go race
 detector separately. Combining the race detector and coverage counters slows
 the simulation enough to time out on hosted runners. Use Linux, WSL with a
 Linux Godot binary, or CI if your C compiler cannot build 64-bit Go programs
-with cgo.
+with cgo. The race detector covers the room, network and service tests.
+The long single-threaded circuit and checkpoint driving sweeps run in a
+separate, uninstrumented pass in the same job. Coverage runs separately
+with the full bot matrix.
 
 The checks run Go formatting, module verification, vet, server tests and a
-cross-language physics comparison. They exercise all 432 car and circuit
-combinations, full grids, the 36 route directions and 108 flyover shots.
+cross-language physics comparison. They exercise all 1,120 car and circuit
+combinations, full grids and 56 route directions.
 They also check split-screen cameras, the Workshop, moving hazards,
 profile transfer, legacy replays, achievements, custom mobile layouts,
 update prompts and suspension at the road edge. Online tests
 use a temporary loopback server. Two full races cover spectators, dropouts,
 results and rematches. Those races run in parallel on GitHub and take about
 seven minutes together when run sequentially on one computer.
+
+The full local run shares one import across up to three parallel solo
+simulations. Each group has 30 minutes on a shared machine. The same group
+gets 13½ minutes when run individually.
 
 To reproduce one Actions job, run only its group. Each invocation imports
 and bakes its own project, so use separate checkouts if running several at
@@ -91,7 +103,7 @@ python tools/project.py export Android
 | Windows | `build/windows/SlimmyDrift.exe` | Keep `SlimmyDrift.pck` alongside the x86-64 executable. |
 | Linux | `build/linux/SlimmyDrift.x86_64` | Keep its PCK alongside and preserve the executable bit. Use `chmod +x` if needed. |
 | macOS | `build/macos/SlimmyDrift.zip` | Universal app archive. Use Apple signing and notarization before public distribution. |
-| Android | `build/android/SlimmyDrift.apk` | Debug-signed ARM64 and x86-64 test build with Internet and optional microphone access. |
+| Android | `build/android/SlimmyDrift.apk` | ARM64 and x86-64 APK with Internet, vibration and optional microphone access. |
 | iOS | `build/ios/SlimmyDrift.zip` | Xcode project export on macOS. Finish signing and device builds in Xcode. |
 
 The client uses `com.slimmydrift.game` as the example app ID. Confirm the ID,
@@ -107,7 +119,7 @@ editor assistant and its debugger have been stripped.
 to `main`, version tags and manual runs. In one branch, the source checks
 verify both generated track files, run the Python and Web motion tests
 and read the test groups from [the project helper](../tools/project.py).
-These 16 jobs can run in parallel. A separate Go job runs coverage
+These 25 jobs can run in parallel. A separate Go job runs coverage
 with `SLIMMY_BOT_MATRIX=1` while the race detector runs in the server job.
 
 | Group | Main checks |
@@ -115,9 +127,10 @@ with `SLIMMY_BOT_MATRIX=1` while the race detector runs in the server job.
 | `server` | Go formatting, vet, race detection, Godot parity |
 | `client` | Game launch, controls, garage, settings, updates, replays, local play and UI |
 | `roads` | Surface continuity, scenery, landings and camera clearance |
-| `solo-1` through `solo-8` | 54 car and circuit pairings per job, plus full grid checks |
+| `solo-1` through `solo-16` | 70 car and circuit pairings per job, plus full grid checks |
 | `lobby`, `party` | Classic and shared rooms, voting, late joins, radio, series and reconnects |
-| `paddock` | Practice, proximity audio, license sharing, scheduled rounds and custom circuits |
+| `paddock` | Practice, cloud saves, friends’ times, proximity audio, license sharing, scheduled rounds and custom circuits |
+| `hybrid` | Several desktop drivers racing in one online room |
 | `race`, `spectating` | Real-time multiplayer runs against separate local servers |
 
 In parallel the [Godot setup script](../.github/scripts/godot.sh) verifies
@@ -138,7 +151,7 @@ Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
 python -m unittest discover -s tools -p 'test_*.py'
-python tools/release.py v0.6.0
+python tools/release.py v0.7.0
 ```
 
 The packager checks the exported game data, version and empty public server
@@ -147,7 +160,7 @@ setting, then builds both Linux servers and writes the archives with
 `sha256sum --check SHA256SUMS.txt` or use `Get-FileHash` on Windows.
 
 Add release notes in `docs/releases/vX.Y.Z.md` for the exact tag, following
-the [v0.6.0 example](releases/v0.6.0.md). If that file is absent, the workflow
+the [v0.7.0 example](releases/v0.7.0.md). If that file is absent, the workflow
 asks GitHub to generate the notes.
 
 To publish, update `config/version` in `project.godot` and increment the
@@ -175,7 +188,7 @@ for explicitly labeled downloads.
 Follow the [Godot Android export guide](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html).
 The Android preset uses the [adaptive monochrome icon layer](https://docs.godotengine.org/en/stable/classes/class_editorexportplatformandroid.html#class-editorexportplatformandroid-property-launcher-icons-adaptive-monochrome-432x432)
 with the [slime silhouette](../client/android_slime.svg). The default game
-icon supplies the full-color artwork. For **Hold to talk**, the APK declares
+icon supplies the full-color artwork. Android vibration uses the `VIBRATE` permission. For **Hold to talk**, the APK declares
 microphone access. Leave speech off to play without granting that permission.
 
 In **Editor Settings → Export → Android**, set Java SDK Path to a JDK 17
@@ -187,12 +200,25 @@ server on your development computer, `adb reverse tcp:8787 tcp:8787` maps
 `localhost` on that device to the local Go server. Remove the mapping after
 testing with `adb reverse --remove tcp:8787`.
 
-For a store release use a separate release keystore and the required signed
-bundle format in Godot. Keep passwords, keys and export credentials out of
-version control. A debug APK cannot update an installed copy signed by a
-different key. CI generates a fresh temporary key per build. If Android
-requires removing an earlier test install, uninstalling will erase its local
-settings, times and ghosts. For emulator testing use hardware graphics. The
+For repeatable APK upgrades, keep the same app ID and release key and increase
+`version/code` for each tag. Set all three
+[Godot signing variables](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html#environment-variables)
+for local release exports. They are `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`,
+`GODOT_ANDROID_KEYSTORE_RELEASE_USER` and `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`.
+The alias and keystore must use the same password. Keep an offline backup of
+the key. Never commit the key or passwords.
+
+For GitHub tag pushes set three Actions secrets. Store the base64-encoded
+keystore in `ANDROID_KEYSTORE_BASE64`, its alias in `ANDROID_KEY_ALIAS` and the
+password in `ANDROID_KEY_PASSWORD`. Optionally pin the signing certificate via
+the repository variable `ANDROID_SIGNER_SHA256` (64 hex characters, no colons).
+Only the Android tag job receives secrets. It verifies the APK certificate
+against the keystore, removes the temporary file and packages `android.apk`.
+Partial configuration stops the build. Without credentials, the existing
+`android-debug.apk` path stays available as a test build. CI gives debug
+exports a temporary key. Switching keys can require uninstalling an older
+build. Export a backup before uninstalling or local data will be erased.
+Use the required signed app bundle format for store distribution. For emulator testing use hardware graphics. The
 SwiftShader renderer can hit a [shader uniform limit](https://github.com/godotengine/godot/issues/109550)
 and display a blank screen.
 
@@ -257,7 +283,7 @@ No team ID or certificates are bundled here.
   the specific track IDs to refresh.
 - `python tools/compose.py` regenerates the original audio bank with NumPy,
   SciPy and FFmpeg installed. Use `python tools/compose.py --vehicles-only`
-  to regenerate the 24 engine and horn pairs or `--music-only` for the
-  menu and 18 circuit themes. The rendered audio is tracked.
+  to regenerate the 40 engine and horn pairs or `--music-only` for the
+  menu and 28 circuit themes. The rendered audio is tracked.
 - `godot --path . --script tools/render_boot.gd` regenerates the startup PNG
   from the game's logo and mascot. Use a graphical Godot process.

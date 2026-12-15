@@ -3,6 +3,8 @@ extends Node3D
 ## state to reset on a rematch, network correction or replay seek.
 
 const Models := preload("res://client/world/hazard_models.gd")
+const Orbit := preload("res://client/world/orbit.gd")
+const Airport := preload("res://client/world/airport.gd")
 const G := preload("res://client/world/geometry.gd")
 const Path := preload("res://client/world/circuit_path.gd")
 const Road := preload("res://client/driving/road_features.gd")
@@ -14,6 +16,10 @@ const WHITE := Color("#fff5e5")
 
 var _items: Array[Dictionary] = []
 var _active := false
+var _normal: MeshInstance3D
+var _light: MeshInstance3D
+var _jet: MeshInstance3D
+var _anchor: Transform3D
 
 
 func build(track: Dictionary) -> void:
@@ -23,6 +29,8 @@ func build(track: Dictionary) -> void:
 	for spec: Dictionary in path.hazards:
 		var i := int(spec.index)
 		var axis := path.at(i + 1) - path.at(i)
+		if spec.get("mirrored", false):
+			axis = path.at(i - 1) - path.at(i)
 		axis.y = 0.
 		var frame := Node3D.new()
 		frame.name = "%s%d" % [str(spec.kind).capitalize(), i]
@@ -34,13 +42,37 @@ func build(track: Dictionary) -> void:
 		else:
 			_crossing(item, path, i)
 		_items.append(item)
+	if not _items.is_empty() and path.id in ["orbit", "airport"]:
+		# Attach to an active crossing so the whole installation hides
+		# together when hazards are disabled, including in time trials.
+		var frame: Node3D = _items[0].frame
+		_anchor = frame.transform.affine_inverse()
+		if track.id == "orbit":
+			_normal = Orbit.indicators(path, false).attach(frame, "Down", false, true)
+			_light = Orbit.indicators(path, true).attach(frame, "Float", false, true)
+			_normal.transform = _anchor
+			_light.transform = _anchor
+		elif track.id == "airport":
+			_jet = Airport.jet().attach(frame, "FinalApproach")
 	tick(0, false)
 
 
-func tick(elapsed: int, hazards_enabled: bool) -> void:
+func tick(elapsed: int, hazards_enabled: bool, low_gravity := false) -> void:
 	if not hazards_enabled and not _active and elapsed > 0:
 		return
 	_active = hazards_enabled
+	if _normal:
+		# Match the 360-tick gravity cycle in both drive models. Flash
+		# during the last second so drivers can anticipate the switch.
+		# The permanent Low Gravity rule overrides the cycle, even in replays.
+		var light := low_gravity or posmod(elapsed, 720) >= 360
+		var lit := low_gravity or posmod(elapsed, 360) < 300 or posmod(elapsed, 16) < 10
+		_normal.visible = _active and not light and lit
+		_light.visible = _active and light and lit
+	if _jet:
+		var phase := float(posmod(elapsed, 1020)) / 1020.
+		var p := Vector3(-44, 55., 560.).lerp(Vector3(-44., 160., -560.), phase)
+		_jet.transform = _anchor * Transform3D(Basis(Vector3.UP, PI / 2.), p)
 	for item in _items:
 		var phase := Road.clock(item.spec, elapsed) if _active else 0.
 		if item.has("leaves"):
@@ -111,7 +143,7 @@ func _crossing(item: Dictionary, path: Path, i: int) -> void:
 				.74, .66, RED if j % 2 else GOLD)
 		top.column(Vector3.UP * 6.5, 1.3, .87, .7, RED, 10)
 		item.disc = top.attach(frame, "RotatingPlate")
-		bodies.append(Models.spinner(id == "kitchen").attach(frame, "Spinner"))
+		bodies.append(Models.spinner(id).attach(frame, "Spinner"))
 	elif kind == "rock":
 		bodies.append(Models.roller(id).attach(frame, "Roller"))
 	else:

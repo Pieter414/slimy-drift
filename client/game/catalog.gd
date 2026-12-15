@@ -1,6 +1,7 @@
 extends RefCounted
 ## The same definitions are compiled into the room server.
 const Blueprint := preload("res://client/game/blueprint.gd")
+const TwoWay := preload("res://client/game/two_way.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const PAINTS := [
 	Color("2487f3"), Color("ffdc42"), Color("ef4358"), Color("15ce9d"),
@@ -15,6 +16,12 @@ const TYPES := {
 	"rsr": "Rally special", "bull": "Supercar", "soup": "Drift racer", "brick": "Station wagon",
 	"peel": "Three-wheeler", "cart": "Shopping cart", "bus": "School bus", "fork": "Forklift",
 	"sundae": "Ice cream van", "chair": "Office chair",
+	"civic": "Club hatch", "rotary": "Rotary coupe", "rally": "Boxer rally",
+	"evo": "Rally sedan", "bug": "Quad turbo", "firenza": "Mid-engine V8",
+	"banso": "Family MPV", "safari": "Trail crawler", "bajaj": "Jakarta bajaj",
+	"medic": "Paramedic van", "loo": "Porcelain throne", "fridge": "Double freezer",
+	"trans": "City BRT", "metro": "Low-floor bus", "angkot": "Angkot",
+	"flint": "Stone Age cart",
 }
 const ROUTES := {
 	"tide": "Harbor bends", "mesa": "Canyon esses", "grove": "Alpine hairpins",
@@ -24,8 +31,13 @@ const ROUTES := {
 	"caldera": "Volcano switchbacks", "swiss": "Alpine passes", "jakarta": "Jakarta traffic",
 	"dragon": "Chinese mountains", "kitchen": "Giant tabletop", "port": "Cargo harbor",
 	"junction": "Elevated crossroads",
+	"himalaya": "Avalanche pass", "shibuya": "Neon crossings", "bath": "Giant bathroom",
+	"airport": "Runway traffic", "wall": "Mountain battlements", "build": "Skyscraper cranes",
+	"bedroom": "Giant toybox", "orbit": "Space station", "stone": "Mammoth valley",
+	"dino": "Prehistoric jungle",
 }
 static var _custom := {} # Bounded independently of the shipped routes.
+static var _paired := {}
 static var cars: Dictionary = {}
 static var maxima: Dictionary = {}
 static var tracks: Dictionary = {}
@@ -59,6 +71,22 @@ static func route(id: String, reverse := false) -> Dictionary:
 	return _custom[id][int(reverse)]
 
 
+## Keep only a few pairs warm for rematches and late joins. Workshop
+## submissions shouldn't retain an unbounded number of derived layouts.
+static func two_way(id: String, reverse := false) -> Dictionary:
+	if not _paired.has(id):
+		var original := route(id)
+		if original.is_empty():
+			return {}
+		var pair := TwoWay.pair(original)
+		for course in pair:
+			_prepare(course)
+		if _paired.size() >= 4:
+			_paired.erase(_paired.keys()[0])
+		_paired[id] = pair
+	return _paired[id][int(reverse)]
+
+
 static func valid_route(id: Variant) -> bool:
 	return id is String and (id in tracks or not route(id).is_empty())
 
@@ -83,24 +111,36 @@ static func _prepare(track: Dictionary) -> void:
 		heights.append(p[1])
 	var distance := 0.0
 	var road_accel := PackedFloat32Array()
+	var slopes := PackedFloat32Array()
+	# Subtract the original double-precision coordinates before rounding
+	# the slope. Subtracting two distant Vector2s can lose significant
+	# precision on steep, short segments (e.g. Himalayan Divorce in reverse).
 	for i in path.size():
 		var j := (i + 1) % path.size()
-		var length := path[i].distance_to(path[j])
+		var a: Array = track.points[i]
+		var b: Array = track.points[j]
+		var dx: float = b[0] - a[0]
+		var dz: float = b[2] - a[2]
+		var length := sqrt(dx * dx + dz * dz)
+		var slope: float = (b[1] - a[1]) / length
 		distance += length
-		road_accel.append(Drive.grade_acceleration((heights[j] - heights[i]) / length))
+		slopes.append(slope)
+		road_accel.append(Drive.grade_acceleration(slope))
 	# The raised lip and the invisible guide across the gap are artificial.
 	# Keep their real heights for pitch, camera tracking and takeoff.
 	for k in track.ramps.size():
-		for i in range(int(track.ramp_starts[k]), int(track.landings[k])):
+		var end := int(track.landings[k]) + (TwoWay.RUN if track.get("two_way", false) else 0)
+		for i in range(int(track.ramp_starts[k]), end):
 			road_accel[i] = 0.0
 	track.path = path
 	track.heights = heights
+	track.slopes = slopes
 	track.road_accel = road_accel
 	track.distance = distance
 	# Separate records when the rules, course or playable engines change.
 	var layout := [track.points, track.half_width, track.ramp_starts, track.ramps, track.landings,
 		track.get("hazards", []), track.get("shortcuts", []), cars]
-	track.record_id = "%s_ice6_%08x" % [track.id, hash(layout)]
+	track.record_id = "%s_ice7_%08x" % [track.id, hash(layout)]
 
 
 static func _definitions(kind: String) -> Array:

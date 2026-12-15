@@ -103,7 +103,7 @@ func _run() -> void:
 	for mutation in [{"settings": {"voice_mode": 2}}, {"keys": {}},
 			{"keys": source.keys.merged({"talk": source.keys.gas}, true)}, {"touch": {"k": []}},
 			{"history": [{}]}, {"circuits": ["bad"]}, {"times": {}}, {"name": "x\ny"},
-			{"totals": {"races": -1}}, {"styles": {"grt": 0x40000000}}]:
+			{"totals": {"races": -1}}, {"styles": {"grt": 1 << 52}}]:
 		_check(Archive.read(p, Archive.pack(source.merged(mutation, true))).is_empty(), "rejected malformed backup")
 	var bad := bytes.duplicate()
 	bad[-1] ^= 1

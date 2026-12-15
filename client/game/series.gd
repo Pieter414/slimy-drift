@@ -1,6 +1,7 @@
 extends RefCounted
 ## One offline event. Retry never scores twice, and changing the next
 ## circuit does not change the roster or write into saved preferences.
+const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Data := preload("res://client/game/catalog.gd")
 var config: Dictionary
@@ -8,6 +9,7 @@ var course_ids: Array = []
 var current := 0
 var standings: Array[Dictionary] = []
 var _scored := -1
+var _teams := [0, 0]
 
 
 func _init(options: Dictionary) -> void:
@@ -25,7 +27,7 @@ func _init(options: Dictionary) -> void:
 
 
 func course() -> Dictionary:
-	return Data.route(course_ids[current], bool(config.mods & Rules.REVERSE))
+	return Events.route(course_ids[current], config.get("event", ""), config.mods)
 
 
 func has_next() -> bool:
@@ -50,7 +52,10 @@ func score(cars: Array, roster: Dictionary) -> Dictionary:
 				slot = standings.size()
 				standings.append({"id": car.id, "name": roster[car.id].name, "points": 0, "wins": 0})
 			if car.finish_ms > 0:
-				standings[slot].points += Rules.POINTS[car.place - 1]
+				var points: int = Rules.POINTS[car.place - 1]
+				standings[slot].points += points
+				if config.get("event") == "teams" and car.get("job") in [1, 2]:
+					_teams[car.job - 1] += points
 				if car.place == 1:
 					standings[slot].wins += 1
 		standings.sort_custom(func(a, b):
@@ -58,4 +63,7 @@ func score(cars: Array, roster: Dictionary) -> Dictionary:
 				return a.points > b.points
 			return a.wins > b.wins if a.wins != b.wins else a.id < b.id
 		)
-	return {"round": current + 1, "rounds": course_ids.size(), "standings": standings.duplicate(true)}
+	var cup := {"round": current + 1, "rounds": course_ids.size(), "standings": standings.duplicate(true)}
+	if config.get("event") == "teams":
+		cup.team_scores = _teams.duplicate()
+	return cup

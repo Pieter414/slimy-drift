@@ -96,9 +96,13 @@ func _first_launch() -> void:
 	notice.feed.current = "0.9.9"
 	notice.feed.transport = _fake
 	notice.feed.opener = _open
+	var previous := _requests
 	root.add_child(main)
+	await process_frame
+	_check(_requests == previous, "cold launch cannot consume the HTTP timeout")
 	for i in 2:
 		await process_frame
+	_check(_requests == previous + 1, "one request after the first frame")
 	_check(main._tutorial != null and not notice.visible, "tutorial takes priority at startup")
 	main._tutorial.close()
 	for i in 2:
@@ -120,7 +124,15 @@ func _run() -> void:
 	root.add_child(home)
 	home.grab_focus()
 	var panel := _notice()
-	await process_frame
+	_profile.check_updates = false
+	for i in 3:
+		await process_frame
+	_check(not panel.visible and _requests == 0, "opt out during warmup cancels the check")
+	panel.free()
+	_profile.check_updates = true
+	panel = _notice()
+	for i in 3:
+		await process_frame
 	_check(not panel.visible and _requests == 1, "defer while busy")
 	_safe = true
 	for i in 3:
@@ -134,19 +146,20 @@ func _run() -> void:
 	_check(root.gui_get_focus_owner() == home and _profile.skipped_release == "", "remind next launch")
 	panel.free()
 	panel = _notice()
-	await process_frame
-	await process_frame
+	for i in 4:
+		await process_frame
 	panel.find_child("Skip", true, false).pressed.emit()
 	_check(_profile.skipped_release == _tag and not panel.visible, "skip exact tag")
 	panel.free()
 	panel = _notice()
-	await process_frame
+	for i in 4:
+		await process_frame
 	_check(not panel.visible, "skip survives relaunch")
 	panel.free()
 	_tag = "v1.2.3"
 	panel = _notice()
-	await process_frame
-	await process_frame
+	for i in 4:
+		await process_frame
 	_check(panel.visible, "next release overrides skip")
 	panel.find_child("OpenRelease", true, false).pressed.emit()
 	_check(_opened == "https://github.com/slimmy-drift/slimy-drift/releases/tag/" + _tag, "safe browser link")

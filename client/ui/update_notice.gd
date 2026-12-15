@@ -24,9 +24,17 @@ func _ready() -> void:
 
 func start(can_prompt: Callable) -> void:
 	_safe = can_prompt
-	if Profile.check_updates and feed.available():
-		feed.checked.connect(_available, CONNECT_ONE_SHOT)
-		feed.check()
+	if not Profile.check_updates or not feed.available():
+		return
+	# Web's first idle tick can include the entire cold load. Starting the
+	# six-second HTTP timer in _ready can expire it before the first fetch.
+	# Wait through one full frame without delaying the menu or tutorial.
+	for _frame in 2:
+		await get_tree().process_frame
+	if not Profile.check_updates or feed.manual:
+		return
+	feed.checked.connect(_available, CONNECT_ONE_SHOT)
+	feed.check()
 
 
 func _available(tag: String, _status: String) -> void:

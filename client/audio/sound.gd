@@ -284,7 +284,8 @@ func _mix_rival(
 	var speed := Vector2(car.vx, car.vz).length()
 	var pace := minf(speed / 28., 1.)
 	var pedal := absf(car.get("throttle", pace))
-	var pitch := _pitch(speed, model, gear_for(speed, model), pedal) * voice.doppler
+	var gear := int(car.get("tune", 0)) % 6
+	var pitch := _pitch(speed, model, gear if gear else gear_for(speed, model), pedal) * voice.doppler
 	var level := (.14 + .115 * pace + .065 * pedal) / sqrt(1. + distance * distance / 144.)
 	level *= 1.0 - smoothstep(36., ENGINE_RANGE, distance)
 	if not voice.playing or voice.stream != _engines[model]:

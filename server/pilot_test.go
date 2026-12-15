@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+// Exercise the most sensitive lines in routine test runs. A slow drift
+// coupe needs to carry speed between the turns on Dino, but the cart
+// needs its braking margin on the steep descent in Bathroom Breakdown.
+func TestExpertPilotPace(t *testing.T) {
+	for _, trial := range []struct {
+		course *circuit
+		model  string
+		lane   int
+	}{
+		{tracks["dino"], "tofu", 1},
+		{tracks["dino"], "bus", 1},
+		{tracks["bath"], "cart", 1},
+		{reverseTracks["shibuya"], "bull", 2},
+	} {
+		t.Run(trial.course.ID+"_"+trial.model, func(t *testing.T) {
+			mods := 0
+			if trial.course.backwards {
+				mods = reverseCircuit
+			}
+			if ms := runPilotLap(t, trial.course, trial.model, trial.lane, mods); ms >= 285_000 {
+				t.Fatalf("lap took %d ms, above the expert time trial budget", ms)
+			}
+		})
+	}
+}
+
 // Run outside the ordinary test and race-detector jobs. Drive the production
 // server pilot through the entire catalog with its actual 60 Hz input loop.
 // Keep the independent 20 Hz driver in drive_test.go as a separate check.
@@ -14,7 +40,7 @@ func TestBotMatrix(t *testing.T) {
 	if os.Getenv("SLIMMY_BOT_MATRIX") != "1" {
 		t.Skip("set SLIMMY_BOT_MATRIX=1 for the full driving suite")
 	}
-	if len(tracks) < 18 || len(reverseTracks) != len(tracks) || len(cars) < 24 {
+	if len(tracks) < 28 || len(reverseTracks) != len(tracks) || len(cars) < 40 {
 		t.Fatalf("unexpected catalog sizes: %d courses, %d reverse, %d cars", len(tracks), len(reverseTracks), len(cars))
 	}
 	for name, track := range allRoutes() {
@@ -55,7 +81,7 @@ func TestBotMatrix(t *testing.T) {
 	}
 }
 
-func runPilotLap(t *testing.T, track *circuit, id string, position, mods int) {
+func runPilotLap(t *testing.T, track *circuit, id string, position, mods int) int {
 	const botID = maxPlayers + 1
 	r := race{
 		track: track, grid: []botInfo{{ID: botID}}, laps: 1, phase: "racing",
@@ -80,6 +106,7 @@ func runPilotLap(t *testing.T, track *circuit, id string, position, mods int) {
 	if mods&^reverseCircuit == 0 && d.recoveries != 0 {
 		t.Fatalf("unopposed pilot needed %d recoveries on a standard lap", d.recoveries)
 	}
+	return d.finishMS
 }
 
 func runBotTraffic(t *testing.T, track *circuit, mods int) {

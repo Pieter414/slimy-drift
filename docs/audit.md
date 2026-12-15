@@ -1,0 +1,133 @@
+# Gameplay audit for 0.7.0
+
+A driver should know what they can control, who can see their screen,
+and what will count toward a result. These are the cases to recheck
+when changing a mode, a room or a vehicle. See the [player guide](play.md)
+for instructions and the [protocol](protocol.md) for server rules.
+
+## Which setups work?
+
+| Setup | Desktop and desktop Web | Phone and tablet, including Web | Seats |
+| --- | --- | --- | --- |
+| Solo, drills and ghosts | Yes | Yes | One player, up to nine rivals in a normal race |
+| Offline split screen | Yes | No | Two to four on one desktop |
+| Offline shared car | Yes | No | Two or three on one desktop |
+| Classic online | Yes | Yes | Up to ten drivers |
+| Classic online with local guests | Yes | Join individually | Two to four from one desktop, each counted in the room limit |
+| Pairs and Trios online | One per screen | One per screen | Up to twenty, with six actions divided evenly in each crew |
+| Blind pairs and Blind trios | One per screen | One per screen | Up to twenty, with one driver per car |
+
+Mobile detection is independent of the saved control layout. A phone
+with a gamepad, an iPad reporting a desktop browser or a player who has
+hidden touch controls still gets one seat. The menu omits **Local play**.
+Setup, launch and online guest registration also check the device.
+Desktop touchscreens retain desktop controls. Online guests leave the
+local group when the room switches to a shared-car mode.
+
+[Phone and event tests](../tests/events.gd) · [Online split screen](../tests/hybrid.gd) ·
+[Touch](../tests/touch.gd) · [Rotation and gyro](../tests/web_motion.mjs)
+
+## Who owns the wheel?
+
+| Situation | Expected behavior |
+| --- | --- |
+| Blind navigator pushes a pedal, shifts, steers or tries to recover | The server gives the navigator zero driving actions. The navigator can still call a turn, react or honk. |
+| Blind captain disconnects | Release input. Keep the wheel reserved while they reconnect. A permanent departure retires the car. |
+| Ordinary crew member disconnects | The remaining players cover missing actions. Returning players get their original share. |
+| Relay or Hot Swap changes drivers | Clear the departing driver's held input and tuning. Relay changes every two gates. Hot Swap announces a change at a lap boundary. |
+| One seat loses its controller | Offline play pauses for reconnection. Online, that seat stops driving while the others continue. |
+| A player finishes or starts watching a replay | Camera changes cannot send steering, earn results or route rumble to the spectator. |
+
+The blind view is a presentation rule enforced by the standard client.
+The server enforces seat authority. The server sends game state to the
+whole room, so this is a game for friends, without a guarantee against
+a modified client or screen sharing.
+
+[Guided game over WebSockets](../tests/guided_online.gd) ·
+[Crew logic](../server/crew_test.go) ·
+[Gamepad and vibration](../tests/gamepad.gd)
+
+## What combinations need a guard?
+
+- **Seat count and car count differ.** A two-person car is one competitor.
+  Add a rival for contact-based events, slipstream fights or rules like
+  Explosive Horn. A bot can be a rival. Blind crews and Relay still need
+  a second person.
+- **Split controls need useful jobs.** No Brakes would take both jobs
+  away from a braking and drifting teammate. It stays out of split-control
+  races. The original Blind Driver modifier is for online split controls.
+  Blind pairs and trios have their own fixed driver and visibility rules.
+- **Lap effects need another lap.** Check Hot Swap, Shrinking Road,
+  Musical Cars and Double Back when shortening a schedule. Arena and Hide
+  and Seek replace the road. They have no manual checkpoint recovery.
+- **A hiding spot needs privacy.** Hide and Seek excludes shared-screen
+  setups. The seeker starts behind a solid blindfold. The hiding period
+  ends after 20 seconds, even if the room uses a blind crew.
+- **Finish conditions depend on the event.** Last Car Standing resolves
+  a timeout by distance from the center. An empty delivery cannot finish.
+  A last survivor cannot claim a win ahead of an earlier finisher.
+  Team scores count cars. Crash Court counts votes from racing seats.
+  A verdict cannot change a finish or a championship score.
+
+[Room options](../server/options_test.go) · [Event outcomes](../server/events_test.go) ·
+[Modifier interactions](../tests/chaos.gd) · [Crash Court](../tests/court_online.gd)
+
+## Does the whole room see the same race?
+
+**Yes for simulation and weather.** The server advances at 60 Hz. Grip,
+wind, fog, weather phases and moving hazards follow race time. Clients
+can show slightly different frames because of network delay, and low
+graphics settings can draw fewer flakes or drops. Reconnecting uses the
+current phase. The [weather guide](mechanics.md#what-everyone-sees) covers
+the cycle.
+
+- **Pings** belong to individual seats. A disconnected player loses their
+  reading. The room browser shows the round trip to that server.
+- **Gaps** count recent skipped snapshot intervals. Replaced snapshots,
+  delays and server load can all contribute. WebSocket gaps cannot measure
+  raw packet loss.
+- **Corrections** keep the local car responsive while smoothing differences
+  from the server. The display follows the rendered pose of each rival.
+  Mirror resolution can scale independently of the frame rate.
+- **Feedback** goes to the driver’s own car. Phone and controller strengths
+  have separate settings. Focus loss, pause and a finished seat release
+  motors. Short pulses limit repeat impacts.
+
+[Weather](../tests/weather.gd) · [Prediction and buffering](../tests/net_motion.gd) ·
+[Server and client handling](../server/parity_test.go) · [Visibility and loading](../tests/performance.gd)
+
+## What survives a race?
+
+- **Progress.** Drills, warm-ups, imported ghosts, spectators and replays
+  cannot create a personal best. Standard, adaptive and time-trial
+  records stay separate. Local guests do not inherit the owner's license.
+  A repeated final frame cannot award a second finish.
+- **Privacy.** Listing a room is optional. A saved preset omits the code
+  and player roster. Voice is off by default and stays out of replays.
+  Private crew calls and public reactions have separate audiences.
+- **Saves.** A cloud operation survives closing its settings panel. Revision
+  checks protect a newer upload. A board invite can never unlock a save.
+  Reposting a slower lap keeps the faster submitted time for that layout.
+  A board trusts its members' submitted records.
+- **Hosting.** A server restart ends live rooms. Optional saves survive
+  when the same persistent directory is mounted again. Keep an offline
+  backup and a private copy of the save key.
+
+[Archive and restore](../tests/archive.gd) · [Cloud client](../tests/cloud.gd) ·
+[Storage and invitations](../server/cloud_test.go) · [Replay format](replays.md)
+
+## Repeat the checks
+
+Use [the build guide](builds.md#tests) for local and CI commands.
+The driving tests cover all **1,120** car and track combinations, plus
+full grids. The separate server bot suite exercises reverse routes and
+modifiers. The [road checks](../tests/road_clearance.gd) cover both
+directions. For manual testing, try the last jump on Dino Stampede with
+Rock & Roller and the reverse descent on Himalayan Divorce.
+
+Before publishing a build, use real devices to check vibration strength,
+controller hotplug, iOS signing and installation, landscape cutouts,
+gyro steering in both orientations, microphone permissions and sustained
+frame rate. Repeat a rematch over different networks. Scripted inputs,
+simulated touch, local sockets and recorded motor commands cannot establish
+how these feel on a particular phone, controller or internet connection.

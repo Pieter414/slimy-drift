@@ -10,7 +10,7 @@ import (
 
 func configure(r *room, opt Options) command {
 	revision := r.revision
-	return command{Type: "options", Revision: &revision, Mods: &opt.Mods, Bots: &opt.Bots, Swap: &opt.Swap, Rounds: &opt.Rounds, Level: &opt.Level}
+	return command{Type: "options", Revision: &revision, Mods: &opt.Mods, Bots: &opt.Bots, Swap: &opt.Swap, Rounds: &opt.Rounds, Level: &opt.Level, Event: opt.Event}
 }
 
 func drainPeers(players ...*peer) {
@@ -23,30 +23,164 @@ func drainPeers(players ...*peer) {
 
 func TestOptionWire(t *testing.T) {
 	for _, raw := range []string{
-		`{"v":6,"type":"options","revision":2,"mods":255,"bots":9,"level":2,"swap":true,"rounds":10}`,
-		`{"v":6,"type":"vote","track":"random"}`,
-		`{"v":6,"type":"join","code":"ABCD23","name":"Watcher","watch":true,"style":0}`,
-		`{"v":6,"type":"call","cue":"brake"}`,
-		`{"v":6,"type":"roll","revision":2}`,
-		`{"v":6,"type":"restart","revision":1}`,
+		`{"v":7,"type":"options","revision":2,"mods":255,"bots":9,"level":2,"swap":true,"rounds":10}`,
+		`{"v":7,"type":"vote","track":"random"}`,
+		`{"v":7,"type":"join","code":"ABCD23","name":"Watcher","watch":true,"style":0}`,
+		`{"v":7,"type":"call","cue":"brake"}`,
+		`{"v":7,"type":"roll","revision":2}`,
+		`{"v":7,"type":"restart","revision":1}`,
 	} {
 		if _, code := decode([]byte(raw)); code != "" {
 			t.Errorf("%s returned %s", raw, code)
 		}
 	}
 	for _, raw := range []string{
-		`{"v":6,"type":"options","revision":2,"mods":255,"bots":9,"rounds":10}`,
-		`{"v":6,"type":"vote","laps":2}`,
-		`{"v":6,"type":"create","name":"Watcher","watch":true}`,
-		`{"v":6,"type":"wave","style":1}`,
-		`{"v":6,"type":"wave","cue":"go"}`,
-		`{"v":6,"type":"call","cue":"message"}`,
-		`{"v":6,"type":"roll","mods":1,"revision":2}`,
-		`{"v":6,"type":"tally"}`,
-		`{"v":6,"type":"restart","bots":5,"revision":1}`,
+		`{"v":7,"type":"options","revision":2,"mods":255,"bots":9,"rounds":10}`,
+		`{"v":7,"type":"vote","laps":2}`,
+		`{"v":7,"type":"create","name":"Watcher","watch":true}`,
+		`{"v":7,"type":"wave","style":1}`,
+		`{"v":7,"type":"wave","cue":"go"}`,
+		`{"v":7,"type":"call","cue":"message"}`,
+		`{"v":7,"type":"roll","mods":1,"revision":2}`,
+		`{"v":7,"type":"tally"}`,
+		`{"v":7,"type":"restart","bots":5,"revision":1}`,
 	} {
 		if _, code := decode([]byte(raw)); code != "invalid_message" {
 			t.Errorf("accepted %s", raw)
+		}
+	}
+}
+
+func TestPlayableRules(t *testing.T) {
+	_, r, _ := lobbyPlayers(t, 2)
+	host := r.seats[0]
+	for _, opt := range []Options{{Rounds: 1, Swap: true}, {Rounds: 1, Mods: blindDriver}} {
+		if code := r.action(host, configure(r, opt)); code != "invalid_options" {
+			t.Fatalf("classic accepted crew-only options %v", opt)
+		}
+	}
+	for _, mods := range []int{musicalCars, shrinkingRoad, doubleBack} {
+		r.laps = 1
+		if r.action(host, configure(r, Options{Rounds: 1, Mods: mods})) != "" || r.laps != 2 {
+			t.Fatal("no opportunity to use a lap change")
+		}
+		if r.action(host, command{Type: "settings", Track: r.track, Laps: 1}) != "" || r.laps != 2 {
+			t.Fatal("removed the second lap with an active lap rule")
+		}
+	}
+	if err := r.action(host, propose(r, pairs, true)); err != "" {
+		t.Fatal(err)
+	}
+	r.laps = 1
+	if r.action(host, configure(r, Options{Rounds: 1, Swap: true})) != "" || r.laps != 2 {
+		t.Fatal("hot swap requires two laps")
+	}
+	for _, event := range []string{arena, seek, relay} {
+		cmd := configure(r, Options{Rounds: 1, Swap: true})
+		cmd.Event = event
+		if r.action(host, cmd) != "invalid_options" {
+			t.Fatal("hot swap without laps or shared controls", event)
+		}
+	}
+}
+
+func TestSharedGridEligibility(t *testing.T) {
+	for _, mode := range []string{pairs, trios} {
+		_, r, peers := lobbyPlayers(t, 1)
+		host := r.seats[0]
+		if r.action(host, configure(r, Options{Rounds: 1, Mods: noBrakes | blackIce})) != "" ||
+			r.action(host, propose(r, mode, true)) != "" || r.options.Mods != blackIce {
+			t.Fatal("changing to a split crew must keep the brake and drift usable")
+		}
+		for _, opt := range []Options{{Rounds: 1, Bots: 2, Swap: true}, {Rounds: 1, Bots: 2, Mods: blindDriver}} {
+			if why := r.action(host, configure(r, opt)); why != "" {
+				t.Fatal("host should be able to configure before friends join", why)
+			}
+			readyAll(r)
+			if r.start() != "crew_needed" || r.race != nil {
+				t.Fatal("a bot cannot operate the other controls")
+			}
+		}
+		if r.action(host, configure(r, Options{Rounds: 1, Mods: noBrakes})) != "invalid_options" {
+			t.Fatal("ineffective brake and drift teammate")
+		}
+		if r.action(host, configure(r, Options{Rounds: 1})) != "" {
+			t.Fatal("could not clear options")
+		}
+		for range 32 {
+			if r.action(host, command{Type: "roll"}) != "" || r.options.Mods&(rivalModifiers|blindDriver|noBrakes) != 0 {
+				t.Fatal("solo crew rolled a rival or teammate rule", r.options)
+			}
+			drainPeers(peers...)
+		}
+	}
+
+	for _, flag := range []int{bumperCars, suddenDeath, sharedFate, growingCars, explosiveHorn, musicalCars,
+		magnetCars, repulsion, invisibleRivals, slipperySlime, looseCargo} {
+		_, r, _ := lobbyPlayers(t, 2)
+		host := r.seats[0]
+		opt := Options{Rounds: 1, Mods: flag}
+		if r.action(host, propose(r, pairs, true)) != "" || r.action(host, configure(r, opt)) != "" {
+			t.Fatal("could not prepare co-op grid")
+		}
+		host.vote = "bali"
+		readyAll(r)
+		if r.start() != "rivals_needed" || r.race != nil || host.vote != "bali" {
+			t.Fatal("single car started or lost a ballot", flag)
+		}
+		opt.Bots = 1
+		if r.action(host, configure(r, opt)) != "" {
+			t.Fatal("could not add a rival")
+		}
+		readyAll(r)
+		if r.start() != "" || len(r.race.order) != 2 || host.vote != "" {
+			t.Fatal("rival bot should unlock modifier and start should clear votes", flag)
+		}
+	}
+
+	for _, opt := range []Options{
+		{Rounds: 1, Mods: blindDriver | blackIce, Swap: true},
+		{Rounds: 1, Event: relay, Mods: noBrakes},
+		{Rounds: 1, Event: lava}, {Rounds: 1, Event: delivery},
+	} {
+		_, r, _ := lobbyPlayers(t, 3)
+		host := r.seats[0]
+		if r.action(host, propose(r, trios, true)) != "" || r.action(host, configure(r, opt)) != "" {
+			t.Fatal("legal co-op rules rejected", opt)
+		}
+		readyAll(r)
+		if r.start() != "" || len(r.race.order) != 1 {
+			t.Fatal("legal single-car co-op could not start", opt)
+		}
+	}
+}
+
+func TestPlatformOptions(t *testing.T) {
+	for _, id := range []string{arena, seek} {
+		_, r, peers := lobbyPlayers(t, 2)
+		host := r.seats[0]
+		if r.action(host, propose(r, pairs, true)) != "" {
+			t.Fatal("pairs")
+		}
+		for _, flag := range []int{lowGravity, bouncySuspension, reverseCircuit, musicalCars, doubleBack, shrinkingRoad} {
+			if r.action(host, configure(r, Options{Rounds: 1, Mods: flag, Event: id})) != "invalid_options" {
+				t.Fatal("platform accepted a circuit-only rule", flag)
+			}
+		}
+		opt := Options{Rounds: 1, Bots: 1, Event: id, Mods: blindDriver}
+		if r.action(host, configure(r, opt)) != "" {
+			t.Fatal("platform can have a blind steering teammate")
+		}
+		for range 32 {
+			if r.action(host, command{Type: "roll"}) != "" || r.options.Mods&blockedOptions(id, pairs) != 0 ||
+				(id == seek && r.options.Mods&tinyTrouble != 0) {
+				t.Fatal("ineffective platform roll", r.options)
+			}
+			drainPeers(peers...)
+		}
+		readyAll(r)
+		if r.start() != "" || r.race.adaptive || !r.adaptive {
+			t.Fatal("adaptive assists must be idle on platforms while preserving the lobby preference")
 		}
 	}
 }
@@ -60,7 +194,7 @@ func TestRoomOptionsAndBallots(t *testing.T) {
 		}
 	}
 	readyAll(r)
-	setup := configure(r, Options{Bots: 9, Level: 2, Mods: allMods, Rounds: 5, Swap: true})
+	setup := configure(r, Options{Bots: 9, Level: 2, Mods: allMods &^ blindDriver, Rounds: 5})
 	if r.action(c, setup) != "host_only" || r.action(a, setup) != "" || r.action(a, setup) != "settings_changed" {
 		t.Fatal("host or revision bypassed")
 	}

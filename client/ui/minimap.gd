@@ -44,7 +44,7 @@ func clear_drivers() -> void:
 
 
 func sync(driver: Dictionary, cars: Array, colors: Dictionary) -> void:
-	_target.position = _route[int(driver.gate) * ((_route.size() - 1) / 8)]
+	_target.position = _route[posmod(-int(driver.gate) if driver.get("opposite", false) else int(driver.gate), 8) * ((_route.size() - 1) / 8)]
 	_arrow.position = Vector2(driver.x, driver.z) * _zoom
 	_arrow.rotation = -driver.yaw
 	if _dots.has(driver.id):
@@ -59,7 +59,7 @@ func sync(driver: Dictionary, cars: Array, colors: Dictionary) -> void:
 			move_child(_arrow, -1)
 			_dots[car.id] = dot
 		var marker := _dots[car.id]
-		marker.visible = car.finish_ms == 0
+		marker.visible = car.finish_ms == 0 and not car.get("_invisible", false)
 		marker.position = Vector2(car.x, car.z) * _zoom
 
 

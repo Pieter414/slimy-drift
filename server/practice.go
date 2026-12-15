@@ -88,6 +88,7 @@ func (r *room) practiceDrive(s *seat, cmd command) {
 	case "input":
 		if cmd.Seq > p.seq {
 			p.seq, p.lastInput = cmd.Seq, run.tick
+			p.tune = cmd.Tune
 			p.input = controls{*cmd.Throttle, *cmd.Steer, *cmd.Handbrake}
 		}
 	}

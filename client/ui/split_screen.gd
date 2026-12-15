@@ -61,9 +61,14 @@ class DriverView extends TextureRect:
 		var focus := car.global_position
 		if view.fall > 0:
 			focus += car.global_basis.y * Fleet.CENTER_HEIGHT
-		lens.follow(view, focus, road.grade, delta, rear, frame.cars)
-		lens.limit_to_road(track, road.segment)
+		lens.follow(view, focus, road.grade, delta, rear, frame.cars, fleet)
+		if not frame.get("event", "") in ["arena", "seek"]:
+			lens.limit_to_road(track, road.segment)
 		var next := int(view.gate) if view.finish_ms == 0 else -1
+		if frame.get("event", "") in ["arena", "seek"]:
+			next = -1
+		elif next >= 0 and view.get("opposite", false):
+			next = posmod(-next, 8)
 		if next != gate:
 			gate = next
 			rings.material_override.set_shader_parameter("next_gate", gate)
@@ -178,7 +183,7 @@ func cycle_camera(index: int) -> void:
 	if index < 0 or index >= _views.size():
 		return
 	var view := _views[index]
-	view.lens.mode_override = (view.lens.mode_override + 1) % 3
+	view.lens.mode_override = (view.lens.mode_override + 1) % 4
 	view.dash.announce_camera(view.lens.mode_override)
 
 
@@ -186,6 +191,11 @@ func _hit(id: int, power: float) -> void:
 	for view in _views:
 		if view.target == id:
 			view.lens.hit(power)
+
+
+func connection_labels(links: Array[String]) -> void:
+	for i in _views.size():
+		_views[i].dash.connection = links[i]
 
 
 func tick(frame: Dictionary, dt: float, rear: Array[bool]) -> void:

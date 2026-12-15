@@ -4,10 +4,10 @@ extends RefCounted
 const Data := preload("res://client/game/catalog.gd")
 const Crew := preload("res://client/game/crew.gd")
 const CATEGORIES := [
-	["Insurance Nightmare", "contacts", "contact"],
-	["Frequent Flyer", "airtime_ms", "in the air"],
-	["Professional Victim", "victims", "knockout"],
-	["Geographically Challenged", "recoveries", "recovery"],
+	["Public Enemy", "contacts", "contact"],
+	["Most Airborne", "airtime_ms", "in the air"],
+	["Insurance Fraud", "victims", "knockout"],
+	["Worst Driver", "recoveries", "recovery"],
 	["Horn Addict", "honks", "honk"],
 	["Drift King", "drift_ms", "in one slide"],
 	["Plot Armor", "comeback", "place gained"],

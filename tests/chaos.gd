@@ -42,11 +42,15 @@ func _run() -> void:
 
 
 func _mask_and_clock() -> void:
-	_check(Rules.names(65535).size() == 16 and Rules.MAX_MODS == 65535, "16-bit modifier mask")
+	_check(Rules.names(65535).size() == 16 and Rules.names(Rules.MODIFIER_MASK).size() == 26
+		and Rules.valid_mods(Rules.MAX_MODS) and not Rules.valid_mods(Rules.DAMAGE_MASK), "modifier mask & damage")
 	for bad in [{"dirt": 151}, {"draft": -1}, {"blast_tick": 901}, {"dirt": 1.5}, {"blast_tick": true}]:
 		_check(not Rules.valid_state(bad, 900), "reject invalid charge or cooldown")
 	var snapshot := {}
-	_check(Rules.valid_state(snapshot, 540) and snapshot == {"dirt": 0, "draft": 0, "blast_tick": 0}, "sparse fields")
+	_check(Rules.valid_state(snapshot, 540) and snapshot.dirt == 0 and snapshot.draft == 0
+		and snapshot.blast_tick == 0 and snapshot.debris.is_empty() and snapshot.trail.is_empty(), "sparse fields")
+	for key in Rules.CAR_LIMITS.keys() + Rules.CAR_FLOATS.keys():
+		_check(snapshot[key] == 0, "idle vehicle field " + str(key))
 	var first := Rules.steering_clock(0)
 	_check(Rules.status({}, 540 + first - 121, Rules.RANDOM_STEERING) == "Steering flips in 3", "early steering warning")
 	_check(Rules.inverted(first) and Rules.inverted(first + 179) and not Rules.inverted(first + 180), "inversion window")
@@ -174,7 +178,7 @@ func _picker() -> void:
 	picker.open(Rules.DEFAULT, false)
 	picker._show_page(1)
 	await process_frame
-	_check(picker._cards.size() == 16 and picker._cards[13].disabled, "offline can't blind a shared screen")
+	_check(picker._cards.size() == 26 and picker._cards[13].disabled, "offline can't blind a shared screen")
 	for i in 20:
 		picker._shuffle()
 		_check((picker._draft.mods & Rules.BLIND_DRIVER) == 0, "offline roll excludes Blind Driver")
@@ -182,11 +186,32 @@ func _picker() -> void:
 	await process_frame
 	await process_frame
 	_check(picker._page == 1 and not picker._cards[13].disabled, "shared rooms can edit Blind Driver")
-	_check(picker.get_child(0).size.y <= 720 and picker.get_child(0).size.x <= 1152, "phone-sized two-page editor")
+	_check(picker.get_child(0).size.y <= 720 and picker.get_child(0).size.x <= 1152, "phone-sized rule editor")
 	_check(picker._cards.filter(func(card): return card.visible).size() == 8, "one page at a time")
-	picker._cards[15].grab_focus()
+	picker._show_page(3)
+	picker._set_damage(2)
+	await process_frame
+	_check(picker.get_child(0).size.y <= 720 and picker.get_child(0).size.x <= 1152, "phone-sized damage editor")
+	_check(picker._draft.mods & Rules.HARDCORE and picker._damage.visible, "damage selectable")
+	picker._shuffle()
+	_check(Rules.damage_level(picker._draft.mods) == 2 and Rules.valid_mods(picker._draft.mods), "shuffle keeps damage")
+	picker._cards[25].grab_focus()
 	picker.gamepad_cycle(1)
 	_check(picker._page == 0 and root.gui_get_focus_owner() == picker._cards[0], "gamepad wraps to first page")
+	picker.set_grid(1, 1)
+	picker.open({"event": "seek", "mods": Rules.BLIND_DRIVER}, true, true, true)
+	_check(not picker._swap.visible and not picker._cards[13].disabled and picker._hint.text.contains("teammate"), "platform Blind Driver without Hot Swap")
+	_check(picker._cards[3].disabled and picker._cards[3].get_node("Caption/Status").text == "AUTO", "Hide and Seek forces Tiny Trouble")
+	_check(picker._cards[8].disabled and picker._cards[21].disabled, "split brake controls and platform contact")
+	_check(picker._pit_note.text.contains("No service"), "no platform pits")
+	for i in 20:
+		picker._shuffle()
+		_check(not (picker._draft.mods & (Rules.RIVAL_MODS | Rules.TINY | Rules.BLIND_DRIVER)), "online shuffle respects actual crew and grid")
+	picker.set_grid(1, 2)
+	picker.open({"mods": Rules.BLIND_DRIVER | Rules.BUMPER}, true, true, true)
+	_check(picker._swap.visible and picker._hint.text.contains("two cars"), "one crew still needs a rival")
+	picker._bots(1)
+	_check(not picker._hint.text.contains("two cars"), "draft bot releases rival requirement")
 	picker.free()
 
 

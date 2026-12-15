@@ -35,6 +35,7 @@ func _run() -> void:
 	_wheel()
 	_slide()
 	_gyro()
+	_manual_and_navigator()
 	_preview()
 	await process_frame
 	for message in _errors:
@@ -301,6 +302,43 @@ func _gyro() -> void:
 	_pad.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	_mode(Layout.Mode.BUTTONS)
 	_check(_pad.gyro.state == "idle", "Changing layout stops motion")
+
+
+func _manual_and_navigator() -> void:
+	for mode in Layout.Mode.size():
+		_mode(mode)
+		_profile.transmission = 1
+		_profile.changed.emit()
+		var gas := _center("gas")
+		var travel: Vector2 = Vector2.DOWN * _pad._areas.gas.size.y
+		_touch(1, gas)
+		_drag(1, gas - travel * .45)
+		_drag(1, gas - travel * .94)
+		_check(_pad.tune() == 2 and _pad.axes.y == 1., "One upshift on a long swipe in layout %d" % mode)
+		_drag(1, gas)
+		_check(_pad.tune() == 2, "Returning to center undid a shift")
+		_drag(1, gas - travel * .4)
+		_check(_pad.tune() == 3, "Second swipe without lifting")
+		_drag(1, gas)
+		_drag(1, gas + travel * .4)
+		_check(_pad.tune() == 2 and _pad.axes.y == 1., "Downshift without dropping gas")
+		_pad.set_actions(0)
+		_check(_pad._shift_touches.is_empty() and _pad.gyro.state == "idle", "Navigator owns no gestures or gyro")
+		var before := Vector2i(_horns, _rescues)
+		for action: String in _pad._areas:
+			var point := _center(action)
+			_check(_pad._display._pads[action].visible == (action == "horn"), "Navigator sees only the shared horn")
+			_touch(2, point)
+			_drag(2, point + Vector2(60, -90))
+			_check(_pad.axes == Vector2.ZERO and not _pad.drifting and _pad.tune() == 0, "Navigator drove via " + action)
+			_touch(2, point, false)
+		_touch(3, ROAD)
+		_check(not _pad.drifting and _pad.axes == Vector2.ZERO, "Navigator drifted by holding the road")
+		_touch(3, ROAD, false)
+		_check(_horns == before.x + 1 and _rescues == before.y, "Navigator lost horn or gained recovery")
+		_profile.transmission = 0
+		_profile.changed.emit()
+	_pad.set_actions(Crew.ALL)
 
 
 func _preview() -> void:

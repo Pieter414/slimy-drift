@@ -3,6 +3,7 @@ extends RefCounted
 ## and the approach camera sees +Z. Origins coincide with the collision discs.
 
 const G := preload("res://client/world/geometry.gd")
+const Crossing := preload("res://client/world/crossing_models.gd")
 const INK := Color("#23213c")
 const ICE := Color("#d9fbff")
 const GOLD := Color("#ffbd32")
@@ -17,10 +18,14 @@ const LIME := Color("#c6ff31")
 static func carriage(id: String, train: bool, n: int) -> G:
 	if id == "port":
 		return _container(n)
+	if id in ["dino", "stone", "bath", "airport", "build", "wall", "orbit", "bedroom"]:
+		return Crossing.crossing(id, train, n)
 	var toy := G.new()
 	var paint: Color = [RED, GOLD, TEAL][n]
 	if train:
-		paint = RED if id == "swiss" else BLUE
+		paint = RED if id == "swiss" else TEAL if id == "shibuya" else BLUE
+	elif id == "shibuya":
+		paint = GOLD if n == 0 else RED if n == 1 else INK
 	var length := 4.8 if train else 3.65
 	var axle := length * .31
 	var y := 1.73 if train else 1.25
@@ -82,9 +87,11 @@ static func _container(n: int) -> G:
 
 
 static func roller(id: String) -> G:
+	if id in ["dino", "stone", "bath", "airport", "build", "orbit", "bedroom"]:
+		return Crossing.roller(id)
 	var ball := G.new()
-	var shell := Color("#a5dcff") if id == "swiss" else Color("#675572")
-	var trim := ICE if id == "swiss" else Color("#d94835")
+	var shell := Color("#a5dcff") if id in ["swiss", "himalaya"] else Color("#675572")
+	var trim := ICE if id in ["swiss", "himalaya"] else Color("#d94835")
 	if id == "kitchen":
 		# The white rolls end over end with a runny yolk on both sides.
 		ball.column(Vector3.DOWN * 1.85, 1.38, .83, 1.61, CREAM, 9)
@@ -103,9 +110,11 @@ static func roller(id: String) -> G:
 	return ball
 
 
-static func spinner(whisk: bool) -> G:
+static func spinner(id: String) -> G:
+	if id in ["bath", "build", "orbit", "stone", "bedroom", "wall"]:
+		return Crossing.spinner(id)
 	var paddle := G.new()
-	if whisk:
+	if id == "kitchen":
 		paddle.column(Vector3.UP * 2.68, 3.64, .27, .27, ICE, 8)
 		paddle.column(Vector3.UP * 2.35, .53, .75, .54, RED, 8)
 		for i in 8:

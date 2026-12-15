@@ -67,6 +67,7 @@ func _run() -> void:
 	_profile = root.get_node("Profile")
 	_profile.persistent = false
 	_feedback()
+	_gear_lock()
 	_profile.tutorial_seen = true
 	_profile.touch = 1
 	_profile.rivals = 0
@@ -135,6 +136,43 @@ func _feedback() -> void:
 	feedback.impact(driver.id, 1.)
 	feedback.tick(.016, 0, PAD, driver, shared, racers)
 	_check(motors.is_empty() and feedback._pending.is_empty(), "vibration disabled")
+	feedback.connect_devices([PAD, SECOND])
+	feedback.impact(driver.id, 1.)
+	feedback.impact(rival.id, 1.)
+	feedback.tick(.016, 100, SECOND, driver, split, racers)
+	_check(motors.size() == 2, "both active seats receive impacts")
+	split.blocked = 2
+	feedback.tick(.016, 100, SECOND, driver, split, racers)
+	_check(motors.size() == 1 and motors.has(SECOND), "only the reconnecting guest stopped")
+	split.blocked = 0
+	feedback.tick(.016, 100, SECOND, driver, split, [])
+	_check(motors.is_empty(), "a temporarily absent roster left motors running")
+	var pulses := []
+	feedback._phone = func(duration, amount): pulses.append(Vector2(duration, amount))
+	feedback.impact(driver.id, 1.)
+	feedback.tick(.016, 0, SECOND, driver, null, racers, 90)
+	_check(pulses.size() == 1 and pulses[0].x <= 160 and motors.is_empty(), "phone strength is independent")
+	feedback.impact(driver.id, .95)
+	feedback.stop()
+	driver.drifting = 0.
+	feedback.tick(.5, 100, SECOND, driver, null, racers, 100)
+	_check(pulses.size() == 1 and motors.is_empty(), "focus loss replayed stale impact")
+
+
+func _gear_lock() -> void:
+	var controls := Couch.new([PAD, SECOND], false)
+	controls.poll(.1, 1., 1)
+	_button(JOY_BUTTON_RIGHT_STICK, true)
+	controls.poll(.1, 1., 1, 0, 0, 1)
+	_check(controls._gears == [1, 1] and controls.samples[0].axes == Vector2.ZERO, "paused gear shift")
+	controls.poll(.1, 1., 1)
+	_check(controls._gears == [1, 1], "held stick click leaked through resume")
+	_button(JOY_BUTTON_RIGHT_STICK, false)
+	controls.poll(.1, 1., 1)
+	_button(JOY_BUTTON_RIGHT_STICK, true)
+	controls.poll(.1, 1., 1)
+	_check(controls._gears == [2, 1], "pad shift went to the wrong seat")
+	_button(JOY_BUTTON_RIGHT_STICK, false)
 
 
 func _menus() -> void:
@@ -146,6 +184,9 @@ func _menus() -> void:
 	_button(DOWN, true)
 	_game._gamepad.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(_game._gamepad._direction == -1, "focus loss stops held navigation")
+	_button(A, true)
+	_button(A, false)
+	_check(menu._page == "home" and not _game._lobby, "menu activated while in the background")
 	_game._gamepad.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
 	_button(DOWN, false)
 	await _press([UP])
@@ -158,7 +199,19 @@ func _menus() -> void:
 	var intensity: int = _profile.rumble
 	await _press([LEFT, DOWN])
 	_check(_profile.rumble == intensity - 1 and _focus() == "gas", "vibration slider")
-	await _press([A, B])
+	await _press([A])
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_E
+	key.echo = true
+	_game._options._input(key)
+	_check(_profile.keys.gas == KEY_W and _game._options._rebinding == "gas", "held key captured as new binding")
+	key.echo = false
+	key.keycode = KEY_UP
+	_game._options._input(key)
+	_check(_game._options._active_button.text == "Reserved key" and _profile.keys.gas == KEY_W,
+		"reserved arrows showed no feedback or changed a binding")
+	await _press([B])
 	_check(_game._options and _game._options._rebinding.is_empty(), "cancel keyboard rebinding")
 	await _press([B, LEFT, A, RB])
 	_check(menu._page == "garage" and _profile.model == "sprint", "garage shoulder shortcut")
@@ -253,6 +306,14 @@ func _race() -> void:
 	_button(RB, false)
 	await _press([JOY_BUTTON_Y, LB])
 	_check(_recoveries == 0 and _horns == 1, "restricted recovery and shared horn")
+	controls.set_actions(0)
+	_button(A, true)
+	_button(JOY_BUTTON_RIGHT_STICK, true)
+	controls.poll()
+	_check(controls.axes == Vector2.ZERO and not controls.drifting and controls.tune() == 0,
+		"navigator inherited a trigger, steering, drift or manual gear")
+	_button(JOY_BUTTON_RIGHT_STICK, false)
+	_button(A, false)
 	controls.set_actions(Crew.ALL)
 	var camera: int = _profile.camera
 	await _press([JOY_BUTTON_X, JOY_BUTTON_Y, LB])
