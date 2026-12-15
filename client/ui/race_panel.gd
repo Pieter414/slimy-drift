@@ -103,9 +103,18 @@ func _room_changed() -> void:
 			name_tag.clip_text = true
 			name_tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			line.add_child(UI.expand(name_tag))
-			var mask := Crew.effective(GameSession.players, p.id)
-			var text := Crew.label(mask) if mask else "Offline"
-			line.add_child(UI.label("All controls" if mask == Crew.ALL else text, 16))
+			line.add_child(UI.label(_seat_role(p), 16))
+
+
+func _seat_role(seat: Dictionary) -> String:
+	if not seat.online:
+		return "Offline"
+	if Crew.guided(GameSession.mode):
+		return "Blind driver · all controls" if seat.id == seat.team else "Navigator · call turns"
+	if GameSession.options.get("event") == "relay":
+		return "Driving now" if seat.id == GameSession.relay_driver() else "Waiting for baton"
+	var mask := Crew.effective(GameSession.players, seat.id)
+	return "All controls" if mask == Crew.ALL else Crew.label(mask)
 
 
 func results(

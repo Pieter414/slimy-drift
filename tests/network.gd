@@ -39,6 +39,7 @@ func _run() -> void:
 	_test_retries()
 	_test_watchdog()
 	_test_car_choice()
+	_test_crew_menu()
 	if not _failed:
 		print("Offline network checks passed")
 	quit(1 if _failed else 0)
@@ -493,6 +494,47 @@ func _test_car_choice() -> void:
 	client.leave_room()
 	_check(client._pending_car.is_empty(), "Leave clears the pending selection")
 	client.free()
+
+
+func _test_crew_menu() -> void:
+	var client: Session = root.get_node("GameSession")
+	var panel: Control = load("res://client/ui/race_panel.gd").new()
+	root.add_child(panel)
+	# Exercise the actual autoload signals while viewing the menu as the third seat.
+	var room := _room("racing")
+	room.capacity = 20
+	room.mode = "guided3"
+	for id in [2, 3]:
+		room.players.append(room.players[0].merged({"id": id, "name": str(id), "controls": 0}, true))
+	client._receive({"v": Protocol.VERSION, "type": "welcome", "id": 3, "token": "test"})
+	client._receive(room.duplicate(true))
+	panel.pause(true, "Test")
+	var roles := func() -> Array:
+		return panel._crew.get_children().map(func(row): return row.get_child(1).text)
+	var pilot := "Blind driver · all controls"
+	var guide := "Navigator · call turns"
+	_check(roles.call() == [pilot, guide, guide], "Connected navigators have no driving actions")
+	room.players[1].online = false
+	client._receive(room.duplicate(true))
+	_check(roles.call() == [pilot, "Offline", guide], "Only a disconnected seat is offline")
+	room.players[1].online = true
+	room.mode = "trios"
+	for i in 3:
+		room.players[i].controls = [3, 12, 48][i]
+	client._receive(room.duplicate(true))
+	_check(roles.call() == ["Gas · Brake", "Left · Right", "Drift · Recover"], "Shared controls after reconnect")
+	room.event = "relay"
+	client._receive(room.duplicate(true))
+	var frame := _frame("racing")
+	for driver in [1, 2, 3]:
+		frame.cars[0].job = driver
+		client._receive(frame.duplicate(true))
+		var expected := ["Waiting for baton", "Waiting for baton", "Waiting for baton"]
+		expected[driver - 1] = "Driving now"
+		_check(roles.call() == expected, "Live relay handoff to seat %d" % driver)
+		_check(client.control_mask() == (63 if driver == 3 else 0), "Only the baton holder can drive")
+	panel.free()
+	client.leave_room()
 
 
 func _admit(client: Session, phase := "lobby") -> void:

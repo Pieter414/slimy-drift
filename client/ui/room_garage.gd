@@ -104,6 +104,10 @@ func refresh() -> void:
 			role = "Bot"
 		elif not person.online:
 			role = "Offline"
+		elif Crew.guided(GameSession.mode):
+			role = "Blind driver" if person.id == person.team else "Navigator"
+		elif GameSession.options.get("event") == "relay":
+			role = "First driver" if person.id == person.team else "Relay driver"
 		elif GameSession.mode != "classic":
 			role = "Captain" if person.id == person.team else "Co-driver"
 		if id == GameSession.player_id:

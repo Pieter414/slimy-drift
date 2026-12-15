@@ -141,15 +141,22 @@ func cars() -> Array[Dictionary]:
 	return grid
 
 
+func relay_driver() -> int:
+	var team := team_id()
+	for car in snapshot.get("cars", []):
+		if car.id == team:
+			return int(car.get("job", 0))
+	return 0
+
+
 func control_mask() -> int:
-	if state == "in_room" and phase == "practice":
+	if state != "in_room" or player_id == 0:
+		return 0
+	if phase == "practice":
 		return Crew.ALL
 	if options.get("event", "") == "relay" and phase != "lobby":
-		for car in snapshot.get("cars", []):
-			if car.id == team_id():
-				return Crew.ALL if car.get("job", 0) == player_id and state == "in_room" else 0
-		return 0
-	return Crew.effective(players, player_id) if state == "in_room" else 0
+		return Crew.ALL if relay_driver() == player_id else 0
+	return Crew.effective(players, player_id)
 
 
 func choose_car(model: String, paint: int, style := 0) -> void:
@@ -673,9 +680,10 @@ func _receive(message: Variant) -> void:
 			):
 				_fail("invalid_message")
 				return
-			var prior := control_mask() if options.get("event", "") == "relay" else -1
+			# In a trio, a handoff between the other two seats also changes the crew display.
+			var prior := relay_driver() if options.get("event", "") == "relay" else -1
 			snapshot = message
-			if prior >= 0 and control_mask() != prior:
+			if prior >= 0 and relay_driver() != prior:
 				state_changed.emit()
 			var own_car := team_id()
 			for car in message.cars:
