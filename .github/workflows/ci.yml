@@ -17,7 +17,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +46,7 @@ jobs:
           git diff --exit-code -- server/data/tracks.json
           python3 -m unittest discover -s tools -p test_release.py
           node --test tests/web_motion.mjs
-      - name: Test the server, physics, input, scenes and a real two-player race
+      - name: Test physics, full rooms, spectating and rematches
         run: python3 tools/project.py check --race
       - name: Install verified export templates
         working-directory: ${{ runner.temp }}
@@ -109,6 +109,13 @@ jobs:
           version=$(sed -n 's/^config\/version="\(.*\)"/v\1/p' project.godot)
           python3 tools/release.py "$version"
           (cd build/release && sha256sum --check SHA256SUMS.txt)
+      - name: Include release notes for the selected tag
+        if: github.ref_type == 'tag'
+        run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -s "$notes" ]]; then
+            cp "$notes" build/release/NOTES.md
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
@@ -137,18 +144,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
-          **One car, two or three drivers.** Choose Pairs or Trios and open Edit crews to swap seats and actions. Everyone can honk. If someone disconnects, their teammates take over until they return. Classic keeps a separate car for each player.
-
-          **Racing updates** include adaptive handling for close races, a rear-view mirror, a connection and ping display, smoother high-quality shadows and better visibility of approaching cars. The host can switch adaptive racing off. Solo time trials keep fixed handling.
-
-          **On a phone**, open Settings → Mobile to pick buttons, a 360° joystick, a steering wheel, a slider or Gyro. For tilt steering, tap Center gyro while holding your phone comfortably. The slider also works without sensors. Adjust Edge spacing to move the controls inward. Hold the open road between the controls to drift. Acceleration is manual.
-
-          **Pick your platform in Assets below.** On Windows or Linux, extract the whole archive and keep the game and its PCK together. On macOS the app is unsigned. The Android APK is for testing and uses a fresh debug key per build. An older test install signed with a different key must be removed first, which clears local saves.
-
-          **Play with friends** using the matching protocol v3 server. Enter its hostname in Play online, create a room and share its six-character code. The Web archive needs an HTTP server locally or HTTPS with a same-origin WebSocket endpoint online. Allow same-origin frames for mobile landscape mode. No public server is deployed.
-
-          See [setup and controls](https://github.com/slimmy-drift/slimy-drift#start-playing) for more details. Verify downloads with SHA256SUMS.txt.
-          EOF
-          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "Slimmy Drift $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          notes=(--generate-notes)
+          if [[ -s packages/NOTES.md ]]; then
+            notes=(--notes-file packages/NOTES.md)
+          fi
+          gh release create "$GITHUB_REF_NAME" packages/SlimmyDrift-* packages/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Slimmy Drift $GITHUB_REF_NAME" "${notes[@]}"

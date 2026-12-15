@@ -1,175 +1,148 @@
-# Slimmy Drift
+<h1 align="center">
+  <a href="https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Trailer-v0.4.0.mp4">
+    <img src="docs/media/slimmy-drift.png" width="100%" alt="Slimmy Drift — download the 46-second gameplay trailer">
+  </a>
+</h1>
 
-A pocket-sized circuit racer for **2–8 friends**. Pick a miniature car, invite
-your friends and try to hold an icy racing line while they try to shove you off it.
+<p align="center">
+  <strong>You steer. Your friend has the brakes. Everyone can honk.</strong>
+</p>
 
-![A slime co-driver bouncing over the first jump at Tidepool Bay](docs/media/tidepool.png)
+<p align="center">
+  <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest"><b>Download the game</b></a> ·
+  <a href="https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Trailer-v0.4.0.mp4">Trailer (MP4, 46s)</a> ·
+  <a href="#start-playing">Quick start</a> ·
+  <a href="docs/play.md#host-a-room">Host a room</a> ·
+  <a href="docs/play.md#controls">Controls</a>
+</p>
+
+**Slimmy Drift** is a multiplayer drift racer with tiny cars, wobbly slime
+co-drivers and ice-slick roads. Line up a jump, slide through the checkpoint
+and give your best friend just enough of a nudge to miss the next one.
+
+<p align="center">
+  <a href="https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Trailer-v0.4.0.mp4"><img src="docs/media/sakura.gif" width="608" alt="A blue coupe slides into an orange sports car on Sakura Ridge, tossing the slime co-drivers into the air"></a>
+  <br>
+  <em>Somebody called the inside line a little late.</em>
+</p>
 
 ## Start playing
 
-**[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)** from GitHub Releases.
-On Windows, extract the entire ZIP, then run `SlimmyDrift.exe` next to
-`SlimmyDrift.pck`. Linux, macOS, Android test builds, Web and the multiplayer
-server are available under **Assets**. Private downloads require repository
-access. To play from source, open `project.godot` in Godot 4.7.2 and press **F5**.
+[**Get the latest release**](https://github.com/slimmy-drift/slimy-drift/releases/latest)
+or pick a **v0.4.0** build below. Solo works offline. Online rooms use a
+matching, self-hosted server. No public server is bundled with the game.
 
-**Solo** — Pick a car in **Garage**, then **Solo race**. Each of the six cars
-has its own engine and horn. Try **Rev engine** and **Test horn** before choosing.
-Choose 1–5 laps and up to seven rivals.
-Set **Rivals** to **Time trial** to chase a local best-time ghost. No server is
-needed. A fresh checkout can generate the scenery on first use.
+| Platform | Download | Getting started |
+| --- | --- | --- |
+| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
+| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
+| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-macos.zip) | This build is unsigned. |
+| Android | [Test APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-android-debug.apk) | Each build has a fresh test key. Uninstalling an older version clears local saves. |
+| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
+| iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
-**Two players on this computer** — Run the following from the repository root
-with Go 1.26 or later. Open two game windows using the editor or exported client.
+**First race?** Open **How to play**, then try a lap of Tidepool Bay with
+a few rivals. Brake while you’re still pointing straight. Watch the jump
+speed turn green before you hit the ramp. Press **R** to get back to
+your last ring if the road disappears under you.
+
+| **Moonlight Pines** · A Mino squeezes past the tow truck | **Monaco Rush** · Countersteering above the marina |
+| :---: | :---: |
+| [![A four-car scramble under the pine trees](docs/media/moonlight-pines.jpg)](docs/media/moonlight-pines.jpg) | [![The Toyoda 86B drifts round the harbor](docs/media/harbor.jpg)](docs/media/harbor.jpg) |
+
+## Share a car
+
+In **Classic**, up to ten drivers get a car each. In **Pairs** or **Trios**,
+up to twenty friends share the grid. A six-character invite code gets
+everyone into the same room.
+
+| **Edit crews** · Eight people, four cars | **Seine Sprint** · Lotus has the pedals, Kai steers |
+| :---: | :---: |
+| [![The host assigns one half of each car’s controls to each player](docs/media/crews-v04.png)](docs/media/crews-v04.png) | [![Four two-player cars leap across the Seine, with gas, drift, brake and horn on the host’s phone layout](docs/media/shared-jump.jpg)](docs/media/shared-jump.jpg) |
+
+By default, one driver in a pair gets **Gas, Brake and Drift**. The other
+gets **Left, Right and Recover**. A trio gets two actions each. Open
+**Edit crews** to swap seats and controls. If a friend drops out, the crew
+takes over their buttons until they reconnect.
+
+Plug in a gamepad, use the keyboard, or turn your phone sideways and pick
+buttons, joystick, wheel, slider or gyro. Wear headphones to hear a rival pull
+alongside you before they lean on the horn.
+
+[Set up a room](docs/play.md#host-a-room) ·
+[Compare control layouts](docs/play.md#controls) ·
+[Hear the stereo pass-by (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Stereo-v0.4.0.mp4)
+
+## Fourteen cars, fourteen horns
+
+| **Blitza Quicklap, Mino 1001 and Tater Tow** | **MacLarin 756, Bikano Skiff and Nassin Z530** |
+| :---: | :---: |
+| [![Three slime co-drivers on the podium](docs/media/garage-podium.jpg)](docs/garage.md) | [![The speedboat takes the middle lane between two coupes](docs/media/garage-bay.jpg)](docs/garage.md) |
+
+The **Porsh 119** reaches 114 km/h. The **Matsa Comet** weighs just 750 kg.
+The **Tater Tow** weighs almost twice that. Choose carefully if your friends
+like to settle things in the first corner.
+
+[**Compare all 14 cars and listen to each engine and horn →**](docs/garage.md)
+
+## Ten circuits, no guardrails
+
+[![Three cars clear a gap below the snowy peak and pagodas on Fuji Frost](docs/media/fuji.jpg)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Circuit-Tour-v0.4.0.mp4)
+
+[**Download the one-minute circuit tour**](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Circuit-Tour-v0.4.0.mp4)
+· [Soundtrack sampler](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/Soundtrack-v0.4.0.m4a)
+· [Route stats and full tracks](docs/circuits.md)
+
+Each circuit gets its own music, from the koto and drums on **Sakura Ridge**
+to the accordion on **Seine Sprint**. The seven advanced courses each have
+four gaps. **Bali Breakers** packs in 17 turns tighter than a right angle.
+**Amalfi Dive** gives you just 8.3 metres of pavement to pass on.
+
+| **Midnight Bayshore** | **Sakura Ridge** | **Seine Sprint** |
+| :---: | :---: | :---: |
+| [![Tokyo expressways at night](client/world/previews/neon.png)](client/world/previews/neon.png) | [![Pink trees and a mountain cableway](client/world/previews/sakura.png)](client/world/previews/sakura.png) | [![The Eiffel Tower overlooks the river](client/world/previews/paris.png)](client/world/previews/paris.png) |
+| **Bali Breakers** | **Monaco Rush** | **Amalfi Dive** |
+| [![Temple gates on the coast](client/world/previews/bali.png)](client/world/previews/bali.png) | [![The marina and its hillside circuit](client/world/previews/monaco.png)](client/world/previews/monaco.png) | [![Cliffside houses above the sea](client/world/previews/amalfi.png)](client/world/previews/amalfi.png) |
+
+## One more lap?
+
+Pass the rings in order. **First across the final line wins.** Recovering
+costs only the time it takes to get back on the road. Bumps and drift points
+earn bragging rights. In a time trial you can chase your own best ghost.
+
+| **Spectate** · Switch to anyone still racing | **Results** · Compare times, bumps and drift points |
+| :---: | :---: |
+| [![After placing second, Lotus watches Sprout approach the line](docs/media/spectate.jpg)](docs/media/spectate.jpg) | [![The ten finishers, with the local driver highlighted in gold](docs/media/results.jpg)](docs/media/results.jpg) |
+
+In multiplayer, the host chooses **Back to room** to keep the same crew and
+code. Swap cars, choose another circuit and ready up again. **Last race**
+opens the previous standings.
+
+## Build and host
+
+[![Game and server checks](https://github.com/slimmy-drift/slimy-drift/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/slimmy-drift/slimy-drift/actions/workflows/ci.yml)
+
+Open [project.godot](project.godot) in standard **Godot 4.7.2** and press
+**F5**. For local multiplayer, run the room server with **Go 1.26+**.
 
 ```sh
 go -C server run .
 ```
 
-1. Open **Play online**. Use `localhost` in the server field for native builds.
-   The editor already defaults to this address.
-2. Enter a name and **Create room**. The other driver enters the six-character
-   room code and chooses **Join**.
-3. The host chooses the circuit, laps and mode. Everyone presses **Ready**. Each
-   device loads the circuit and cars before it signals readiness.
-4. The host presses **Start race**. After results, the host can take the
-   group back to the lobby for another race.
+Open two clients, choose **Play online**, enter `localhost` and share the
+room code. To host elsewhere, use the [deployment guide](docs/deployment.md)
+and the matching Linux server for
+[x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-server-linux-x86_64.tar.gz)
+or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.0/SlimmyDrift-v0.4.0-server-linux-arm64.tar.gz).
+Version 0.4.0 uses [protocol v4](docs/protocol.md).
 
-**Browser preview** — With the matching Godot export templates, Python 3.10+
-and Docker Compose installed, run these commands and open
-[localhost:8080](http://localhost:8080) in two windows.
+- Read the [player guide](docs/play.md) for racing tips, controls and rematches.
+- Run `python tools/project.py check` or see the [build guide](docs/builds.md)
+  for platform exports and GitHub Releases.
+- Set up [Godot AI and Godogen](docs/tooling.md) for the editor.
+- Check [project conventions](AGENTS.md) to find which files own each feature.
 
-```sh
-python tools/project.py export Web
-docker compose --profile web up --build -d --wait
-```
-
-The preview also runs the Go server. Stop a standalone server first if it
-already uses port 8787. Shut down the preview with
-`docker compose --profile web down`. The preview binds to loopback.
-Friends on different networks need the same public hostname with HTTPS and
-WSS. The [VPS guide](docs/deployment.md) covers that separate step.
-
-## Share a car
-
-Choose **Classic** to race in separate cars. In **Pairs** or **Trios**, each
-crew races one car. The host opens **Edit crews** and selects two names to
-exchange seats or two actions on the same car to swap responsibilities.
-Save the changes and check your row before pressing **Ready**.
-
-| Mode | First seat | Second seat | Third seat |
-| --- | --- | --- | --- |
-| Pairs | Gas, Brake, Drift | Left, Right, Recover | — |
-| Trios | Gas, Recover | Left, Right | Brake, Drift |
-
-The first seat in each car supplies the model and paint. With an odd number
-of players, **Pairs** makes one trio. **Trios** makes as many three-person
-crews as possible without leaving anyone alone. Five people form a pair and
-a trio. Two or three friends can also run a one-car co-op time
-trial. Horn, camera and menus are available to everyone.
-
-![A two-player crew with steering and gas on Android, brake, drift and recovery in a browser](docs/media/crews.png)
-
-The race HUD shows your actions and connection latency. Open the race menu
-to check the rest of your crew. If a teammate drops out, their controls
-pass to the remaining drivers until they reconnect. The server checks
-ownership on every input. Use a v3 server with v3 clients.
-
-## Race rules
-
-- Drive through the **bright ring** in order. The minimap marks the next one.
-  Seven gates and the lap line make eight scored crossings each lap.
-- Tidepool Bay, Soda Mesa and Moonlight Pines have linked hairpins, steep
-  hills and eight jumps between them. Aim straight at the ramp and watch the
-  speed target turn green. The lip gives slower cars a small boost, with the
-  biggest kick for the Bison. Approach too slowly or sideways and you can
-  still drop into the gap.
-- **Brake before the turn.** On ice, lifting off barely slows the car and
-  the nose turns long before your momentum does. Steer in short taps and
-  countersteer to catch a slide. Hold the handbrake and turn for a full spin.
-- All solo rivals launch at green with your top speed and acceleration.
-  They keep their own mass, steering and grip. **Chill** leaves room,
-  **Quick** fights for a passing lane and **Wild** aims for your bumper.
-  Rivals have to brake before jumps and recover at the same rings as you.
-- Online, each car starts with its garage specs. The heavy Frod Bison is hard
-  to move. The light Matsa Comet picks up speed quickly. The Toyoda 86B
-  has the loosest rear end.
-- **Adaptive racing** starts on in online rooms and solo races with rivals.
-  Close battles keep regular handling. A big lead costs up to 7% top speed,
-  9% grip and 5% steering. A distant trailer can gain up to 14%, 18% and
-  10% respectively. The HUD shows the current top-speed change. The host can
-  turn it off in the lobby. For solo, use **Settings → Driving → Adaptive rivals**.
-  Solo time trials always use fixed stats. Assisted records are kept separately.
-- There are no guardrails. Grass slows you down. Go past it and you can
-  cartwheel through a palm tree or bounce off the water. Falling or choosing
-  **Recover** brings you back to the last valid checkpoint with two seconds added.
-- Fastest adjusted time wins. Bumps and drift points are for bragging rights.
-  Online, the first finisher leaves up to 30 seconds for the rest of the field.
-
-While the track is loading, **Cancel** or **Esc** returns you to solo setup
-or the online lobby. The race clock waits for preparation to finish.
-
-| Action | Keyboard | Gamepad |
-| --- | --- | --- |
-| Accelerate / brake and reverse | W / S or ↑ / ↓ | RT / LT |
-| Steer | A / D or ← / → | Left stick or D-pad |
-| Handbrake | Space | A |
-| Horn | H | LB |
-| Recover | R | Y |
-| Change camera / look back | C / Q | X / RB |
-| Race menu | Esc | Start |
-
-Use the D-pad or left stick in menus, **A** to select and **B** to go back.
-Use **LB / RB** to cycle cars or switch settings tabs. Select a text field
-to enter a name or room code with the controller.
-
-**Settings → Mobile** offers buttons, a 360° joystick, a steering wheel,
-a horizontal slider and Gyro. Adjust **Edge spacing** to bring both hands inward.
-On the joystick, push up for gas and down to brake or reverse. Hold a finger
-on the open road between the controls to drift. All layouts support multiple
-fingers. In a shared car you see only the controls you own.
-
-**Gyro** lets you steer by lowering the left or right edge of your phone.
-Watch the preview as you tilt. Hold your phone comfortably and tap **Center
-gyro** to set straight ahead for this session. **Full turn** sets how far to
-tilt for maximum steering, from 12° to 50° with a default of 28°. Use the
-pedals to accelerate and brake. You can override tilt by dragging the slider
-at any time. In a browser, tap **Enable gyro** if prompted. The slider still
-works if motion access is blocked or unavailable.
-
-The game uses landscape orientation. **Settings → Driving** switches the
-rear-view mirror on or off. **Display** controls graphics, effects, FPS and
-3D resolution. The race menu pauses solo play. Online racing continues while
-the menu is open.
-
-![Track preview and race loading progress](docs/media/loading.png)
-
-## Development
-
-- [Setup, exports and tests](docs/builds.md) for Windows, Linux, macOS, Web,
-  Android and iOS. On Windows set `GODOT_BIN` to the Godot console executable
-  if it is outside your PATH.
-- [Godot AI and Godogen](docs/tooling.md) for optional local editor tools.
-- [Multiplayer protocol](docs/protocol.md) for room ownership, driving input,
-  prediction, reconnects, checkpoints and results.
-- [AGENTS.md](AGENTS.md) for ownership boundaries and checks.
-
-Run `python tools/project.py check` for the full local test suite. It imports
-the client, builds the track cache, compares Godot and Go physics, checks all
-six cars on three circuits and exercises classic, pairs and trios rooms on an
-isolated server. GitHub Actions
-tests the Web client behind a local proxy, builds the clients and servers on
-main and [publishes tagged builds](docs/builds.md#github-releases).
-
-The Godot client and Go server share [car tuning](server/data/cars.json)
-and [track samples](server/data/tracks.json). Rooms and reconnect tokens live
-in one server process. Restarting it ends active sessions. Settings, personal
-bests and replay data stay on each device. The current ice handling uses
-separate times and ghosts so pre-update runs remain on disk.
-
-## Credits
-
-The project generates the car bodies, slime characters, scenery and music
-from its own source. [Godot](client/GODOT_LICENSE.txt) powers the client.
-[Nunito](client/ui/fonts/OFL.txt) is distributed under the SIL Open Font License.
-See [tooling](docs/tooling.md) for the editor dependencies and their licenses.
+The cars, slime passengers, scenery and music are original. The trailer
+combines gameplay and staged shots rendered with the game’s models.
+[Godot](client/GODOT_LICENSE.txt) powers the client. The
+[Nunito font](client/ui/fonts/OFL.txt) is distributed under the SIL Open Font License.
