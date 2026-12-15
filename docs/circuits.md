@@ -4,15 +4,39 @@
 
 ## Watch the circuit tour
 
-https://github.com/user-attachments/assets/fbfa59d2-875c-4135-abab-a8399d910e4c
+https://github.com/user-attachments/assets/f504748b-eb9c-4618-87f8-3fdf17f4fab8
 
-[Download the full circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Circuit-Tour-v0.4.1.mp4) ·
-[Download the ten-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Soundtrack-v0.4.1.m4a)
+[Download the full circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Circuit-Tour-v0.5.0.mp4) ·
+[Download the twelve-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Soundtrack-v0.5.0.m4a)
 · [Player guide](play.md)
 
 **First time on ice?** Start with Tidepool Bay. For a group that likes
 bumper fights, try Bali Breakers. It has 17 turns sharper than a right
-angle. Fuji Frost has the biggest climb. Amalfi Dive has the narrowest road.
+angle. For the toughest jumps, go straight to the last two circuits in
+the tour.
+
+| **1:02 · Aurora Fjord** | **1:08 · Caldera Run** |
+| :---: | :---: |
+| [![Red lighthouse, fishing village and aurora](media/aurora-fjord-v05.jpg)](media/aurora-fjord-v05.jpg) | [![Raised road around the volcano](media/caldera-run-v05.jpg)](media/caldera-run-v05.jpg) |
+
+- **Aurora Fjord** climbs 238 m over the lap. There are five gaps in
+  2.69 km. Line up early on the cliff road so the downhill turn after
+  the first landing stays in reach.
+- **Caldera Run** packs five jumps into 2.59 km. It has the narrowest
+  pavement and biggest elevation range. An 8.2 m stretch can feel
+  surprisingly small with a tow truck alongside you.
+
+## Compare the routes
+
+Open **Race rules → Reverse Circuit** for a second version of each
+circuit. All 12 have ramps facing the new direction of travel, landing
+zones and checkpoints in the new order. A jump warning shows the speed
+needed for your current car. Brake before the bend and start building
+speed again before the climb.
+
+| **Reverse Circuit** · Sakura Ridge | **Unstable Weather** · Caldera Run |
+| :---: | :---: |
+| [![The return jump over the cherry blossom road](media/reverse-sakura-v05.jpg)](media/reverse-sakura-v05.jpg) | [![Rain above the lava](media/rain-v05.jpg)](media/rain-v05.jpg) |
 
 | Circuit | Paved width | Gaps | Elevation range | Total climb | Turns | Turns over 90° |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -26,9 +50,11 @@ angle. Fuji Frost has the biggest climb. Amalfi Dive has the narrowest road.
 | [Bali Breakers](../client/world/previews/bali.png) | 8.7 m | 4 | 72 m | 191 m | 29 | 17 |
 | [Monaco Rush](../client/world/previews/monaco.png) | 8.6 m | 4 | 67 m | 195 m | 27 | 11 |
 | [Amalfi Dive](../client/world/previews/amalfi.png) | 8.3 m | 4 | 95 m | 212 m | 30 | 14 |
+| [Aurora Fjord](../client/world/previews/aurora.png) | 8.5 m | 5 | 101 m | 238 m | 33 | 14 |
+| [Caldera Run](../client/world/previews/caldera.png) | 8.2 m | 5 | 117 m | 225 m | 33 | 17 |
 
 The [track generator](../tools/generate_tracks.py) compares each of the
-seven new circuits against all three originals. It measures paved width
+nine later circuits against all three originals. It measures paved width
 without the shoulders, elevation without ramp lips and individual corner
 arcs before smoothing. It also checks the approach, landing, distance from
 checkpoints and clearance between neighboring stretches of road. These
@@ -53,6 +79,8 @@ the [composer](../tools/compose.py) to regenerate them.
 | Bali Breakers | [Sunlit Bronze](../client/audio/bali.ogg) | Interlocking bronze tones moving left and right |
 | Monaco Rush | [Pole Position](../client/audio/monaco.ogg) | Brass stabs and a fast bass line |
 | Amalfi Dive | [Limone](../client/audio/amalfi.ogg) | A mandolin playing repeated notes |
+| Aurora Fjord | [Northern Lights](../client/audio/aurora.ogg) | A high fiddle melody over a low two-note drone |
+| Caldera Run | [Lava Rush](../client/audio/caldera.ogg) | Fuzz guitar and a fast, syncopated riff |
 
 ### Visual references
 

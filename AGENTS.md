@@ -26,6 +26,14 @@ floppy slime co-drivers original. There are no guardrails.
   keep the spectator target separate from the local seat and its results.
   In a room only the host can return the group to setup. A rematch must
   preserve the invite code, crew and previous finish board.
+- Keep the local split-screen views in `client/driving/`. Give each driver
+  a camera and controls, and keep local play on one simulation. Record a
+  race once, even if the server repeats a final frame during a reconnect.
+- `client/replay/` owns the bounded recording format and local library.
+  Validate imports before allocation and playback. Playback, guest ghosts
+  and spectators cannot earn career credit. See [the replay format](docs/replays.md).
+  The release check in `client/game/release_check.gd` must leave offline
+  play usable and only open official release pages on user request.
 - `client/network/` owns the GameSession autoload, endpoint selection, reconnection
   and validation. Update both endpoints, tests and [the protocol](docs/protocol.md)
   together. Preserve compatibility or bump the protocol version.
@@ -41,8 +49,12 @@ floppy slime co-drivers original. There are no guardrails.
 - Match physics in `server/drive.go` and `client/driving/drive_model.gd`.
   The parity test covers climbs and descents on every circuit. Use the shared
   ramp start and landing indices to separate road gravity from jump physics.
-  Keep visual suspension, camera,
-  effects and slime reactions independent of the authoritative simulation.
+  Keep visual suspension, the chase camera, effects and slime reactions
+  independent of the authoritative simulation. Use `road_surface.gd` for
+  smooth wheel height across road edges and sloped turns.
+- Keep the modifier bit mask, lap handoffs and Grand Prix points in sync
+  between the server and `client/game/rules.gd`. Test forward and reverse
+  routes, including takeoff, landing, eliminations, and last-seat disconnects.
 - Both sides read `server/data/`. Edit the plans in `tools/generate_tracks.py`
   and run it to rebuild the track JSON. Rendering lives in `client/world/`.
   Track previews, three flyover shots, and a distinct original song keyed
@@ -60,7 +72,7 @@ From the repository root, set `GODOT_BIN` to the Godot console executable if
 ```sh
 python tools/project.py prepare
 python tools/project.py check
-python -m unittest discover -s tools -p test_release.py
+python -m unittest discover -s tools -p 'test_*.py'
 node --test tests/web_motion.mjs
 python tools/project.py export Web
 docker compose --profile web config --quiet
@@ -73,6 +85,9 @@ changes. Look for Godot script errors even when an editor command exits 0.
 Run `gofmt` on changed Go files. For a UI or graphics change also inspect an
 actual rendered build. For proxy changes test the containers locally.
 Release packages and tag checks are documented in [the build guide](docs/builds.md#github-releases).
+Register new Godot tests in `tools/project.py` so local verification and
+the Actions matrix stay aligned. Use `check --group NAME` for one job.
+Keep race detection separate from the coverage and bot-matrix pass.
 
 ## Repository boundaries
 

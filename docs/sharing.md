@@ -3,6 +3,17 @@
 You can race a saved run even when your friend is offline. Both players
 should use the same version of Slimmy Drift.
 
+## Try the trailer lap
+
+[Download Nia’s Aurora Fjord ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Nia-Aurora-Fjord-v0.5.0.sdr).
+In v0.5.0, open **Replays → Import → Choose .sdr file** and select the
+download. Choose **Ghost race → Nia**, pick your car and press **Race
+ghost**. A card under the camera controls shows the target time throughout
+the lap. The recording is a complete run in the Nassin GRT with scripted
+inputs. There are five jumps, no modifiers and no recoveries.
+
+[![An orange coupe races Nia’s green ghost across the first gap. The target is 4:16.267.](media/nia-v05.jpg)](media/nia-v05.jpg)
+
 ## Save and share a race
 
 1. On the results screen, choose **Save replay**.

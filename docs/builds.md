@@ -33,18 +33,36 @@ python tools/project.py check
 python tools/project.py check --race
 ```
 
-The second command adds Go race detection. It needs a compatible C toolchain.
-Run it in Linux, WSL with a Linux Godot binary, or CI if your Windows C compiler
-cannot build 64-bit Go programs with cgo.
+The first command reports Go coverage. The second runs the Go race
+detector separately. Combining the race detector and coverage counters slows
+the simulation enough to time out on hosted runners. Use Linux, WSL with a
+Linux Godot binary, or CI if your C compiler cannot build 64-bit Go programs
+with cgo.
 
-The checks run Go formatting, dependency verification, vet, server tests and
-a cross-language physics comparison. Headless Godot tests cover the network
-parser, all 140 car and circuit combinations, ten-car grids, scenery clearance,
-the 30 flyover shots, vehicle suspension, crashes, audio, controls, ghosts,
-settings, first-launch lessons and results. The helper starts a server on a
-free loopback port. It checks a full 20-seat room, then drives two real-time
-races through reconnects, spectating and a rematch. Allow about seven minutes
-for those two races alone.
+The checks run Go formatting, module verification, vet, server tests and a
+cross-language physics comparison. They exercise all 168 car and circuit
+combinations, full grids, the 24 route directions and 72 flyover shots.
+They also check split-screen cameras, ghost imports, achievements, mobile
+layouts, update prompts and the suspension at the road edge. Online tests
+use a temporary loopback server. Two full races cover spectators, dropouts,
+results and rematches. Those races run in parallel on GitHub and take about
+seven minutes together when run sequentially on one computer.
+
+To reproduce one Actions job, run only its group. Each invocation imports
+and bakes its own project, so use separate checkouts if running several at
+once.
+
+```sh
+python tools/project.py matrix
+python tools/project.py check --group server --race
+python tools/project.py check --group solo-2
+python tools/project.py check --group spectating
+```
+
+Use `SLIMMY_BOT_MATRIX=1 go -C server test -count=1 -cover ./...` in a
+POSIX shell for the additional coverage pass and bot scenarios. In PowerShell
+set `$env:SLIMMY_BOT_MATRIX = "1"` before the command and remove it when
+finished. Point `GODOT_BIN` at the matching Godot build for parity checks.
 
 Run `node --test tests/web_motion.mjs` with Node.js 20+ to check browser
 motion permissions, rotation and stale readings without a phone. This test
@@ -84,18 +102,40 @@ editor assistant and its debugger have been stripped.
 
 ## GitHub Releases
 
-[Game and server](../.github/workflows/ci.yml) runs the checks with Go race
-detection and exercises the exported Web build through a local proxy on pull
-requests, pushes to main, version tags and manual runs. Non-tag runs retain
-the Web artifact for seven days. Main builds all packages. A manual run also
-retains those packages as an Actions artifact for two days.
+[Game and server](../.github/workflows/ci.yml) checks pull requests, pushes
+to `main`, version tags and manual runs. In one branch, the source checks
+verify both generated track files, run the Python and Web motion tests
+and read the test groups from [the project helper](../tools/project.py).
+These ten jobs can then run at the same time.
+
+| Group | Main checks |
+| --- | --- |
+| `server` | Go formatting, vet, race detection, Godot parity, then coverage with the full bot matrix |
+| `client` | Game launch, controls, garage, settings, updates, replays, local play and UI |
+| `roads` | Surface continuity, scenery, landings and camera clearance |
+| `solo-1`, `solo-2`, `solo-3` | 56 car and circuit pairings per job, plus full grid checks |
+| `lobby`, `party` | Classic and shared rooms, voting, late joins, radio, series and reconnects |
+| `race`, `spectating` | Real-time multiplayer runs against separate local servers |
+
+In parallel the [Godot setup script](../.github/scripts/godot.sh) verifies
+one template archive and splits it by platform. Web, Windows, Linux,
+macOS and Android build independently. A pull request builds Web only.
+Web checks include the local Compose proxy, its headers and a multiplayer
+connection through it. Pushes and manual runs also check the Linux launch,
+Android signature and all seven release packages.
+
+The stable `verify` check requires the complete test matrix and all expected
+builds, including the package job when applicable. A newer push can cancel
+an older run on the same branch. Tag runs finish independently. The Web
+artifact remains available for seven days. A manual run also keeps the
+release bundle for two days.
 
 For a local rehearsal, export Web, Windows, Linux, macOS and Android as above.
 Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
-python -m unittest discover -s tools -p test_release.py
-python tools/release.py v0.4.1
+python -m unittest discover -s tools -p 'test_*.py'
+python tools/release.py v0.5.0
 ```
 
 The packager checks the exported game data, version and empty public server
@@ -104,7 +144,7 @@ setting, then builds both Linux servers and writes the archives with
 `sha256sum --check SHA256SUMS.txt` or use `Get-FileHash` on Windows.
 
 Add release notes in `docs/releases/vX.Y.Z.md` for the exact tag, following
-the [v0.4.0 example](releases/v0.4.0.md). If that file is absent, the workflow
+the [v0.5.0 example](releases/v0.5.0.md). If that file is absent, the workflow
 asks GitHub to generate the notes.
 
 To publish, update `config/version` in `project.godot` and increment the
@@ -114,9 +154,9 @@ match the game version. The workflow rebuilds and verifies the packages.
 Only the final job has write permission and creates a GitHub Release. No
 server is deployed. Clients and servers must use the same release.
 
-The trailer, course tour, stereo demo and soundtrack sampler are optional
-release attachments. They stay out of client packages and Git history.
-Verify those four downloads with `MEDIA-SHA256SUMS.txt`. Keep the game
+The complete trailer, update trailer, circuit tour, stereo demo, soundtrack
+sampler and example ghost are optional attachments. They stay out of client
+packages and Git history. Verify them with `MEDIA-SHA256SUMS.txt`. Keep the game
 and server archives under the separate `SHA256SUMS.txt` generated by CI.
 The README links to specific release assets. When changing a download
 target, check that the exact filename exists on that tag.
@@ -180,7 +220,14 @@ No team ID or certificates are bundled here.
    the standings change. Check ping, adaptive and fixed races, spectator
    controls, reconnect handoffs and host changes. Return to the same room,
    change car and circuit, and check Last race before starting the rematch.
-5. Verify public HTTPS and WSS on a staging hostname before sharing a release.
+5. Start a Grand Prix and check points through a rematch and a host change.
+   Try Hot Swap in a trio, a private crew call, a spectator who joins late,
+   and a gap on each reverse route. Confirm the ghost target remains below
+   the mirror on a phone. Export and import a full replay on another device.
+6. Check the exported game's update prompt against a controlled version.
+   Test offline startup, reminder on the next launch, skipping one version,
+   and the manual check. Validate HTTPS and WSS separately when staging a
+   public server.
 
 ## Regenerate source assets
 
@@ -195,6 +242,6 @@ No team ID or certificates are bundled here.
 - `python tools/compose.py` regenerates the original audio bank with NumPy,
   SciPy and FFmpeg installed. Use `python tools/compose.py --vehicles-only`
   to regenerate the 14 engine and horn pairs or `--music-only` for the
-  menu and ten circuit themes. The rendered audio is tracked.
+  menu and twelve circuit themes. The rendered audio is tracked.
 - `godot --path . --script tools/render_boot.gd` regenerates the startup PNG
   from the game's logo and mascot. Use a graphical Godot process.

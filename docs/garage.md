@@ -1,11 +1,45 @@
 # In the garage
 
-[Game overview](../README.md) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
+[Game overview](../README.md) · [All 14 cars](#all-fourteen-cars) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
 
-Pick a car in **Garage**, try the nine paint colors and tap **Rev engine** or
-**Test horn**. The first seat chooses the car and its paint for the whole crew.
+Give the tiny Mino a tow truck’s horn. Put your slime in shades. Leave a
+trail of pink smoke so your friends know exactly who nudged them off the road.
 
-![The lime Mino 1001 with the paint picker and five tuning bars](media/garage.jpg)
+## Customize your ride
+
+Open **Garage**, pick a car and try the nine paint colors. Tap **Rev engine**
+or **Test horn** to hear it. In a shared car, the crew captain picks the
+model, paint and style for everyone.
+
+Open **Customize** to try a new look. **Save style** remembers it for that
+model on this device. Choose **Use this car** when you’re ready to race.
+
+| **Body** · Waves, a star and No. 35 | **Slime** · Crown and round glasses |
+| :---: | :---: |
+| [![A yellow Nassin GRT with the Waves livery, star decal and race number 35](media/garage-style-v05.jpg)](media/garage-style-v05.jpg) | [![The smiling green co-driver trying on a crown and round glasses](media/garage-slime-v05.jpg)](media/garage-slime-v05.jpg) |
+
+- **Body** lets you mix a livery, decal and race number from 1 to 99. Try
+  one of five animated designs, then drag the car to check both doors.
+- **Slime** has 128 combinations of hats, faces and glasses. Press
+  **Try a tumble** to see how your co-driver handles a crash.
+- **Effects** lets you choose smoke and skid colors separately and borrow
+  any car’s horn. Turn on **Settings → Display → Tire effects** to see
+  your colors on the road.
+
+## Earn your crown
+
+Win a race against at least one rival to unlock the crown. Finish without
+using Recover for the Bloom decal, or rack up 1,000 drift points for the
+Hearts face. All **12 rewards** are cosmetic. You can try them on before
+you earn them.
+
+| **Effects** · Guava smoke and Lagoon skid marks | **Career** · See what to chase next |
+| :---: | :---: |
+| [![The Nassin GRT spinning its rear tires with pink smoke and the Blitza Quicklap horn selected](media/garage-effects-v05.jpg)](media/garage-effects-v05.jpg) | [![An example Career profile with eight of twelve rewards earned and the Bloom decal still locked](media/garage-rewards-v05.jpg)](media/garage-rewards-v05.jpg) |
+
+In **Garage → Career**, check **Unlocks** for each goal. **Stats** tracks
+your wins, longest slide, airtime and even how often you honk. **History**
+keeps your last 40 results on this device.
 
 ## Picking your first car
 
@@ -47,9 +81,11 @@ gain it downhill. A long descent can take you past the listed speed.
 Solo rivals match your base acceleration and top speed. In online rooms
 each car starts with its own settings. Time trials keep the base tuning.
 
-## The eight newcomers
+## The class of v0.4.0
 
-![Front views of all eight new models alongside their names and top speeds](media/garage-v04.png)
+![Eight models introduced in v0.4.0 with their names and top speeds](media/garage-v04.png)
+
+[See the lime Mino 1001 in the original garage](media/garage.jpg)
 
 ## Listen to the cars in stereo
 
@@ -57,5 +93,5 @@ Put on headphones and turn on the sound to follow each car as it passes.
 
 https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
 
-[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.4.1/Stereo-v0.4.1.mp4) ·
+[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.5.0/Stereo-v0.5.0.mp4) ·
 [Race rules](play.md#race-rules) · [Watch the trailer](../README.md#watch-the-trailer)

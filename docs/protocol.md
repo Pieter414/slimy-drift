@@ -41,7 +41,9 @@ values and unsupported versions. Send one of these opening messages within
   Cosmetics never affect driving stats.
 - A lobby `join` always gets a racing seat. On an active grid or results
   screen, `watch:true` joins as a spectator if a new seat is available.
-  Without that opt-in the server returns `race_active`.
+  The game's Join button sends this flag automatically. Without that opt-in
+  the server returns `race_active`. A fresh join never recovers a reserved
+  seat. Only `resume` with the original private token can do that.
 - A successful opening returns a private `welcome`, then a `room` snapshot.
   An ongoing race also sends a `race` snapshot. Wait for the room before
   enabling actions. Treat the opaque token as a bearer credential. Keep it
@@ -123,6 +125,11 @@ spaces left after forming human teams, up to ten cars total. The optional
 `grid` array is the actual bot roster available in setup and throughout
 the race. Its entries have `id` (21–29), `name`, `car`, `paint` and `style`.
 Bots occupy no human seat, send no commands and have no entry in `acks`.
+For example, four people in Pairs with `bots = 9` get two human cars and
+eight bots. Switching to Classic in setup produces four human cars and
+six bots. The requested value remains nine. After the grid forms, a
+disconnect, rejoin or spectator arrival cannot add, replace or remove a
+bot. The server recalculates the available bot slots on rematch.
 The [server pilot](../server/pilot.go) uses normal controls, car physics
 and checkpoint rules. The three `level` values are Chill (0), Quick (1,
 the default) and Wild (2). Wild can steer toward passing rivals for contact.
@@ -477,6 +484,10 @@ stay in the roster even while offline. Distribute missing actions in ascending
 bit order, cycling through connected teammates in ascending seat order.
 Restore the current role masks when everyone returns. Newly acquired actions
 require fresh input. With nobody online the car slows and skips car contacts.
+An offline captain's ID still identifies the car. Its model, paint and style
+stay fixed. Hot Swap continues rotating the base roles on schedule, then
+redistributes any offline members' actions. A returning member takes the
+current role, even if a lap ended during their absence.
 The clock keeps running. Send `resume` on a new socket
 using the last welcome token. A valid token also permits takeover while the
 old socket still appears live. The old socket receives close code 4001.
@@ -499,11 +510,13 @@ Discard pending prediction on disconnect. Replay an unconfirmed garage choice
 only if that seat returns to the lobby with a different selection.
 
 An explicit `leave` or expired reservation removes the token. During a race,
-the roster keeps the departed driver's name, car, paint and final stats through
-results. An unfinished car receives a DNF only after its last connected or
-reserved seat leaves or expires. The server removes an empty room
-once no connected or reserved seats remain. Rooms and tokens exist only in
-memory and disappear on server restart.
+the roster keeps the departed driver's name, car, paint, style and final
+stats through results. A departure causes an unfinished car to receive a DNF
+only after its last connected or reserved seat leaves or expires. A spectator
+who sends `leave` frees their slot immediately. A network drop still reserves
+it for 30 seconds. The server removes an empty room once no connected or
+reserved seats remain. Rooms and tokens exist only in memory and disappear
+on server restart.
 
 ## Errors and connection limits
 
@@ -548,6 +561,14 @@ without a JSON error. Never auto-resume a replaced session.
 | Outgoing messages | Each client has a 64-message queue and a five-second write deadline. Keep polling while connected. |
 | Heartbeat | The server sends a WebSocket ping every 15 seconds and allows eight seconds for the pong. No application heartbeat is required. |
 
+The client bounds its inbound WebSocket buffer to 1 MiB and 256 packets.
+When several consecutive race snapshots accumulate between polls, it
+applies the latest one before processing the next control or room message.
+Room changes, calls and horns keep their order. The server limits the
+number of network address rate-limit entries to `max(256, MAX_CONNECTIONS × 4)`.
+It sweeps entries with no active socket more than a minute after their
+last connection attempt.
+
 ## Check protocol changes
 
 Keep the [Go decoder](../server/protocol.go), [Godot validator](../client/network/lobby_protocol.gd)
@@ -556,6 +577,9 @@ the project, run `go -C server test ./...` with `GODOT_BIN` pointing to the
 Godot console executable to include [handling parity](../server/parity_test.go).
 The [full-room test](../server/full_room_test.go) opens 20 local WebSockets,
 checks mode limits, assigns teams and exercises a simultaneous departure.
+Use `python tools/project.py check --group party` for two real loopback
+scenarios covering bots, shared crews, a spectator reconnect and promotion
+to the next grid. The command starts and stops its own local server.
 Run `SLIMMY_BOT_MATRIX=1 go -C server test -count=1 -run '^TestBotMatrix$' ./...`
 for the optional [bot suite](../server/pilot_test.go). It drives each model
 on every course, both directions and both starting lanes, then samples

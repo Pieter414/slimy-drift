@@ -6,6 +6,21 @@ the same hostname in **Play online**. No hostname is selected in this repo.
 The examples below are a runbook for a future deployment. GitHub Actions
 and the local test commands do not connect to a VPS.
 
+## Upgrade to 0.5.0
+
+Use **protocol 5** on the server and every racing client. Mixed versions can
+fail with `version_mismatch` or `invalid_message` if an older server receives
+new fields. Plan the switch between events. Restarting the server discards
+all rooms, reservations and Grand Prix standings. Keep the previous server
+binary and browser export together for rollback. After the upgrade, reload
+open browser tabs and update native installs before trying to resume play.
+
+The Go executable embeds the car catalog and both circuit directions.
+Build clients and server from the same commit. Check older `ROOM_CAPACITY`
+overrides before inviting a full room. No extra database, asset service or
+WebSocket endpoint is required for bots, spectators or championships.
+[Replay files](replays.md) stay on players' devices unless shared.
+
 ## Try the stack locally
 
 ```sh
@@ -21,6 +36,15 @@ room and join by code. The optional `web` profile serves the export with
 [Nginx](../deploy/nginx/local.conf). Its upstream uses the Compose service
 name. Both published ports bind only to 127.0.0.1. Stop this environment with
 `docker compose --profile web down`.
+
+For a focused preflight, run `python tools/project.py check --group party`
+with the Godot console executable on `PATH` or set in `GODOT_BIN`. It uses
+a temporary loopback service and checks shared controls, a bot opponent,
+championship scoring, late spectator admission, reconnect and rematch.
+To exercise the proxy manually, start a Pairs lobby with two people and a
+bot. Have a third person use the same code during the race. Verify that the
+spectator can watch without taking the wheel, then enter setup when the
+host returns the group to the room.
 
 ## Public hostname and TLS
 
@@ -75,9 +99,9 @@ uses process environment variables. It does not parse `.env` itself.
 | `HOST_PORT` | 8787 | Compose host loopback port. Match the Nginx upstream when changing it. |
 | `WEB_PORT` | 8080 | Loopback browser preview only. |
 | `LISTEN_ADDR` | `127.0.0.1:8787` | Direct Go listener. The container uses `:8787` internally. |
-| `ROOM_CAPACITY` | 20 | Maximum seats per room, from 2 to 20. Classic caps at 10. Pairs and Trios can use all 20 seats. |
-| `MAX_ROOMS` | 128 | In-memory room limit. |
-| `MAX_CONNECTIONS` | 512 | Concurrent connection limit. |
+| `ROOM_CAPACITY` | 20 | Maximum human seats per room, from 2 to 20. Classic caps at 10. Pairs and Trios can use all 20 seats. Spectators and disconnected reservations count toward this limit. |
+| `MAX_ROOMS` | 128 | In-memory room limit, from 1 to 65536. |
+| `MAX_CONNECTIONS` | 512 | Concurrent socket limit, from 1 to 65536. Leave spare slots for reconnects. |
 | `ALLOWED_ORIGINS` | empty | Same-origin browser handshake by default. Set exact comma-separated HTTP(S) origins, without a path, wildcard or trailing slash. |
 | `TRUST_PROXY` | false | Accept replacement headers only from an immediate private or loopback peer. |
 
@@ -92,10 +116,7 @@ loopback address. A browser release requires HTTPS outside loopback.
 Export through `python tools/project.py export Web` to include the landscape
 launcher. Allow the page to load its own frame. The example proxy sets
 `X-Frame-Options: SAMEORIGIN`. If adding a content security policy, keep
-`frame-ancestors 'self'` and allow same-origin frames. Serve the matching
-client and server together. Protocol v4 adds the synchronized flyover, larger
-rooms and recovery counts. A v3 client cannot join a v4 server. For upgrades
-check any older `ROOM_CAPACITY` override before inviting more than eight people.
+`frame-ancestors 'self'` and allow same-origin frames.
 
 The optional Gyro layout reads device motion on the phone. Serve the game
 over HTTPS or loopback. If you set a `Permissions-Policy`, allow
@@ -115,10 +136,18 @@ Each operation advances 1, 8 or 64 full Pairs rooms by 50 ms. Each room
 contains 20 seats sharing 10 cars. The benchmark includes
 three physics steps, encoding the snapshot and queueing it for every driver.
 Compare `ns/op` with that 50,000,000 ns budget. The `payload-MB/s` column counts
-total outbound game data per simulated second across all rooms. A local run
-used roughly 1.84 MB/s for one full Pairs room. Allow extra capacity for incoming
-controls, framing, TLS, network latency and the Web download. Those costs are
-outside this benchmark. Test with real clients before setting connection limits.
+total outbound game data per simulated second across all rooms. A local
+protocol 5 run used roughly 1.83 MB/s for one full Pairs room. The 64-room
+case exercises 1,280 simulated seats and bypasses socket admission limits.
+Allow extra capacity for incoming controls, framing, TLS, network latency
+and the Web download. Those costs are outside this benchmark. Test with real
+clients before setting connection limits.
+
+Bots use server CPU and take vehicle slots without opening sockets. A
+single person can start a ten-car Classic race against nine bots. Include
+that case in capacity tests alongside full human rooms. Spectators use a
+socket and receive the same 20 Hz snapshots as drivers. A room can never
+exceed ten cars, even when a group joins between rounds.
 
 ## Operation and recovery
 
@@ -131,10 +160,14 @@ outside this benchmark. Test with real clients before setting connection limits.
   The Compose resource caps are starting limits. Load test the target host
   before promising a player capacity.
 - Share codes privately. There are no user accounts or permanent identities.
-  Anyone with a code can join an open lobby up to its capacity. Tokens are
-  connection credentials. Keep them in memory and out of logs.
+  Anyone with a code and an available seat can join setup or watch a running
+  race, including results. A spectator can become host if every racer goes
+  offline. Tokens are connection credentials. Keep them in memory and out of
+  logs and URLs.
 - One process owns all rooms. A short network interruption reserves a seat for
-  30 seconds. **Restarting the process ends all rooms**. Avoid multiple replicas
+  30 seconds after disconnect. A returning player can use the active client's
+  in-memory token. Reopening the app with just the invite code requests a
+  new seat. **Restarting the process ends all rooms**. Avoid multiple replicas
   behind a load balancer until room routing and shared state are designed.
 - Schedule upgrades between games. Keep the last tested source revision, Web
   directory and environment settings. On a regression, rebuild the previous
