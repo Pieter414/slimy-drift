@@ -1,14 +1,17 @@
 # Watch Slimmy Drift
 
-[**Start with Wrong Way!**](#wrong-way) or [play the first nine minutes](../README.md#full-trailer)
-and continue here. Turn on the sound for individual engines, horns and
-original music. The complete edit runs **13m 18s**. All 144 chapters from
-the previous cut play before the 64 new chapters.
+**[Play Trust Issues](#trust-issues)** · [Watch from the beginning](../README.md#full-trailer) ·
+[Get the game](../README.md#start-playing)
 
-[Download Wrong Way! (900p MP4, 239 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Wrong-Way-v0.7.0.mp4) ·
-[Download all 208 chapters (900p MP4, 942 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Trailer-v0.7.0.mp4) ·
-[Media checksums](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/MEDIA-SHA256SUMS.txt)
+Turn on the sound to hear every engine and horn. Watch the six new
+clips here on GitHub or download one continuous film. The **18m 38s**
+edition keeps all 208 previous chapters in order and adds 105 more.
 
+[Download Trust Issues (900p MP4, 278 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Trust-Issues-v0.8.0.mp4) ·
+[Download all 313 chapters (900p MP4, 1.22 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Trailer-v0.8.0.mp4) ·
+[Media checksums](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/MEDIA-SHA256SUMS.txt)
+
+[Wrong Way!](#wrong-way) ·
 [No Insurance](#no-insurance) ·
 [Friendship Destroyer](#friendship-destroyer) ·
 [Original trailer](#original-trailer) ·
@@ -16,6 +19,106 @@ the previous cut play before the 64 new chapters.
 [Crews and garage](#crews-and-garage) ·
 [Platforms and controls](#platforms-and-controls) ·
 [Race guide](#race-guide)
+
+## Trust Issues
+
+**5m 20s · v0.8.0**. The driver can’t see the jump. The navigator can’t
+talk to the driver. The messenger just honked.
+
+[Crews](#trust-fall) · [Events](#ten-new-events) · [Disasters](#race-director) ·
+[Cars](#twenty-new-rides) · [Maps](#twelve-master-circuits) · [Friends and replays](#friends-and-replay-studio)
+
+### Trust Fall
+
+**1 · 44 seconds.** Search for a rule in the [Field guide](../README.md#field-guide).
+At 0:14 the car changes hands. Follow the same turn through all three
+screens in **Broken Telephone** at 0:17. At 0:26 the mechanic takes over
+the gearbox, then the passenger gets the camera. Compare badges and
+see the bill for the night.
+
+https://github.com/user-attachments/assets/eecc1cce-9664-4a29-be48-611bb1a3a0e2
+
+[Set up a crew](play.md#crew-challenges) · [Read the friendship report](play.md#read-the-results)
+
+### Ten new events
+
+**2 · 42 seconds.** Two cars jump on a chain at 0:04. Collect passengers
+in an angkot, dodge last lap’s ghosts and arm a trap. Split the steering
+at 0:16, fight for the crown, haul a load and hunt a bounty. At 0:28
+everyone has to outrun the boss. Finish with a championship where
+damage survives the finish line and a look at the knockout bracket.
+
+https://github.com/user-attachments/assets/1d1e88cc-c939-4f21-acc0-e47a81862691
+
+[Choose by group size and objective](events8.md) · [Build a GP](play.md#run-a-grand-prix)
+
+### Race Director
+
+**3 · 46 seconds.** A spectator picks the next disaster. Watch all eight,
+starting with two dinosaurs at 0:07. A fridge lands at 0:13 and the bridge
+fails at 0:16. At 0:31 pick a winner, then tow a driver, refuel in a
+volcano and find out which way the wind is blowing.
+
+https://github.com/user-attachments/assets/0b326e5f-793a-49b6-9f70-c1042df62b2d
+
+[Check costs and warnings](play.md#spectator-picks-and-race-director) ·
+[Learn the pit rules](mechanics.md#damage-and-pit-stops)
+
+### Twenty new rides
+
+**4 · 1m 05s.** Hear every new engine and horn. Start with Truk Oleng,
+watch the pedals on Becak Racing and wait for the flying carpet at
+0:38. At 0:48 a few drivers try a shortcut through the scenery. Catch
+the flying slime at 0:58, then go inside the car.
+
+https://github.com/user-attachments/assets/b03dc469-1193-4575-82f0-38e4e1e6cf4e
+
+[Compare all 60 vehicles](garage.md#all-60-cars) · [Look closer](garage.md#watch-the-details)
+
+### Twelve master circuits
+
+**5 · 1m 02s.** Fly from Puncak to a flooded Jakarta, past a night
+market and over Bromo. Hear the switch to Bolivia at 0:22. Leave Venice
+for Antarctic ice, the inside of a volcano, a grocery store and a slime.
+At 0:40 see how mud, floods and sand change the racing line. At 0:49
+two builders start working on the same circuit.
+
+https://github.com/user-attachments/assets/48cbcbd1-24d7-425b-82d3-2d0594392f94
+
+[Find every route and song](circuits.md#music-and-scenery) · [Build a track together](circuits.md#build-together)
+
+### Friends and Replay Studio
+
+**6 · 1m 01s.** Follow a party, visit a club and get back on track after
+a dropped connection. At 0:24 test a controller or a new touch layout.
+At 0:32 rewind an impact and take the wheel. Compare both drivers, cut
+a vertical highlight and make a card to send to a friend.
+
+https://github.com/user-attachments/assets/8c04a785-7816-4720-bea1-8e88dbfff2e4
+
+[Invite friends](play.md#friends-clubs-and-chat) · [Set up controls](controls.md) ·
+[Try What If?](replays.md#try-a-different-line) · [Export with stereo sound](replays.md#export-a-clip)
+
+### Jump to a chapter
+
+| Scene | In Trust Issues | In the complete film |
+| --- | ---: | ---: |
+| Incoming delivery | 0:00 | 13:18 |
+| Search the Field guide | 0:06 | 13:24 |
+| Crew challenges | 0:14 | 13:32 |
+| Friendship report | 0:36 | 13:54 |
+| Event picker | 0:44 | 14:02 |
+| Plan a mixed GP | 1:18 | 14:36 |
+| Race Director | 1:26 | 14:44 |
+| Tow, fuel, blowouts and crosswinds | 2:00 | 15:18 |
+| The new garage | 2:12 | 15:30 |
+| Breakable scenery | 3:00 | 16:18 |
+| Master circuits | 3:17 | 16:35 |
+| Mud, water and sand | 3:57 | 17:15 |
+| Live workshop | 4:06 | 17:24 |
+| Friends and clubs | 4:19 | 17:37 |
+| Controller and touch setup | 4:43 | 18:01 |
+| What If? and Replay Studio | 4:51 | 18:09 |
 
 ## Wrong Way
 
@@ -59,8 +162,9 @@ https://github.com/user-attachments/assets/19081f0d-d826-4767-9e39-80ffa55408bc
 | 3:29 | 12:47 | Get behind the wheel, practice a bend and back up a save |
 | 3:42 | 13:00 | Set a camera path, light a photo and frame a vertical clip |
 
+[Download Wrong Way! (900p MP4, 239 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Wrong-Way-v0.7.0.mp4) ·
 [Try a blind crew](play.md#blind-pairs-and-trios) ·
-[Meet all 40 vehicles](garage.md#all-40-cars) ·
+[Meet all 60 vehicles](garage.md#all-60-cars) ·
 [See the expert tracks](circuits.md#ten-expert-circuits) ·
 [Make your own clip](replays.md#replay-studio)
 
@@ -158,8 +262,8 @@ the expressway at 1:04.
 
 https://github.com/user-attachments/assets/9419b64f-58e1-4568-a2de-e6f91ee94b02
 
-[Compare all 40 cars](garage.md) ·
-[Explore all 28 circuits](circuits.md)
+[Compare all 60 cars](garage.md) ·
+[Explore all 40 circuits](circuits.md)
 
 ## Crews and garage
 
@@ -198,7 +302,9 @@ tilt to show the centering control. The update clips use sample drivers,
 local connections and scripted inputs. The proximity voice example uses
 a generated signal. The two downloadable laps use the in-game autopilot.
 
-The new chapter uses local test rooms, sample profiles, scripted races
+Trust Issues uses local test rooms, sample profiles, scripted races
 and a staged opening and closing shot. The dashboard, room pages and
 role-specific views are captured in Godot. The trailer adds music, sound
-effects and titles during editing. Studio exports in the game are silent.
+effects and titles during editing. In v0.8.0, Replay Studio can render
+engine, horn, skid and impact sounds. Music and conversations stay out
+of the exported video.

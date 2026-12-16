@@ -9,19 +9,39 @@ recordings.
 Can you outrun an office chair on an icy Alpine pass? Pick either
 **recorded autopilot run** below. Each driver completed one lap with
 five jumps, no modifiers and zero recoveries. Nia's file is the original
-v0.5.0 recording. Both laps are included in v0.7.0.
+v0.5.0 recording. Both laps are included in v0.8.0.
 
 | **Bean on Swiss Cheese** | **Nia on Aurora Fjord** |
 | :---: | :---: |
 | [![Bean's ghost on the alpine route](media/bean-v06.jpg)](media/bean-v06.jpg) | [![Nia’s ghost crosses the first gap](media/nia-v05.jpg)](media/nia-v05.jpg) |
 | Chairman GT · **4:18.698** | Nassin GRT · **4:16.267** |
-| [Download Bean’s ghost (130 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Bean-Swiss-Cheese-v0.7.0.sdr) | [Download Nia’s ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Nia-Aurora-Fjord-v0.7.0.sdr) |
+| [Download Bean’s ghost (130 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Bean-Swiss-Cheese-v0.8.0.sdr) | [Download Nia’s ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Nia-Aurora-Fjord-v0.8.0.sdr) |
 
-In v0.7.0, open **Replays → Import → Choose .sdr file** and select the
+In v0.8.0, open **Replays → Import → Choose .sdr file** and select the
 download. Choose **Ghost race**, select the driver, pick your car and
 press **Race ghost**. A card under the camera controls shows the target
 time throughout the lap. Try the two narrow shortcuts on Swiss Cheese.
 The ghost can't knock you off the bridge.
+
+## Rescue the night bus
+
+[Download Sari’s race at Pasar Malam (1.67 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Sari-Pasar-Malam-v0.8.0.sdr).
+This five-car race uses the built-in drivers, seven jumps and no extra
+rules. Sari’s **Truk Oleng** finished in **4:27.000** without a recovery.
+All five drivers finished, so any of them can be your ghost.
+
+1. Import the file as above. For the biggest hit, choose **Watch replay**.
+2. Select **Pudding** in the Tranz Jakarto. In [Replay Studio](replays.md#inspect-a-hit),
+   go to **Hits** and choose **Hit ›** from the start of the recording.
+   The first incident is at **0:14.100**. Use **Compare** to see another
+   driver at the same time.
+3. Choose **Hits → What If?**. You take the wheel at **0:09.100**, five
+   seconds earlier. See if you can save the bus without changing the
+   original race. Choose **Retry** for another attempt.
+
+| **Find the first hit** | **Take the wheel five seconds earlier** |
+| :---: | :---: |
+| ![Replay Studio pauses at Pudding’s front left impact](media/night-bus-v08.jpg) | ![The bus, a cargo truck and a fridge approach the bend in What If mode](media/night-bus-try-v08.jpg) |
 
 ## Save and share a race
 
@@ -51,9 +71,9 @@ you off course. Starting uses the selected car in your garage too.
 Ghost races need a recording that starts within 0.2 seconds of the
 green light and includes a finisher. Late spectator recordings, races
 without finishers, **Sudden Death** and **Random Garage** are watch-only.
-Use [Replay Studio](replays.md#replay-studio) for photos, camera paths
-and silent desktop AVI clips. Share the original replay to keep in-game
-sound and let a friend change the view.
+Use [Replay Studio](replays.md#replay-studio) for photos, highlight cards,
+camera paths and stereo desktop AVI clips. Share the original replay to
+let a friend change the view or drive a What If? take.
 Watch **Highlights** on the results screen for the biggest hit or jump,
 a tumble off the road or a photo finish. [See the replay controls](play.md#save-and-share-a-replay).
 
@@ -76,7 +96,7 @@ button. Browser clipboard access may require HTTPS and permission.
 ## Storage and troubleshooting
 
 - The library holds **24 replays or 96 MiB**, whichever fills first. Each
-  recording can be up to 8 MiB. The game never removes an older replay
+  recording can be up to 16 MiB. The game never removes an older replay
   to make room.
 - To free space, export anything you want to keep. Select **Delete**,
   then **Delete forever**. **Keep replay** cancels. Deletion affects the
@@ -84,8 +104,8 @@ button. Browser clipboard access may require HTTPS and permission.
 - A damaged file or a changed circuit or car catalog can make a replay
   unreadable. Check that both players use the same release and ask for
   a fresh export. Only import files from people you trust.
-- v0.6.0 can play v0.5.0 files from the original 12 circuits. New exports
-  use the updated format, even when you export a classic lap. Keep the
+- v0.8.0 can play earlier recordings from their original circuits. New
+  exports use SDR4, even when you export a classic lap. Keep the
   original file if you also play on an older version.
 - Profile backups and replays travel separately. To bring your garage,
   times and settings to another device, [move your save](play.md#move-your-save).

@@ -1,10 +1,10 @@
 # Circuit guide
 
-[Ten expert circuits](#ten-expert-circuits) · [Racing both ways](#racing-both-ways) · [Compare all 28](#compare-the-routes) · [Build a track](#track-workshop) · [Soundtrack](#music-and-scenery)
+[Twelve master circuits](#twelve-master-circuits) · [Ten expert circuits](#ten-expert-circuits) · [Racing both ways](#racing-both-ways) · [Compare all 40](#compare-the-routes) · [Build a track](#track-workshop) · [Soundtrack](#music-and-scenery)
 
-[![A 15-second flight over the ten new circuits from Himalayan Divorce to Dino Stampede](media/circuits-v07.webp)](trailer.md#wrong-way)
+[![An 18-second tour from Puncak Panic to Slime’s Digestive System](media/circuits-v08.webp)](media/circuits-v08.webp)
 
-Watch [Wrong Way](trailer.md#wrong-way) with sound or
+Watch the [twelve new circuits with sound](trailer.md#twelve-master-circuits) or
 [fly over the original 18 circuits](#watch-the-circuit-tour).
 
 **First time on ice?** Learn to catch a slide on the wide turns of
@@ -12,7 +12,42 @@ Tidepool Bay. For a bumper fight, try Bali Breakers and its 17 turns
 sharper than a right angle. For a game of chicken with a train, bring
 a friend to Swiss Cheese.
 
+## Twelve master circuits
+
+Each lap covers about 2.7 km, with **seven jumps, two narrow shortcuts,
+six timed hazards and at least 25 turns sharper than 90°**. Learn the route
+in a time trial. Add a rival to bring the crossings, collapsing decks and
+local road conditions to life.
+
+Flooded strips rise and fall over 20 seconds. A light car at speed slides
+furthest when the water is high. Mud adds drag and sticks to the tyres after
+you leave it. Sand slows the car more gently. Pick a surface in Race Rules
+to replace the local patches on any track. Pick several and they alternate
+around the course. Checkpoint rings and ramp approaches stay clear.
+
+| **Puncak Panic** | **Jakarta Banjir** |
+| :---: | :---: |
+| [![A glider and a steaming cup above rows of tea](../client/world/previews/puncak.png)](../client/world/previews/puncak.png) | [![A giant duck and delivery boats in a flooded city](media/banjir-v08.png)](media/banjir-v08.png) |
+| Catch your slide before the tea trucks arrive. Look for dark mud between the turns and give yourself room to brake in the mist. | A miniature flotilla crosses the boulevard as the water rises. Brake before the blue strips, then wait for the drawbridge signal. |
+| **Kelok 9 Nightmare** | **Pasar Malam** |
+| [![Suspension bridge and a horned roof over a river valley](../client/world/previews/kelok.png)](../client/world/previews/kelok.png) | [![A glowing Ferris wheel, fireworks and a street market](media/pasar-v08.png)](media/pasar-v08.png) |
+| Follow your ring through the stacked flyovers. Landslides and a falling bridge interrupt a lap with 27 bends tighter than a right angle. | Dodge food carts, rolling fruit and two spinning bundles of candy. Watch the road when the fireworks start. |
+| **Bromo Breakdown** | **Toll Road Mudik** |
+| [![A temple beside an erupting volcano](../client/world/previews/bromo.png)](../client/world/previews/bromo.png) | [![Overloaded family van and holiday traffic](../client/world/previews/mudik.png)](../client/world/previews/mudik.png) |
+| Loose sand slows the climb. Keep some speed in reserve for the collapsing deck and watch the ash for four rolling lava bombs. | Cars stacked with luggage and longer coaches cross at six points. Count to three before you challenge a convoy. |
+| **Death Road Bolivia** | **Venice Disaster** |
+| [![A waterfall and cliff road above a deep valley](../client/world/previews/bolivia.png)](../client/world/previews/bolivia.png) | [![A bell tower and gondolas at sunset](../client/world/previews/venice.png)](../client/world/previews/venice.png) |
+| Thread the narrowest road in the game. Straighten up before the mud and leave the llamas enough room to cross. | A drawbridge lifts over the canal. Take the kicker at speed or wait for it to close. Watch for gondolas when the road floods. |
+| **Antarctic Meltdown** | **Inside the Volcano** |
+| [![A penguin with a scarf on a drifting ice floe](media/antarctic-v08.png)](media/antarctic-v08.png) | [![Angry volcano in a chamber full of lava](media/volcano-v08.png)](media/volcano-v08.png) |
+| Penguins drift right across the racing line. Follow the bridge lights before the ice breaks apart. | Lava surges below the tunnels. Leave space for rolling volcanic rocks, then keep enough momentum to clear a collapsing deck. |
+| **Mega Grocery Store** | **Slime's Digestive System** |
+| [![A rolling checkout belt, tall milk carton and shopping trolley](../client/world/previews/grocery.png)](../client/world/previews/grocery.png) | [![A toothy slime at the entrance to a glowing tunnel](../client/world/previews/stomach.png)](../client/world/previews/stomach.png) |
+| Shopping carts cross the aisles. Spilled milk feels like a flood, so ease off before you pass between the spinning cans. | Drive into the mouth and through pulsing tunnels. Green digestive juice steals grip, and the microbes have right of way. |
+
 ## Ten expert circuits
+
+[![A 15-second flight over the ten expert circuits from Himalayan Divorce to Dino Stampede](media/circuits-v07.webp)](trailer.md#wrong-way)
 
 Pick any of these for six open gaps, two shortcut decks and five moving
 hazards per lap. Each jump has a separate recovery ring. Learn the line in
@@ -78,6 +113,9 @@ to go out. At red and white X signs, look both ways for moving obstacles.
 
 ## Watch the circuit tour
 
+Watch the [twelve newest circuits](trailer.md#twelve-master-circuits)
+or [the previous ten](trailer.md#wrong-way). Each has its own theme.
+
 [![The drone approaches the starting grid on Midnight Bayshore](media/bayshore.png)](media/bayshore.png)
 
 Watch the first 18 circuits with their songs below. Jump to
@@ -85,8 +123,8 @@ Watch the first 18 circuits with their songs below. Jump to
 
 https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
-[Download the full 28-circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Circuit-Tour-v0.7.0.mp4) ·
-[Download the 28-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Soundtrack-v0.7.0.m4a)
+[Download the full 40-circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Circuit-Tour-v0.8.0.mp4) ·
+[Download the 40-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Soundtrack-v0.8.0.m4a)
 · [Player guide](play.md)
 
 | **1:02 · Aurora Fjord** | **1:08 · Caldera Run** |
@@ -103,7 +141,7 @@ https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 ## Compare the routes
 
 Open **Race rules → Reverse Circuit** for a second version of each
-circuit. All 28 have ramps facing the new direction of travel, landing
+circuit. All 40 have ramps facing the new direction of travel, landing
 zones and checkpoints in the new order. A jump warning shows the speed
 needed for your current car. Brake before the bend and start building
 speed again before the climb.
@@ -142,10 +180,23 @@ speed again before the climb.
 | [Orbital Mistake](../client/world/previews/orbit.png) | 8.04 m | 6 | 165 m | 248 m | 38 | 24 |
 | [Stone Age Shakeup](../client/world/previews/stone.png) | 8.08 m | 6 | 141 m | 249 m | 39 | 23 |
 | [Dino Stampede](../client/world/previews/dino.png) | 8.00 m | 6 | 175 m | 248 m | 38 | 22 |
+| [Puncak Panic](../client/world/previews/puncak.png) | 7.92 m | 7 | 194 m | 270 m | 40 | 26 |
+| [Jakarta Banjir](../client/world/previews/banjir.png) | 7.96 m | 7 | 184 m | 257 m | 40 | 26 |
+| [Kelok 9 Nightmare](../client/world/previews/kelok.png) | 7.76 m | 7 | 187 m | 263 m | 40 | 27 |
+| [Pasar Malam](../client/world/previews/pasar.png) | 7.94 m | 7 | 205 m | 265 m | 40 | 25 |
+| [Bromo Breakdown](../client/world/previews/bromo.png) | 7.86 m | 7 | 202 m | 257 m | 40 | 26 |
+| [Toll Road Mudik](../client/world/previews/mudik.png) | 7.98 m | 7 | 200 m | 276 m | 40 | 26 |
+| [Death Road Bolivia](../client/world/previews/bolivia.png) | 7.42 m | 7 | 188 m | 269 m | 40 | 25 |
+| [Venice Disaster](../client/world/previews/venice.png) | 7.80 m | 7 | 184 m | 262 m | 40 | 25 |
+| [Antarctic Meltdown](../client/world/previews/antarctic.png) | 7.84 m | 7 | 183 m | 258 m | 42 | 26 |
+| [Inside the Volcano](../client/world/previews/volcano.png) | 7.72 m | 7 | 208 m | 262 m | 40 | 26 |
+| [Mega Grocery Store](../client/world/previews/grocery.png) | 7.96 m | 7 | 211 m | 277 m | 40 | 25 |
+| [Slime's Digestive System](../client/world/previews/stomach.png) | 7.92 m | 7 | 213 m | 278 m | 40 | 26 |
 
 The [track generator](../tools/generate_tracks.py) compares each of the
-25 later circuits against the three originals. The newest ten also have
-to beat every earlier circuit on all six measures. It measures paved width
+37 later circuits against the three originals. Each expert track exceeds
+the first 18 on all six measures. Each master track does the same against
+the first 28. The generator measures paved width
 without the shoulders, elevation without ramp lips and individual corner
 arcs before smoothing. It also checks the approach, landing, distance from
 checkpoints and clearance between neighboring stretches of road. These
@@ -154,36 +205,95 @@ early you brake and who shoves you off the road.
 
 ## Track workshop
 
-Build a loop in the **Track workshop** on the home screen. Your draft
-stays on this device when you leave the workshop.
+Open **Track workshop → Examples** to start with a working layout.
+**Storm train** combines a tunnel, a jump, crossing traffic and a train.
+Choose **3D preview** to fly around the whole route. **Next spot** moves
+to the next bridge, crossing, tunnel, obstacle or landmark. Use **Grid**
+to compare the forward, reverse and Wrong Way layouts. The clock stays
+at the same race time while the road rebuilds, so you can inspect the
+same obstacle from either side. Pause the clock or run at four times
+speed. **+15 seconds** skips
+straight to the next weather stage.
 
-[![The Track workshop with a custom route, numbered handles and checkpoints](media/workshop-v06.jpg)](media/workshop-v06.jpg)
+[![A snowy approach to a tunnel lined with cherry trees in Workshop 3D preview](media/workshop-3d-v08.png)](media/workshop-3d-v08.png)
 
-1. **Road** lets you drag 4–18 numbered handles or use arrows to move
-   them. The checkered starting straight stays fixed. Change **Height**
-   to build a hill, then set **Next span** to **Road**, **Jump** or
-   **Long gap**. Leave a straight approach and space to land.
-2. Under **Course**, pick **Harbor**, **Pines** or **Canyon**, set the
-   width, then move a checkpoint up to 8 m along the road with **Ring
-   offset**. The map marks rings in mint and jumps in orange. Keep the
-   route between 350 m and 2.1 km. If **Test lap** is dimmed, follow
-   the message below the map or use **Undo**.
-3. Drive a **Test lap** through every ring to the finish. Open **Share**
-   and choose **Save to my circuits** or **Copy track code**. Editing
-   the route requires a fresh test lap before sharing it again.
-4. To race a friend’s creation, paste the entire `SD6` code into **Share**
-   and select **Import circuit**. The library holds 12 tracks. Use
-   **Load** to edit one or **Remove** to free a slot.
+### Shape your circuit
+
+| Tab | What to try |
+| --- | --- |
+| **Road** | Drag 4–18 numbered handles or nudge them with the arrows. Set **Height** for hills and **Next span** for a jump or a longer gap. The fixed checkered straight leaves room for ten cars. |
+| **Pieces** | Pick a number under **From pin**. The structure, scenery and obstacle run along the road from that pin to the next one. Tunnels open for rings and ramps. Give the landing a straight approach. |
+| **World** | Choose Harbor, Pines or Canyon. Combine it with islands, ravines or peaks. Change the road width and shift any intermediate checkpoint by up to 8 m. |
+| **Share** | Finish a private test lap through every ring, then save a circuit, copy its code or publish it. Import a friend’s complete `SD6` or `SD8` code here. The local library holds 12 circuits. |
+
+- **Cross traffic** shows how to make a figure eight. Set one span to
+  **Crossroads**, cross it at a broad angle and keep the whole junction
+  level. Leave room for the grid and rings. To keep cars apart, start from
+  **High road** and put the upper lane on a **Bridge**, with at least 14 m
+  of clearance across both lanes.
+- **Broken drawbridge** shows the two moving decks. A drawbridge raises a
+  launch ramp. A crumbling road drops into the valley. Trains, traffic,
+  boulders and rotors can knock you off course. Use **Placement** for an
+  early, middle or late crossing. **Cycle** sets the interval from 3–10 s.
+  **Starts at** shifts the crossing by a quarter, half or three quarters of
+  that cycle. The editor looks for the nearest safe position.
+- Set **Forecast** to **Custom** to pick five weather stages. Each lasts
+  15 seconds including a five-second transition. Everybody in the room
+  sees the same loop. Select **Room** to use the usual race settings.
+
+Keep handles at least 32 m apart and the loop between 350 m and 2.1 km.
+If the test button dims, the message under the map explains what needs
+attention. **Undo** restores the previous drawing. A private draft stays
+on your device. Editing a verified layout requires a fresh test lap
+before you can share that new version.
+
+### Build together
+
+[![Two drivers editing the timing of a train in a shared drawing](media/workshop-live-v08.png)](media/workshop-live-v08.png)
+
+1. In a [multiplayer room](play.md#host-a-room), the host opens
+   **Workshop**. Other drivers choose **Edit map**. The room starts
+   from the selected custom track or the starter loop. **Room → Use my
+   draft** explicitly shares your private layout.
+2. Take turns or work on different pieces. The editor combines separate
+   changes. If you both change the same feature, the first edit stays in
+   the room. Choose **Room → Keep recovered copy instead** to rescue your
+   version as a private draft. If a connection drops mid-edit, reopen the
+   drawing after reconnecting to retrieve the last unsent change. Leaving
+   the room clears this temporary copy.
+3. The host chooses **Test together** to stage the map. Editors with
+   **Join shared tests** enabled enter Practice together. Anyone else can
+   join from the lobby. Up to ten people get their own car, including
+   co-drivers. Practice scores no results. Return to the lobby before
+   changing the test track.
+4. **Back** leaves the shared drawing open for the others. **Keep as draft**
+   copies the work to your private editor for a test lap and publication.
+   The shared drawing is temporary and disappears when the last player leaves.
+
+### Find and publish circuits
+
+[![Community circuits with a weekly pick, author search, favorites, ratings and a route preview](media/community-v08.png)](media/community-v08.png)
+
+Open **Share → Community circuits** to see this server’s weekly pick.
+Search by track or author, browse top ratings and inspect any layout in
+3D. **Add & open** saves a local copy. You can browse without an account.
+Sign in under **Play online → Friends** on that server to save favorites,
+rate other drivers’ circuits or publish a verified layout under a public
+name. Changing your score replaces the previous vote.
+
+Before listing a circuit, the server checks both directions with an expert
+bot. If the bot gets stuck, ease the approach to the jump or give it more
+room to dodge a moving obstacle. **Mine → Withdraw** removes a public
+listing. Copies already downloaded stay playable.
 
 Saved tracks follow the built-in circuits in solo, local play and the
-[room host’s](play.md#host-a-room) track picker. The room shares the
-selected layout automatically. Only the host needs a saved copy. Votes,
-random draws and planned Grand Prix rounds use the built-in tracks.
+room host’s track picker. The host shares the selected layout automatically.
+Votes, random draws and planned Grand Prix rounds use built-in tracks.
 
 ### Drive the trailer circuit
 
 Open **Track workshop → Share**, paste this code and choose **Import
-circuit**. It's the 830 m canyon loop with three jumps shown in the
+circuit**. It's the 830 m canyon loop with one jump shown in the
 [No Insurance trailer](trailer.md#no-insurance).
 
 ```text
@@ -228,6 +338,18 @@ the [composer](../tools/compose.py) to regenerate them.
 | Orbital Mistake | [Zero G, Six Seconds](../client/audio/orbit.ogg) | Long stereo arpeggios drifting across a low sustained note |
 | Stone Age Shakeup | [Rock Before Wheels](../client/audio/stone.ogg) | Hollow bone notes and a syncopated hand-drum pattern |
 | Dino Stampede | [Footprints in the Ferns](../client/audio/dino.ogg) | A growling lead and deep drum accents |
+| Puncak Panic | [Tea in the Clouds](../client/audio/puncak.ogg) | A rising bamboo flute phrase and interlocking bronze bells |
+| Jakarta Banjir | [Knee Deep in Traffic](../client/audio/banjir.ogg) | Pitch-bending water drops answered by short brass stabs |
+| Kelok 9 Nightmare | [Nine Lives Left](../client/audio/kelok.ogg) | Rapid bronze notes over a bright bamboo response |
+| Pasar Malam | [Satu Lagi](../client/audio/pasar.ogg) | Swung mallet notes, reeds and a dancing hand-drum beat |
+| Bromo Breakdown | [Ash in the Air](../client/audio/bromo.ogg) | Bowed strings over a slow bronze pulse and deep drums |
+| Toll Road Mudik | [Jalur Pulang](../client/audio/mudik.ogg) | Cheerful brass calls and offbeat mallet answers |
+| Death Road Bolivia | [Condor Crossing](../client/audio/bolivia.ogg) | Pan flute and a guitar alternating root and fifth |
+| Venice Disaster | [Acqua Alta](../client/audio/venice.ogg) | A fast mandolin against a gently swinging reed part |
+| Antarctic Meltdown | [Penguins on the Run](../client/audio/antarctic.ogg) | Glassy high notes with a fiddle on the backbeat |
+| Inside the Volcano | [Pressure Gauge](../client/audio/volcano.ogg) | Fuzz guitar, a detuned synth and a double kick |
+| Mega Grocery Store | [Spill on Aisle Five](../client/audio/grocery.ogg) | A bouncy arcade pulse and toy piano |
+| Slime's Digestive System | [Gut Feeling](../client/audio/stomach.ogg) | A warbling synth, bubbling drops and a lazy half-time beat |
 
 ### Visual references
 

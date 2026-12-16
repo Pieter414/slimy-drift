@@ -71,6 +71,28 @@ car, cools the engine and cleans off grime. **Recover** puts the car back
 at the last checkpoint with its damage intact. The separate **One Wheel
 Missing** race rule stays active even after a pit stop.
 
+### Keep the car moving
+
+**Fuel Stops** gives each car a full tank. Fuel use follows how far you press
+the pedal. Coast down a hill to stretch the tank. You can still limp to a
+pad on empty. Stop on mint until the HUD reads **Tank full!**.
+
+**Blowouts** can burst a rear tire even with cosmetic damage selected.
+Sliding for two seconds at three quarters of your car’s top speed puts
+you at risk. Ease off when the warning appears. A full stop on a mint pad
+repairs the tire.
+
+**Tow Rescue** gives the horn a second job. Approach a stopped, stunned or
+off-road car on the same level, get within 14 metres and honk. The line
+pulls for up to four seconds. The stranded driver can honk to release it.
+When **Explosive Horn** is active, attaching or releasing a tow takes
+priority over the shock wave. **Road Sabotage** reserves the horn for
+traps, so it leaves both of those rules off.
+
+**Remote Mechanic** splits the work. With Arcade or Hardcore damage,
+your teammate can shift while you drive, cool the engine every eight
+seconds and repair a wheel every twenty. All helpers share those timers.
+
 ## What everyone sees
 
 The server advances races at 60 ticks per second. Both the road forces
@@ -91,4 +113,16 @@ and horns. **Shrinking Road** reduces the usable width by 11 percentage
 points each time the leader starts another lap, down to 56%. The striped
 shoulder stays open and puts dirt on your tires.
 
-See the [race rules](play.md#set-up-the-grid) for all 26 modifiers.
+**Flooded Lanes**, **Mud Bath** and **Sand Trap** affect marked patches of
+road. Slow down before the water, take a dry line around mud and expect
+the car to lose speed in loose sand. **Crosswinds** push lighter vehicles
+farther. On **Breakaway Road**, watch for red cracks. The center of a
+marked span can disappear. Stop or take the shoulder until the deck returns.
+
+With **Race Director** on, the game or a late spectator can announce a
+hazard. Everyone gets four seconds of warning before the effect starts.
+Leave space for the second dinosaur, steer away from a fridge target and
+treat a bridge warning as a reason to brake. The clock keeps running
+through disconnects.
+
+See the [race rules](play.md#modifier-guide) for all 40 modifiers.

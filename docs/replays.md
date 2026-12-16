@@ -19,7 +19,7 @@ race. Playback cannot change a result or earn career progress.
 ## Replay Studio
 
 Open a full replay from the library or a results board. **Studio** pauses
-the action and opens four tabs. The replay timeline stays available at the
+the action and opens five tabs. The replay timeline stays available at the
 bottom. **Hide UI** clears the panels and **Show UI** brings them back.
 **Done** closes the editor while keeping the current view. Select the
 camera button beside playback speed to return to Chase.
@@ -68,6 +68,57 @@ distance to switch back to automatic focus.
 Native builds use the system file picker when available. If the device
 has no supported file picker, hide the controls and use a screenshot.
 
+### Inspect a hit
+
+Open **Hits** and use **‹ Hit** or **Hit ›** to visit a crash, lost wheel,
+roll or fall. **Watch cut** lines up both bumpers for a slow-motion pass.
+Pause with **Space** to inspect a frame. **Show data** marks the estimated
+direction on a car diagram and displays speed before and after, closing
+speed when another racer can be identified, and the game's impact strength.
+**Δv** measures the change in velocity over the displayed interval, including
+a change of direction. A 100% impact means maximum game strength. The
+recording cannot measure real-world force or reconstruct an exact contact
+point between samples. Direction can be unclear after a network gap.
+
+**Compare** follows a second driver at the same instant. Use the playback
+car arrows to change the left view and **Other car ›** to change the
+right when there are three or more drivers. Choose **Single view** to
+go back. Exporting a PNG or AVI with Compare active places both cameras
+side by side in landscape or stacks them in portrait.
+
+**Save highlight card** makes a PNG from the main camera. The card shows
+the car model, circuit, timestamp and performance. Within 700 ms of an
+inspected driver's hit it can show the contact figures. Driver names and
+editor panels stay out of the image.
+
+| **Hits** · Inspect the collision | **Highlight card** · Share a PNG |
+| :---: | :---: |
+| [![A rear impact measured at Tidepool Bay](media/studio-cut-v08.png)](media/studio-cut-v08.png) | [![Exported card with car, time and collision stats](media/studio-card-v08.png)](media/studio-card-v08.png) |
+
+### Try a different line
+
+Find a crash or pause anywhere in the recording. Choose the car you want
+and select **Hits → What If?**. Practice starts five seconds before the
+selected moment, or at the earliest available sample if less was recorded.
+A car that already finished starts from its last live section. Use your
+normal keyboard, touch or controller settings to drive. You control all
+six actions, even for a car that had several drivers.
+
+Traffic follows the recording until contact. A car you bump switches to
+local physics and AI, as does an identified opponent just before the original
+hit. Remaining active opponents switch to AI at the end of the recording.
+The [practice simulation](../client/replay/practice_run.gd) continues
+through the finish or practice timeout. It restores the road, car condition,
+timed weather and recorded Director incidents. It's a driving exercise.
+Private missions, crew duties, event scoring and final standings stay in
+the original race. The sampled poses cannot reconstruct every steering or
+suspension input in between.
+
+**Retry**, **Enter** or **D-pad up** repeats the take. Choose **Studio**,
+**Escape** or **Start** to return to the same playhead and cameras.
+This practice never sends input to the room, earns progress, changes a
+result or replaces the saved recording.
+
 ### Export a clip
 
 The **Save** tab controls both photo and movie framing. Choose **16:9**
@@ -82,9 +133,15 @@ less of the scene at the sides than the resulting file.
 - **Crash reel** finds up to five distinct impacts, exits, flips and loose
   wheels. Playback slows near each incident. **Reel to AVI** exports that
   edit directly. A quiet race may have no qualifying moment.
-- Video exports are **silent Motion JPEG AVI** at **24 fps**. They contain
-  the rendered world without controls or overlays. Save a copy of the
-  original replay for in-game sounds and the ability to change cameras.
+- **Auto vertical clip** chooses a portrait edit from the strongest
+  incidents, long jumps and close finishes. It falls back to a peak-speed
+  shot of your selected driver. It always uses one camera.
+- **Audio on** adds a 48 kHz, 16-bit stereo soundtrack from car engines,
+  skids, horn cues and impacts. Select **Muted** for a silent video.
+  The [offline mixer](../client/replay/film_audio.gd) uses only game samples.
+  Voice chat, microphones, system audio and music stay out of the clip.
+- Video exports use **Motion JPEG AVI** at **24 fps**. They contain
+  the rendered world without controls, name tags or overlays.
   The desktop writer streams to a temporary file beside the destination
   and caps each video at 30 seconds and 256 MiB. Canceling removes the
   unfinished copy. A shorter clip uses less storage.
@@ -124,7 +181,7 @@ bytes twice selects the existing entry. Replays are separate from
 [profile backups](play.md#move-your-save).
 
 The decoder resolves a built-in circuit ID or validates the complete
-[`SD6` track code](protocol.md#workshop-circuits). It checks the
+[`SD6` or `SD8` track code](protocol.md#workshop-circuits). It checks the
 direction-specific layout fingerprint and model IDs before accepting
 the recording. It rejects unknown versions, truncation, invalid metadata
 and impossible row sizes. It checks grounded poses against the road, shortcuts or event platform,
@@ -132,7 +189,13 @@ bounds airborne travel and validates motion, recovery jumps
 and timestamps. It never loads Godot objects, resource paths or executable
 content from a replay.
 
-## SDR3 format
+The longest `SD8` blueprint takes 207 characters. Its local filename uses
+a short `ws8_` prefix and the first 32 hexadecimal digits of the blueprint’s
+SHA-256 digest. Ghost paths and best-time keys use the same identifier.
+The library reads the bounded header and code for a list preview. The
+complete code and the recording checksum stay in the replay.
+
+## SDR4 format
 
 All multibyte integers are little-endian. The body is uncompressed with a
 hard 16 MiB file limit, 1–10 cars and 1–5 laps. A race lasts up to 360 seconds
@@ -141,20 +204,21 @@ fits in the limit.
 
 | Header offset | Bytes | Meaning |
 | --- | ---: | --- |
-| 0 | 4 | ASCII `SDR3` |
+| 0 | 4 | ASCII `SDR4` |
 | 4 | 4 | Unix timestamp in seconds, UTC |
 | 8 | 2 | Row count |
 | 10, 11 | 1 each | ASCII lengths of circuit ID or Workshop code and layout `record_id` |
 | 12 | 1 | Low byte of the [modifier mask](protocol.md#race-modifiers) |
 | 13–15 | 1 each | Laps, car count, crash highlight car ID (zero if absent) |
 | 16 | 4 | Signed crash highlight time in milliseconds, −1 if absent |
-| 20–22 | 3 | Modifier bits 8–31 in little-endian order |
-| 23 | 1 | Event index in [`Events.IDS`](../client/driving/events.gd), zero for Circuit |
+| 20–24 | 5 | Modifier bits 8–41 in little-endian order, remaining high bits zero |
+| 25 | 1 | Event index in [`Events.IDS`](../client/driving/events.gd), zero for Circuit |
 
-The two ASCII strings immediately follow the 24-byte header. Each car then has
+The two ASCII strings immediately follow the 26-byte header. Each car then has
 four one-byte fields (ID, paint, name length in Unicode scalar values,
-model ID length in bytes), a 64-bit field for the [52-bit cosmetic
-style](../client/game/driver_style.gd), the driver name as
+model ID length in bytes), a 64-bit field for the [53-bit cosmetic
+style](../client/game/driver_style.gd), 32-bit total distance in meters,
+the driver name as
 UTF-32LE without a byte order mark and the ASCII model ID. Names may
 combine up to three crew members and are capped at 64 characters. The
 roster stores starting models. **Musical Cars** derives the current
@@ -163,8 +227,12 @@ elapsed race time, so seeking does not rerun the driving simulation.
 
 Each row begins with elapsed milliseconds since green as a 32-bit
 unsigned integer and a 16-bit horn mask. Bit zero denotes the first car in
-roster order. The row continues with one 90-byte record per car in that
-same order, regardless of current place.
+roster order. Next is a 16-byte Race Director block. The first four bytes
+are seat ID (0 for automatic), points, incident index plus one in
+[`Disasters.IDS`](../client/game/disasters.gd) (0 for none) and a presence
+flag. The following three unsigned 32-bit fields are the start, end and
+next available ticks. An absent block is all zero. After this 22-byte row
+header comes one 90-byte record per car in roster order.
 
 | Car offset | Encoding | Meaning |
 | --- | --- | --- |
@@ -179,12 +247,14 @@ same order, regardless of current place.
 | 30–33 | i32 | Finish milliseconds, 0 while racing or −1 for DNF |
 | 34–39 | u16, u32 | Credited hits and drift score |
 | 40–43 | u16, i8, u8 | Progress in 0.0001 laps, throttle scaled by 127, protection in hundredths of a second |
-| 44–49 | 6 × u8 | Tune, flat wheel, detached wheel, opposite direction, event role and road shrink step |
-| 50–57 | 2 × u32 | Event points or meter, event deadline in ticks |
+| 44–46 | 3 × u8 | Tune, flat wheel in bits 0–2 plus event role in bits 3–7, detached wheel |
+| 47–49 | 3 × u8 | Fuel in half units, burst ticks, tow target in bits 0–4 plus road shrink step in bits 5–7 |
+| 50–53 | u32 | Event points or meter in bits 0–20 and service ticks in bits 21–31 |
+| 54–57 | u32 | Event deadline in bits 0–17, cooldown in 18–26, view + 1 in 27–28, automatic driving in 29, opposite direction in 30, bit 31 zero |
 | 58–60 | i16, i8 | Roll in 1/5000 radians, steering pull in 1/500 units |
 | 61–63 | 3 × u8 | Engine heat, tyre temperature and wear in half units |
 | 64–69 | u8, u8, u16, u8, u8 | Slime, pit time, drift chain, dirt and draft ticks |
-| 70–79 | u16, 3 × i16, u8, u8 | Debris lifetime, XYZ in 0.02 m units, type and padding |
+| 70–79 | u16, 3 × i16, u8, u8 | Debris lifetime, XYZ in 0.02 m units, type and towing ticks |
 | 80–89 | u16, 3 × i16, 2 × i8 | Trail lifetime, XYZ in 0.02 m units and forward vector scaled by 127 |
 
 A zero lifetime means the corresponding prop is absent.
@@ -195,6 +265,16 @@ the row records the sound even when the pulse is recharging.
 The last 32 bytes hold the raw SHA-256 digest of all preceding bytes.
 See [the format tests](../tests/tape.gd) for a complete example and malformed
 files that must fail even after recomputing a valid checksum.
+
+## SDR3 format
+
+The v0.7 format has a 24-byte header with modifier bits 8–31 at bytes
+20–22 and the event at byte 23. Styles occupy 52 bits, distance is absent
+and a six-byte row header holds time and horns. Each car occupies 90 bytes.
+Bytes 44–49 are tune, flat wheel, lost wheel, opposite direction, event
+role and road shrink step. Bytes 50–57 hold two unsigned 32-bit fields
+for score and deadline. Byte 79 is padding. The reader checks the v0.7
+layout fingerprint before upgrading any row.
 
 ## SDR2 format
 
@@ -212,4 +292,4 @@ timestamp, with the full 8-bit modifier mask at byte 12. Roster and row
 sizes match SDR2. The upper five bits of car byte 23 are zero. The
 reader compares the layout ID against the v0.5 fingerprints in
 [`LEGACY_LAYOUTS`](../client/replay/tape.gd). New exports always write
-`SDR3`, including when sharing a previously imported `SDR1` or `SDR2` run.
+`SDR4`, including when sharing a previously imported `SDR1`, `SDR2` or `SDR3` run.

@@ -1,10 +1,61 @@
 # In the garage
 
-[Game overview](../README.md) · [All 40 cars](#all-40-cars) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
+[Game overview](../README.md) · [All 60 cars](#all-60-cars) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
 
-The bus to Kota leaves in three seconds. Take the inside line in a
-bajaj, squeeze past an angkot or race the whole bus. All **40 vehicles**
-are ready from the start, each with its own engine, horn and co-driver.
+Try a 118 km/h hypercar, race your office desk or swing a loaded cargo truck
+through a hairpin. All **60 vehicles** are ready from the start. Each has
+its own engine, horn, slime co-driver and starting tip.
+
+[![Twenty arrivals for v0.8, including Truk Oleng, Becak Racing, a flying carpet and a tractor](media/cars-v08.jpg)](media/cars-v08.jpg)
+
+[See and hear all twenty arrivals in the trailer](trailer.md#twenty-new-rides).
+
+## Find a ride
+
+Open **Garage → Browse**. Use the top arrows to compare launch speed,
+steering, grip, mass or top speed. You can also sort by name or show the
+newest cars first. The bottom arrows and controller shoulder buttons turn
+the page. Hover over a row or focus it to preview that car and read a tip.
+On touch, tap a row to try the car in the garage. Pick **Use this car** to race it.
+
+| **Garage** · A tip for every car | **Browse** · Compare your fastest options |
+| :---: | :---: |
+| [![Truk Oleng in the Kota depot with driving advice and factory stats](media/garage-v08.jpg)](media/garage-v08.jpg) | [![Sorting the full garage by speed with Koenigseggn't selected](media/garage-browse-v08.jpg)](media/garage-browse-v08.jpg) |
+
+### Watch the details
+
+- Swing **Truk Oleng** through a bend to rock its tarp and cargo. In
+  **Odong Odong GT**, the little ducks bob up and down on their poles.
+- Watch the pedals turn on **Becak Racing**, the cooling fan spin on
+  **Farming Simulatorn't** and the bucket sway on **Excavator Express**.
+- Brake hard to pitch up the wing on **Koenigseggn't**. Catch the wave
+  in the cloth on **Flying Carpet**, the rattling lid on **Coffin Cruiser**
+  and the wobbling monitor on **The Office**.
+- Try a fast change of direction in **Hondu Briyo**. Bring **Isuzu
+  Panthera** and **Toyoda Avanzo** if you want the roof cargo along for the ride.
+
+### Ride with your co-driver
+
+[![A rainy start through the cockpit lens, with a moving wiper, gear indicator and purple co-driver](media/cockpit-v08.jpg)](media/cockpit-v08.jpg)
+
+Switch the camera to **Cockpit**. The number between the shift lights shows
+the current gear. Shift up when the lights reach red, or let the automatic
+gearbox handle it. The right dial shows engine heat. Watch your passenger
+grab the dash when you brake and throw both hands up over a jump.
+
+Headlights switch on for dark tracks, tunnels, fog and heavy weather.
+The amber arrows flash when you commit to a turn. Both light up after a
+hard hit, during service or when a tire is in trouble. Rolling on a bare
+rim makes sparks and a scraping sound. On a muddy road, watch the wipers
+leave two clean arcs in the grime.
+
+A hit can dent a corner, buckle the roof and send a slime flying.
+Recovery straightens the body. A race with tire damage can still need
+a pit stop. Disable camera shake to keep the lens steady after a shunt.
+
+### Around Kota
+
+Take the inside line in a bajaj, squeeze past an angkot or race the whole bus.
 
 [![The 16 new vehicles in v0.7, with Jakarta transit, road cars, a fridge and a Stone Age cart](media/cars-v07.jpg)](media/cars-v07.jpg)
 
@@ -111,10 +162,10 @@ come from your local career and have no effect on race standings.
 
 | **Garage** | **Racing license** |
 | :---: | :---: |
-| [![A car on the showroom turntable with its base stats](media/garage-v06.jpg)](media/garage-v06.jpg) | [![The driver card with title, career totals and sharing control](media/license-v06.jpg)](media/license-v06.jpg) |
+| [![A car on the showroom turntable with its base stats](media/garage-v08.jpg)](media/garage-v08.jpg) | [![The driver card with title, career totals and sharing control](media/license-v06.jpg)](media/license-v06.jpg) |
 
 Moving devices? [Back up your profile](play.md#move-your-save) before
-removing a previous installation. Version 0.6 backups keep their original
+removing a previous installation. Version 0.6 and 0.7 backups keep their original
 best times, including Workshop tracks. The new physics has its own times
 so a new run competes against comparable laps.
 
@@ -122,14 +173,16 @@ so a new run competes against comparable laps.
 
 - **Nassin GRT** is a good starting point for learning how early to brake.
 - **Henda Sprint** has the most grip. **Toyoda 86B** has the least.
-- **Tuk Tuk Turbo** has the quickest steering. **Peel P05** is another
+- **Tuk Tuk Turbo** and **Becak Racing** share the quickest steering. **Peel P05** is another
   three-wheeler with a light 560 kg frame and plenty of grip.
 - **Skool Bas** packs 1,600 kg into a crowded grid. Give it a long run-up.
   At 520 kg, the **Chairman GT** weighs less than a third as much.
-- **Lamborkini Huracan't** has the quickest acceleration. It shares the
-  highest top speed with **Buggaty Chiron't**.
+- **Lamborkini Huracan't** has the quickest acceleration.
+  **Koenigseggn't** has the highest top speed.
 
-## All 40 cars
+<a id="all-40-cars"></a>
+
+## All 60 cars
 
 These are the base [garage settings](../server/data/cars.json). Top speeds are
 in km/h, acceleration is in m/s² and mass is in kg. Steering and grip are
@@ -179,6 +232,26 @@ rear-wheel, front-wheel and all-wheel drive.
 | Metro Trance | Milk | RWD | 94 | 4.52 | 1.78 | 1.54 | 1,460 | [Engine](../client/audio/vehicles/metro_engine.wav) · [Horn](../client/audio/vehicles/metro_horn.wav) |
 | Mikro Tranz | Milk | RWD | 95 | 4.86 | 2.04 | 1.54 | 980 | [Engine](../client/audio/vehicles/angkot_engine.wav) · [Horn](../client/audio/vehicles/angkot_horn.wav) |
 | Rock & Roller | Mango | AWD | 92 | 4.33 | 1.75 | 1.55 | 1,580 | [Engine](../client/audio/vehicles/flint_engine.wav) · [Horn](../client/audio/vehicles/flint_horn.wav) |
+| Toyoda Avanzo | Milk | RWD | 99 | 5.04 | 2.06 | 1.52 | 960 | [Engine](../client/audio/vehicles/avanzo_engine.wav) · [Horn](../client/audio/vehicles/avanzo_horn.wav) |
+| Daihatsyu Xania | Mint | FWD | 96 | 5.17 | 2.13 | 1.45 | 830 | [Engine](../client/audio/vehicles/xania_engine.wav) · [Horn](../client/audio/vehicles/xania_horn.wav) |
+| Toyoda Innoying | Ube | RWD | 103 | 4.96 | 1.93 | 1.56 | 1,180 | [Engine](../client/audio/vehicles/innoy_engine.wav) · [Horn](../client/audio/vehicles/innoy_horn.wav) |
+| Mitsubishu PajeBRO | Cherry | AWD | 106 | 5.14 | 1.83 | 1.48 | 1,310 | [Engine](../client/audio/vehicles/paje_engine.wav) · [Horn](../client/audio/vehicles/paje_horn.wav) |
+| Toyoda Fortunern't | Milk | AWD | 104 | 5.02 | 1.88 | 1.57 | 1,300 | [Engine](../client/audio/vehicles/fort_engine.wav) · [Horn](../client/audio/vehicles/fort_horn.wav) |
+| Hondu Briyo | Lemon | FWD | 97 | 5.68 | 2.28 | 1.64 | 700 | [Engine](../client/audio/vehicles/brio_engine.wav) · [Horn](../client/audio/vehicles/brio_horn.wav) |
+| Isuzu Panthera | Lagoon | RWD | 99 | 4.79 | 1.98 | 1.42 | 1,070 | [Engine](../client/audio/vehicles/panther_engine.wav) · [Horn](../client/audio/vehicles/panther_horn.wav) |
+| Truk Oleng | Mango | RWD | 94 | 4.12 | 1.70 | 1.41 | 1,570 | [Engine](../client/audio/vehicles/oleng_engine.wav) · [Horn](../client/audio/vehicles/oleng_horn.wav) |
+| Odong Odong GT | Guava | RWD | 93 | 4.47 | 1.92 | 1.56 | 980 | [Engine](../client/audio/vehicles/odong_engine.wav) · [Horn](../client/audio/vehicles/odong_horn.wav) |
+| Becak Racing | Cherry | RWD | 92 | 5.40 | 2.31 | 1.33 | 550 | [Engine](../client/audio/vehicles/becak_engine.wav) · [Horn](../client/audio/vehicles/becak_horn.wav) |
+| Teslo Cyberbrick | Milk | AWD | 109 | 5.54 | 1.84 | 1.56 | 1,250 | [Engine](../client/audio/vehicles/cyber_engine.wav) · [Horn](../client/audio/vehicles/cyber_horn.wav) |
+| Koenigseggn't | Mango | RWD | 118 | 5.48 | 2.02 | 1.34 | 855 | [Engine](../client/audio/vehicles/egg_engine.wav) · [Horn](../client/audio/vehicles/egg_horn.wav) |
+| Rolls Rice | Ube | RWD | 107 | 4.84 | 1.80 | 1.57 | 1,380 | [Engine](../client/audio/vehicles/rice_engine.wav) · [Horn](../client/audio/vehicles/rice_horn.wav) |
+| Land Rober Defendn't | Lime | AWD | 97 | 4.71 | 1.87 | 1.62 | 1,335 | [Engine](../client/audio/vehicles/rover_engine.wav) · [Horn](../client/audio/vehicles/rover_horn.wav) |
+| Hondu Fitn't | Guava | FWD | 100 | 5.59 | 2.26 | 1.61 | 760 | [Engine](../client/audio/vehicles/fit_engine.wav) · [Horn](../client/audio/vehicles/fit_horn.wav) |
+| Farming Simulatorn't | Lime | AWD | 91 | 4.27 | 1.81 | 1.67 | 1,360 | [Engine](../client/audio/vehicles/plow_engine.wav) · [Horn](../client/audio/vehicles/plow_horn.wav) |
+| Excavator Express | Lemon | AWD | 91 | 4.05 | 1.77 | 1.64 | 1,630 | [Engine](../client/audio/vehicles/digger_engine.wav) · [Horn](../client/audio/vehicles/digger_horn.wav) |
+| Flying Carpet | Ube | AWD | 107 | 5.43 | 2.25 | 1.31 | 520 | [Engine](../client/audio/vehicles/carpet_engine.wav) · [Horn](../client/audio/vehicles/carpet_horn.wav) |
+| Coffin Cruiser | Cherry | RWD | 103 | 4.93 | 2.06 | 1.41 | 715 | [Engine](../client/audio/vehicles/coffin_engine.wav) · [Horn](../client/audio/vehicles/coffin_horn.wav) |
+| The Office | Lagoon | FWD | 94 | 5.37 | 2.30 | 1.33 | 610 | [Engine](../client/audio/vehicles/desk_engine.wav) · [Horn](../client/audio/vehicles/desk_horn.wav) |
 | **Average** | | | **100** | **5.00** | **2.00** | **1.50** | **1,043.25** | |
 
 Speeds in the table are for level roads. Expect to lose speed uphill and
@@ -203,9 +276,11 @@ starting grid and keep your paint, style and crew.
 
 ## Listen to the cars in stereo
 
-Put on headphones and turn on the sound to follow each car as it passes.
+Put on headphones to follow each car as it passes. Try honking inside a
+tunnel, then switch to **Cockpit** to hear the softer engine note inside
+the cabin. In a multi-lap race, the song speeds up on the last lap.
 
 https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
 
-[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.7.0/Stereo-v0.7.0.mp4) ·
+[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Stereo-v0.8.0.mp4) ·
 [Race rules](play.md#race-rules) · [Watch the trailer](../README.md#watch-the-trailer)

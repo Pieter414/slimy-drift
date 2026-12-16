@@ -48,10 +48,11 @@ separate, uninstrumented pass in the same job. Coverage runs separately
 with the full bot matrix.
 
 The checks run Go formatting, module verification, vet, server tests and a
-cross-language physics comparison. They exercise all 1,120 car and circuit
-combinations, full grids and 56 route directions.
+cross-language physics comparison. They exercise all 2,400 car and circuit
+combinations, full grids and 80 route directions.
 They also check split-screen cameras, the Workshop, moving hazards,
 profile transfer, legacy replays, achievements, custom mobile layouts,
+the field guide, tournament seeds, social cards, fuel and bridge failures,
 update prompts and suspension at the road edge. Online tests
 use a temporary loopback server. Two full races cover spectators, dropouts,
 results and rematches. Those races run in parallel on GitHub and take about
@@ -119,7 +120,7 @@ editor assistant and its debugger have been stripped.
 to `main`, version tags and manual runs. In one branch, the source checks
 verify both generated track files, run the Python and Web motion tests
 and read the test groups from [the project helper](../tools/project.py).
-These 25 jobs can run in parallel. A separate Go job runs coverage
+These 26 jobs can run in parallel. A separate Go job runs coverage
 with `SLIMMY_BOT_MATRIX=1` while the race detector runs in the server job.
 
 | Group | Main checks |
@@ -127,9 +128,10 @@ with `SLIMMY_BOT_MATRIX=1` while the race detector runs in the server job.
 | `server` | Go formatting, vet, race detection, Godot parity |
 | `client` | Game launch, controls, garage, settings, updates, replays, local play and UI |
 | `roads` | Surface continuity, scenery, landings and camera clearance |
-| `solo-1` through `solo-16` | 70 car and circuit pairings per job, plus full grid checks |
+| `solo-1` through `solo-16` | 150 car and circuit pairings per job, plus full grid checks |
 | `lobby`, `party` | Classic and shared rooms, voting, late joins, radio, series and reconnects |
 | `paddock` | Practice, cloud saves, friends’ times, proximity audio, license sharing, scheduled rounds and custom circuits |
+| `social` | Friends, parties, clubs, the Race Director, crew challenges, tournaments and live Workshop edits |
 | `hybrid` | Several desktop drivers racing in one online room |
 | `race`, `spectating` | Real-time multiplayer runs against separate local servers |
 
@@ -151,7 +153,7 @@ Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
 python -m unittest discover -s tools -p 'test_*.py'
-python tools/release.py v0.7.0
+python tools/release.py v0.8.0
 ```
 
 The packager checks the exported game data, version and empty public server
@@ -160,7 +162,7 @@ setting, then builds both Linux servers and writes the archives with
 `sha256sum --check SHA256SUMS.txt` or use `Get-FileHash` on Windows.
 
 Add release notes in `docs/releases/vX.Y.Z.md` for the exact tag, following
-the [v0.7.0 example](releases/v0.7.0.md). If that file is absent, the workflow
+the [v0.8.0 example](releases/v0.8.0.md). If that file is absent, the workflow
 asks GitHub to generate the notes.
 
 To publish, update `config/version` in `project.godot` and increment the
@@ -184,6 +186,15 @@ signed out, including playback and seeking. Use release asset links only
 for explicitly labeled downloads.
 
 ### Android
+
+**Official release signing starts with v0.8.0.** The app uses version code 9.
+The release certificate has SHA-256 fingerprint
+`ef023d1195e51971c7de84a1c86a00c37649ad30176a80dfb232fcd3a0f5a4f5`.
+The previous test APK has a different signer. Before uninstalling it,
+[export the profile and any saved replays](play.md#move-your-save) to
+storage outside the app. Verify the files, install the release APK and
+restore them. Personal-best ghosts are outside the profile export.
+Future upgrades use the release key.
 
 Follow the [Godot Android export guide](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html).
 The Android preset uses the [adaptive monochrome icon layer](https://docs.godotengine.org/en/stable/classes/class_editorexportplatformandroid.html#class-editorexportplatformandroid-property-launcher-icons-adaptive-monochrome-432x432)
@@ -210,11 +221,13 @@ the key. Never commit the key or passwords.
 
 For GitHub tag pushes set three Actions secrets. Store the base64-encoded
 keystore in `ANDROID_KEYSTORE_BASE64`, its alias in `ANDROID_KEY_ALIAS` and the
-password in `ANDROID_KEY_PASSWORD`. Optionally pin the signing certificate via
-the repository variable `ANDROID_SIGNER_SHA256` (64 hex characters, no colons).
+password in `ANDROID_KEY_PASSWORD`. Pin the signing certificate via the
+repository variable `ANDROID_SIGNER_SHA256` (64 hex characters, no colons).
+Official tag builds require the pin and all three secrets. Forks can omit
+the pin.
 Only the Android tag job receives secrets. It verifies the APK certificate
 against the keystore, removes the temporary file and packages `android.apk`.
-Partial configuration stops the build. Without credentials, the existing
+Partial configuration stops the build. In an unconfigured fork the existing
 `android-debug.apk` path stays available as a test build. CI gives debug
 exports a temporary key. Switching keys can require uninstalling an older
 build. Export a backup before uninstalling or local data will be erased.
@@ -270,6 +283,15 @@ No team ID or certificates are bundled here.
 8. Import a Workshop code on the host, run it in reverse, then replay
    the recording on a second device. Verify profile export, preview,
    restore and undo with a disposable profile. Keep replays separate.
+9. Open the field guide from the home screen, event setup, a rule and a
+   setting. Search for a crew challenge, pause the demo and return. Check
+   the same selection still has focus. Repeat with touch and a gamepad.
+10. Confirm that a Broken Telephone navigator can reach the messenger and
+    only the messenger can relay a call to the driver. Reconnect in the
+    middle of the race, then test a rematch without the rule.
+11. Check a private Workshop with two editors, a late joiner, a test lap,
+    a publish and a withdrawal. Restart a disposable server with the same
+    private data directory and verify club membership and course ratings.
 
 ## Regenerate source assets
 
@@ -283,7 +305,7 @@ No team ID or certificates are bundled here.
   the specific track IDs to refresh.
 - `python tools/compose.py` regenerates the original audio bank with NumPy,
   SciPy and FFmpeg installed. Use `python tools/compose.py --vehicles-only`
-  to regenerate the 40 engine and horn pairs or `--music-only` for the
-  menu and 28 circuit themes. The rendered audio is tracked.
+  to regenerate the 60 engine and horn pairs or `--music-only` for the
+  menu and 40 circuit themes. The rendered audio is tracked.
 - `godot --path . --script tools/render_boot.gd` regenerates the startup PNG
   from the game's logo and mascot. Use a graphical Godot process.
