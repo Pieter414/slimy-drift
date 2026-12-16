@@ -164,17 +164,26 @@ func (r *room) drive(s *seat, cmd command) {
 		if r.race.tick >= p.nextHorn {
 			p.nextHorn = r.race.tick + hornCooldown
 			d.honks++
-			r.race.blast(d)
-			r.broadcast(event{Type: "horn", ID: s.id})
+			if r.race.event == sabotage && r.race.phase == "racing" {
+				r.race.selectTrap(d)
+			}
+			if !r.race.attachTow(d) {
+				r.race.blast(d)
+			}
+			r.raceCue(s, event{Type: "horn", ID: s.id})
 		}
 	case "call":
 		if len(d.crew) < 2 || r.race.tick < p.nextCall {
 			return
 		}
 		p.nextCall = r.race.tick + 60
+		if d.special&helpers != 0 && p.mask == 0 {
+			p.nextCall = r.race.tick + 15
+			d.support(p, cmd.Cue, r.race.tick)
+		}
 		payload := event{Type: "call", ID: s.id, Cue: cmd.Cue}.encode()
 		for _, teammate := range d.crew {
-			if teammate.seat.owner != nil {
+			if teammate.seat.owner != nil && d.hears(s.id, teammate.seat.id) {
 				teammate.seat.owner.send(payload)
 			}
 		}
@@ -220,6 +229,16 @@ func (in controls) allowed(mask int) controls {
 // ascending seat order. Each input is filtered on receipt and on handoff,
 // so newly assigned actions always have to arrive in a fresh command.
 func (d *racer) reassign(tick int) {
+	if d.special&helpers != 0 {
+		d.helperAssignments()
+		d.merge(tick)
+		return
+	}
+	if d.twin {
+		d.axleAssignments()
+		d.merge(tick)
+		return
+	}
 	var online [3]*driver
 	n, missing := 0, allActions
 	for _, p := range d.crew {
@@ -254,6 +273,10 @@ func (d *racer) merge(tick int) {
 	if d.finishMS != 0 {
 		return
 	}
+	if d.twin {
+		d.mergeAxles(tick)
+		return
+	}
 	for _, p := range d.crew {
 		if p.seat.owner == nil || tick-p.lastInput > inputLifetime {
 			p.input, p.tune = controls{}, 0
@@ -284,6 +307,7 @@ func (d *racer) merge(tick int) {
 			d.input.handbrake = true
 		}
 	}
+	d.supportGear(tick)
 	if d.held&(left|right) == left|right {
 		d.input.steer = 0
 	}

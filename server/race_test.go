@@ -8,18 +8,18 @@ import (
 )
 
 func TestRaceInputValidation(t *testing.T) {
-	valid := `{"v":7,"type":"input","seq":1,"steer":-0.35,"throttle":1,"handbrake":false}`
+	valid := `{"v":8,"type":"input","seq":1,"steer":-0.35,"throttle":1,"handbrake":false}`
 	if _, code := decode([]byte(valid)); code != "" {
 		t.Fatal(code)
 	}
 	for _, invalid := range []string{
-		`{"v":7,"type":"input","seq":0,"steer":0,"throttle":0,"handbrake":false}`,
-		`{"v":7,"type":"input","seq":1,"steer":0,"throttle":-2,"handbrake":false}`,
-		`{"v":7,"type":"input","seq":1,"steer":1.1,"throttle":0,"handbrake":false}`,
-		`{"v":7,"type":"input","seq":1,"steer":0,"throttle":1,"handbrake":false,"x":50}`,
-		`{"v":7,"type":"input","seq":1,"steer":0,"throttle":1}`,
-		`{"v":7,"type":"start","car":"grt"}`,
-		`{"v":7,"type":"reset","id":2}`,
+		`{"v":8,"type":"input","seq":0,"steer":0,"throttle":0,"handbrake":false}`,
+		`{"v":8,"type":"input","seq":1,"steer":0,"throttle":-2,"handbrake":false}`,
+		`{"v":8,"type":"input","seq":1,"steer":1.1,"throttle":0,"handbrake":false}`,
+		`{"v":8,"type":"input","seq":1,"steer":0,"throttle":1,"handbrake":false,"x":50}`,
+		`{"v":8,"type":"input","seq":1,"steer":0,"throttle":1}`,
+		`{"v":8,"type":"start","car":"grt"}`,
+		`{"v":8,"type":"reset","id":2}`,
 	} {
 		if _, code := decode([]byte(invalid)); code != "invalid_message" {
 			t.Errorf("accepted %s", invalid)
@@ -141,7 +141,7 @@ func TestRaceLifecycle(t *testing.T) {
 	a, b := newPeer(), newPeer()
 	request := func(p *peer, fields string) {
 		t.Helper()
-		cmd, code := decode([]byte(`{"v":7,` + fields + `}`))
+		cmd, code := decode([]byte(`{"v":8,` + fields + `}`))
 		if code != "" {
 			t.Fatal(code)
 		}

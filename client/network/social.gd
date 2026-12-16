@@ -68,6 +68,8 @@ static func preset(session: Node) -> Dictionary:
 	var plan: Array = session.cup.get("schedule", []).duplicate()
 	values.merge({"track": plan[0] if plan.size() else session.track_id, "laps": session.laps,
 		"mode": session.mode, "adaptive": session.adaptive, "schedule": plan}, true)
+	if values.get("playlist", []):
+		values.event = values.playlist[0]
 	return sanitize(values)
 
 
@@ -79,6 +81,12 @@ static func sanitize(values: Variant) -> Dictionary:
 		if not values.has(field):
 			return {}
 		result[field] = values[field]
+	if values.get("knockout", false):
+		result.knockout = true
+	if values.get("playlist", []):
+		result.playlist = values.playlist.duplicate()
+		if result.event != result.playlist[0]:
+			return {}
 	for attr in ["laps", "mods", "level", "rounds", "bots"]:
 		result[attr] = int(result[attr])
 	if result.schedule is not Array or (result.schedule.size() and result.schedule[0] != result.track):

@@ -1,12 +1,14 @@
 extends Node
 ## Owns navigation. A dropped socket can move a driver back to the invite
 ## form without a race having to own or recreate that connection.
+const Data := preload("res://client/game/catalog.gd")
 const Social := preload("res://client/network/social.gd")
 const Lobby := preload("res://client/ui/lobby.tscn")
 const Options := preload("res://client/ui/settings.tscn")
 const Workshop := preload("res://client/ui/workshop.gd")
 const Tutorial := preload("res://client/ui/tutorial.gd")
 const Race := preload("res://client/driving/race.tscn")
+const LocalRace := preload("res://client/driving/local_race.gd")
 const Preparation := preload("res://client/driving/preparation.gd")
 const GridCache := preload("res://client/driving/grid_cache.gd")
 const Gamepad := preload("res://client/ui/gamepad.gd")
@@ -16,7 +18,10 @@ const Rules := preload("res://client/game/rules.gd")
 const ReplayLibrary := preload("res://client/ui/replay_library.gd")
 const Tape := preload("res://client/replay/tape.gd")
 const UpdateNotice := preload("res://client/ui/update_notice.gd")
+const Guide := preload("res://client/ui/field_guide.gd")
 const UI := preload("res://client/ui/widgets.gd")
+const ClubClient := preload("res://client/network/club_client.gd")
+var _presence := ClubClient.new()
 var _gamepad := Gamepad.new()
 var _stage: Preparation
 var _grid_cache := GridCache.new()
@@ -36,6 +41,8 @@ var _online := false
 var _opening := false
 var _launch_id := 0
 var _rivalries := {}
+var _recap := preload("res://client/game/friendship.gd").new()
+var _reported := false
 var _loading_laps := 0
 var _loading_revision := 0
 var _fps_home := Vector2.ZERO
@@ -43,11 +50,23 @@ var _fps_home := Vector2.ZERO
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
+	add_child(_presence)
+	_presence.completed.connect(func(_op: String, _data: Dictionary):
+		if is_instance_valid(_lobby):
+			_lobby.social_notice()
+	)
+	var pulse := Timer.new()
+	pulse.wait_time = 4.0
+	pulse.timeout.connect(_keep_presence)
+	pulse.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(pulse)
+	pulse.start()
 	_gamepad.scope = _controller_screen
 	_gamepad.back_requested.connect(_back)
 	_gamepad.device_changed.connect(_device_changed)
 	add_child(_gamepad)
 	_grid_cache.candidate = _preview_grid
+	_grid_cache.compact = Profile.handheld or OS.has_feature("web")
 	add_child(_grid_cache)
 	get_window().size_changed.connect(_layout)
 	_layout()
@@ -79,9 +98,16 @@ func _ready() -> void:
 	_update.start(_can_prompt)
 
 
+func _keep_presence() -> void:
+	var now := Time.get_ticks_msec()
+	if not _presence.busy() and now >= ClubClient.refresh_at and ClubClient.signed_in():
+		ClubClient.refresh_at = now + 24_000
+		_presence.send("status")
+
+
 func _can_prompt() -> bool:
 	return (
-		not _tutorial and not _race and not _opening and not _options
+		not _tutorial and not _race and not _opening and not _options and not get_tree().has_group(Guide.GROUP)
 		and not _library and not _lobby and not %Loading.visible
 		and $Menu/Stage.is_visible_in_tree() and $Menu._page == "home"
 	)
@@ -112,6 +138,8 @@ func _load_replay(tape: Tape, driver_id := 0) -> void:
 		options.merge({
 			"track": tape.track.id, "mods": tape.mods, "bots": 0, "rounds": 1,
 			"swap": false, "laps": tape.laps, "adaptive": false,
+			"event": "", "playlist": [], "knockout": false, "drill": "",
+			"devices": [], "shared": false, "schedule": [],
 		}, true)
 		_series = Series.new(options)
 	_begin(false)
@@ -129,10 +157,13 @@ func _edit_track() -> void:
 	)
 	_workshop.trial.connect(func(id: String):
 		var config: Dictionary = $Menu.race_config()
+		# A validation lap always has one driver, even after local play.
+		config.drivers.resize(1)
 		config.merge({
 			"track": id, "mods": 0, "bots": 0, "rounds": 1,
 			"schedule": [], "swap": false, "laps": 1, "adaptive": false,
-			"trial": true,
+			"trial": true, "event": "", "playlist": [], "knockout": false,
+			"shared": false, "devices": [], "drill": "",
 		}, true)
 		_series = Series.new(config)
 		_workshop.hide()
@@ -143,12 +174,19 @@ func _edit_track() -> void:
 func _guide() -> void:
 	if _tutorial:
 		return
+	var cold_garage := OS.has_feature("web") and not Profile.tutorial_seen
 	$Menu/Stage.hide()
 	_tutorial = Tutorial.new()
 	$Overlay.add_child(_tutorial)
 	$Overlay.move_child(_tutorial, 0)
 	_tutorial.closed.connect(func():
 		_tutorial = null
+		# First launch hid the showroom before its viewport drew a frame.
+		# Present the cover before WebGL links the car-paint shaders.
+		if cold_garage:
+			%Loading.warm_menu("Preparing the garage...")
+			await get_tree().process_frame
+			await get_tree().process_frame
 		$Menu/Stage.show()
 		if _open_invite():
 			return
@@ -214,6 +252,7 @@ func _open_invite() -> bool:
 
 func _online_menu() -> void:
 	_rivalries.clear()
+	_recap.clear()
 	$Menu.hide()
 	_lobby = Lobby.instantiate()
 	add_child(_lobby)
@@ -236,11 +275,18 @@ func _selected_car() -> Dictionary:
 		var captain := GameSession.team_id()
 		for player in GameSession.players:
 			if player.id == captain:
-				return player
+				if GameSession.phase != "lobby":
+					return player
+				# Before start, the lobby still advertises each captain's garage choice.
+				var first := not GameSession.players.any(func(p): return p.id == p.team and p.id < captain)
+				var model := Events.grid_model(GameSession.options.get("event", ""), player.car, first)
+				return player.merged({"car": model}, true)
 	if _replay and not _challenge:
 		return _replay.players[0]
 	if _series:
-		return _series.config.drivers[0]
+		var player: Dictionary = _series.config.drivers[0]
+		var model := Events.grid_model(_series.config.get("event", ""), player.car, true)
+		return player.merged({"car": model}, true)
 	return {"car": Profile.model, "paint": Profile.paint, "style": Profile.style}
 
 
@@ -276,6 +322,28 @@ func _preview_grid() -> String:
 		Events.two_way(options.get("event", ""), options.mods))
 
 
+## An empty list asks the loader to cover a last-minute online join or
+## the random garage draw. A challenge also needs the guest ghost.
+func _stage_models(track_id: String) -> Array:
+	if _online or _lobby or not _grid_cache.compact or (_series and _series.config.mods & Rules.GARAGE):
+		return []
+	var models := []
+	if _series:
+		var config := _series.config
+		for player in config.drivers:
+			models.append(player.car)
+		models.append_array(LocalRace.rival_models(track_id, config.drivers[0].car, config.bots))
+		if config.get("event") == "kiri":
+			models = ["angkot"]
+		elif config.get("event") == "convoy":
+			models.append("oleng")
+	if _replay:
+		for player in _replay.players:
+			if player.car not in models:
+				models.append(player.car)
+	return models
+
+
 func _build_stage(track_id: String, laps: int) -> void:
 	_loading_laps = laps
 	_loading_revision = GameSession.revision
@@ -283,6 +351,7 @@ func _build_stage(track_id: String, laps: int) -> void:
 	%Loading.begin(track_id, laps, selection.car, not (_online and _opening))
 	_stage = Preparation.new()
 	_stage.cache = _grid_cache
+	_stage.warm_models = _stage_models(track_id)
 	_stage.mods = _modifiers()
 	add_child(_stage)
 	_stage.progress.connect(%Loading.advance)
@@ -354,6 +423,7 @@ func _close_settings() -> void:
 func _connection() -> void:
 	if GameSession.state == "idle":
 		_rivalries.clear()
+		_recap.clear()
 	elif _recorded_online and GameSession.state == "in_room" and GameSession.phase == "lobby" and Profile.share_license:
 		# Publish the credited result once. The seat may be using a different
 		# car from the one assigned by Random Garage or a shared crew.
@@ -363,6 +433,7 @@ func _connection() -> void:
 				break
 	if GameSession.state == "idle" or (GameSession.phase == "lobby" and GameSession.state == "in_room"):
 		_recorded_online = false
+		_reported = false
 		_online_rewards = PackedStringArray()
 	if _stage and _lobby and not _opening:
 		# A cold renderer can block polling long enough to miss a heartbeat.
@@ -401,6 +472,15 @@ func _connection() -> void:
 
 func _on_frame(_snapshot: Dictionary) -> void:
 	if _lobby and _snapshot.phase == "results":
+		if not _reported:
+			_reported = true
+			var fleet := {}
+			for car in GameSession.cars():
+				fleet[car.id] = car
+			_recap.add(_snapshot.cars, fleet, Data.route(GameSession.track_id).name)
+			_lobby.report = _recap.current
+			if _race and _online:
+				_race.online_report = _recap.current
 		_lobby.remember_results(_snapshot)
 		if not _recorded_online and not GameSession.spectating:
 			_credit_online(_snapshot)
@@ -492,6 +572,7 @@ func _enter_race() -> void:
 	_race = Race.instantiate()
 	_race.online = _online
 	_race.rivalries = _rivalries
+	_race.online_report = _recap.current if _online and _reported else {}
 	_race.online_rewards = _online_rewards
 	_race.series = _series
 	_race.replay = _replay
@@ -591,6 +672,9 @@ func _home() -> void:
 
 
 func _controller_screen() -> Control:
+	var guide := get_tree().get_first_node_in_group(Guide.GROUP) as Control
+	if guide:
+		return guide
 	if _update.visible:
 		return _update
 	if _library:
@@ -626,6 +710,15 @@ func _device_changed(device: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1 and not _race and not _opening:
+		var page := _controller_screen()
+		if page and page != %Loading:
+			get_viewport().set_input_as_handled()
+			if page is Guide:
+				page.back()
+			else:
+				Guide.open(page)
+		return
 	if event.is_action_pressed("ui_cancel") or (
 		event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed
 	):
@@ -647,6 +740,10 @@ func _cancel_preparation() -> void:
 
 func _back() -> void:
 	if _gamepad.dismiss_keyboard():
+		return
+	var guide := get_tree().get_first_node_in_group(Guide.GROUP) as Guide
+	if guide:
+		guide.back()
 		return
 	if %Loading.visible:
 		_cancel_preparation()

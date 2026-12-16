@@ -4,6 +4,7 @@ extends CenterContainer
 signal canceled
 signal saved(assignments: Array)
 
+const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Data := preload("res://client/game/catalog.gd")
 const UI := preload("res://client/ui/widgets.gd")
@@ -24,7 +25,9 @@ class Team:
 var revision: int
 var editable: bool
 var _mode: String
+var _mods := 0
 var _relay := false
+var _twin := false
 var _people := {}
 var _teams: Array[Team] = []
 var _initial: Array
@@ -42,8 +45,10 @@ func _ready() -> void:
 	%Save.pressed.connect(_save)
 
 
-func open(players: Array, mode: String, version: int, host: bool, relay := false) -> void:
+func open(players: Array, mode: String, version: int, host: bool, relay := false, twin := false, mods := 0) -> void:
+	_mods = mods
 	_relay = relay
+	_twin = twin
 	editable = host
 	revision = version
 	_mode = mode
@@ -112,7 +117,7 @@ func _add_team(car: Dictionary) -> void:
 		for bit in Crew.BITS:
 			if _people[id].controls & bit:
 				seat.actions.append(bit)
-		var columns := 1 if _relay or Crew.guided(_mode) else seat.actions.size() + 1
+		var columns := 1 if _relay or _twin or _mods & Rules.SUPPORT or Crew.guided(_mode) else seat.actions.size() + 1
 		for column in columns:
 			var button := UI.button("", _pick.bind(seat, column), "Quiet", 54)
 			button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -152,7 +157,13 @@ func _pick(seat: Seat, column: int) -> void:
 
 
 func _display() -> void:
-	if _relay and not _selected:
+	if _mods & Rules.TELEPHONE and not _selected:
+		%Hint.text = "The lower-numbered guide passes calls to the driver."
+	elif _mods & Rules.SUPPORT and not _selected:
+		%Hint.text = "The captain drives. Swap seats to change the driver."
+	elif _twin and not _selected:
+		%Hint.text = "Both drivers have pedals. Swap names to change axles." if editable else "Both drivers have pedals."
+	elif _relay and not _selected:
 		%Hint.text = "The captain drives first. All controls pass every two rings." + (" Swap names to change captains." if editable else "")
 	elif Crew.guided(_mode) and not _selected:
 		%Hint.text = "Driver has a tiny view and all controls. Guides see the map. " + ("Swap names to change roles." if editable else "")
@@ -185,8 +196,14 @@ func _display_seat(seat: Seat) -> void:
 	var role := "Captain" if seat.captain else "Co-driver"
 	if _relay:
 		role = "First driver" if seat.captain else "Relay driver"
+	elif _twin:
+		role = Crew.axle_label(Crew.FRONT_AXLE if seat.captain else Crew.REAR_AXLE)
 	elif Crew.guided(_mode):
 		role = "Blind driver · all controls" if seat.captain else "Navigator · call turns"
+	var teammates := _teams[seat.car - 1].seats
+	var special := Rules.support_role(_mods, seat.id, teammates[0].id, teammates.map(func(s): return s.id))
+	if not special.is_empty():
+		role = special
 	if _people[seat.id].local:
 		role = "You · " + role
 	seat.buttons[0].add_theme_font_size_override("font_size", 15 if person.length() > 14 else 16)

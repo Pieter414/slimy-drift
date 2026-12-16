@@ -11,6 +11,7 @@ var panner := AudioEffectPanner.new()
 var shelf := AudioEffectHighShelfFilter.new()
 var active := false
 var doppler := 1.0
+var _output := &"Master"
 
 
 func _ready() -> void:
@@ -18,6 +19,7 @@ func _ready() -> void:
 	var index := AudioServer.bus_count
 	AudioServer.add_bus()
 	AudioServer.set_bus_name(index, "Vehicle %d" % get_instance_id())
+	AudioServer.set_bus_send(index, _output)
 	shelf.cutoff_hz = 1100
 	AudioServer.add_bus_effect(index, shelf)
 	AudioServer.add_bus_effect(index, panner)
@@ -51,9 +53,16 @@ func position_sound(
 	horn.pitch_scale = doppler
 
 
+func route(output: StringName) -> void:
+	if _output != output:
+		AudioServer.set_bus_send(AudioServer.get_bus_index(bus), output)
+		_output = output
+
+
 func release() -> void:
 	stop()
 	horn.stop()
+	route(&"Master")
 	seat = 0
 	gain = 0.0
 	horn_gain = 0.0

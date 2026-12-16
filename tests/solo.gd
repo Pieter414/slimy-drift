@@ -4,6 +4,7 @@ const Race := preload("res://client/driving/local_race.gd")
 const Pilot := preload("res://client/driving/pilot.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Rules := preload("res://client/game/rules.gd")
 
 var _failures := 0
 
@@ -29,6 +30,8 @@ func _run() -> void:
 		_catalog()
 		_ice_and_edges()
 		_rival_speed()
+		_fuel_stops()
+		_empty_tank_recovery()
 		_contacts()
 	var combinations := 0
 	var index := -1
@@ -223,6 +226,53 @@ func _rival_speed() -> void:
 				var axes := race._pilots[i - 1].input_for(s, rival, Race.STEP)
 				_check(axes.y == 1.0, "no cruise cap " + label)
 	_check(Data.cars == catalog, "solo engine matching left the multiplayer catalog intact")
+
+
+func _fuel_stops() -> void:
+	# Cover the four switchbacks where aiming directly past the hoop
+	# used to carry a low-fuel pilot beyond the service area.
+	for id in ["fuji", "himalaya", "kitchen", "amalfi"]:
+		var reverse: bool = id in ["kitchen", "amalfi"]
+		var mods := Rules.FUEL | (Rules.REVERSE if reverse else 0)
+		var driver := {"id": 1, "name": "Driver", "car": "grt", "paint": 0, "online": true}
+		var race := Race.new(Data.route(id, reverse), 2, driver, 0, 1, false, {"mods": mods})
+		var pilot := Pilot.new(1, 1, race.track)
+		var car := race.cars[0]
+		car.fuel = 31.0
+		for tick in Race.COUNTDOWN + 130 * 60:
+			var axes := Vector2.ZERO
+			if race.frame.phase == "racing":
+				axes = pilot.input_for(car, Data.cars.grt, Race.STEP, [], 2)
+			race.step(axes, car.pit > 0 and car.fuel < Pilot.FUEL_RESERVE)
+			if car.fuel > 80.0:
+				break
+		_check(car.fuel == 100.0 and car.handbrake and car.recoveries == 0, "fuel pad on " + id)
+
+
+func _empty_tank_recovery() -> void:
+	# Refuel on the shoulder of the last cleared hoop. Test both slopes
+	# and include the final gate, where a normal approach would skip pits.
+	for example in [["stomach", "bajaj", 1, 4], ["neon", "fridge", 2, 2], ["fuji", "tofu", 2, 8]]:
+		var id := str(example[0])
+		var model := str(example[1])
+		var reverse := id != "stomach"
+		var mods := Rules.FUEL | (Rules.REVERSE if reverse else 0)
+		var driver := {"id": 1, "name": "Driver", "car": model, "paint": 0, "online": true}
+		var race := Race.new(Data.route(id, reverse), 1, driver, 0, 1, false, {"mods": mods})
+		var pilot := Pilot.new(example[2], 1, race.track)
+		var car := race.cars[0]
+		for tick in Race.COUNTDOWN:
+			race.step(Vector2.ZERO, false)
+		car._gates = example[3]
+		car.fuel = 0.0
+		Drive.reset_car(car, race.track, true)
+		for tick in 22 * 60:
+			var axes := pilot.input_for(car, Data.cars[model], Race.STEP)
+			race.step(axes, car.pit > 0 and car.fuel < Pilot.FUEL_RESERVE)
+			if car.fuel == 100.0:
+				break
+		_check(car.fuel == 100.0 and car.handbrake and car.recoveries == 1, "empty tank on " + id)
+		_check(car._gates == example[3], "no gate credit for refuelling on " + id)
 
 
 func _contacts() -> void:

@@ -67,6 +67,7 @@ func _initialize() -> void:
 	_diagnostics()
 	_delivery_window()
 	_curves()
+	_late_reversal()
 	Data.tracks.erase("straight")
 	for error in _errors:
 		push_error(error)
@@ -143,6 +144,13 @@ func _delivery_window() -> void:
 	for i in 100:
 		window.record(300000 + 3 * i, 300003 + 3 * i)
 	_check(window.gap_percent() == 0, "Old diagnostics remained in the five-second window")
+	_check(window.strip().size() == 25 and not window.strip().has(2), "Late samples remained on the chart")
+	window.record(300300, 300303, 65.)
+	_check(window.strip()[-1] == 1, "Uneven delivery stayed green")
+	window.record(300303, 300309, 0.)
+	_check(window.strip()[-1] == 2, "Coalescing not shown as a gap")
+	window.clear()
+	_check(window.strip().is_empty(), "Old network chart leaked across reconnect")
 
 	var link := Link.new()
 	var local := _car(3)
@@ -250,6 +258,42 @@ func _traffic(label: String, delays: Array, max_lag: int) -> void:
 	_check(errors.x / 600.0 < 0.025 and errors.y / 600.0 < 0.025, "Unsteady motion under jitter")
 	_check(peaks.x < travel * 0.30 and peaks.y < travel * 0.30, "Visible speed spike")
 	_check(absf(lead.x / 600.0) < 6 and absf(lead.y / 600.0) < max_lag, "Cars drifted off the server timeline")
+	link.free()
+
+
+## A blocked socket hid a bumper hit for 200 ms. When the read resumes,
+## coast and the new authoritative trajectory can be several metres apart.
+func _late_reversal() -> void:
+	var link := Link.new()
+	var local := _car(3)
+	var remote := _car(6)
+	remote.x = 96.
+	link.snapshot = _packet(0, local, remote)
+	var race := Race.new(link)
+	var peak := 0.
+	var previous := Vector2(remote.x, remote.z)
+	for tick in range(1, 80):
+		remote.vz = Data.cars.grt.speed
+		remote.z = tick * remote.vz / 60.
+		remote.hits = 1
+		remote.yaw = PI * .52
+		local.z = -remote.z
+		if tick >= 12 and tick % 3 == 0:
+			local.seq = link.sequence
+			link.deliver(_packet(tick, local, remote))
+		race.step(Vector2.DOWN, false)
+		var current: Dictionary = race.frame.cars[1]
+		var pos := Vector2(current.x, current.z)
+		peak = maxf(peak, previous.distance_to(pos))
+		previous = pos
+	var residual: float = absf(previous.y - (race._playhead - Race.GREEN) * remote.vz / 60.)
+	print("200 ms blocked impact, peak rival step %.3f m, residual %.3f m" % [peak, residual])
+	_check(peak < 1.05 and residual < .01, "Rival teleported after late impact or stayed behind")
+	remote.recoveries += 1
+	remote.x = -60.
+	link.deliver(_packet(81, local, remote))
+	race.step(Vector2.DOWN, false)
+	_check(race.frame.cars[1].x == -60., "Smoothed through a respawn")
 	link.free()
 
 

@@ -29,7 +29,7 @@ func TestCrashCourt(t *testing.T) {
 		t.Fatal("votes", report)
 	}
 	for _, cue := range []string{"left", "right", "neither", "nonsense"} {
-		_, code := decode([]byte(`{"type":"judge","v":7,"cue":"` + cue + `"}`))
+		_, code := decode([]byte(`{"type":"judge","v":8,"cue":"` + cue + `"}`))
 		if (code == "") != (cue != "nonsense") {
 			t.Fatal(cue)
 		}

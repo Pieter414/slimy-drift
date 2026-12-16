@@ -27,12 +27,12 @@ func TestFullRoomOverWebSockets(t *testing.T) {
 	cfg.capacity = maxPlayers
 	s, url := testService(t, cfg)
 	host := dial(t, url)
-	host.send(`{"v":7,"type":"create","name":"Host"}`)
+	host.send(`{"v":8,"type":"create","name":"Host"}`)
 	host.receive("welcome")
 	clients := []client{host}
 	state := host.receive("room")
 	code := state.Code
-	join := `{"v":7,"type":"join","code":"` + code + `","name":"Player","paint":8}`
+	join := `{"v":8,"type":"join","code":"` + code + `","name":"Player","paint":8}`
 	addPlayers := func(limit int) {
 		t.Helper()
 		if state.Capacity != limit {
@@ -53,10 +53,10 @@ func TestFullRoomOverWebSockets(t *testing.T) {
 		extra.rejected("room_full")
 	}
 	addPlayers(10)
-	host.send(`{"v":7,"type":"rules","mode":"pairs","adaptive":true,"revision":0}`)
+	host.send(`{"v":8,"type":"rules","mode":"pairs","adaptive":true,"revision":0}`)
 	state = sharedEvent(t, clients, "room")
 	addPlayers(20)
-	host.send(fmt.Sprintf(`{"v":7,"type":"rules","mode":"classic","adaptive":false,"revision":%d}`, state.Revision))
+	host.send(fmt.Sprintf(`{"v":8,"type":"rules","mode":"classic","adaptive":false,"revision":%d}`, state.Revision))
 	if host.receive("notice").Code != "too_many_players" {
 		t.Fatal("changing modes could silently evict teammates")
 	}
@@ -71,9 +71,9 @@ func TestFullRoomOverWebSockets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host.send(fmt.Sprintf(`{"v":7,"type":"crew","revision":%d,"assignments":%s}`, state.Revision, raw))
+	host.send(fmt.Sprintf(`{"v":8,"type":"crew","revision":%d,"assignments":%s}`, state.Revision, raw))
 	state = sharedEvent(t, clients, "room")
-	ready := fmt.Sprintf(`{"v":7,"type":"ready","track":"tide","laps":3,"revision":%d,"ready":true}`, state.Revision)
+	ready := fmt.Sprintf(`{"v":8,"type":"ready","track":"tide","laps":3,"revision":%d,"ready":true}`, state.Revision)
 	for _, c := range clients {
 		c.send(ready)
 	}
@@ -85,7 +85,7 @@ func TestFullRoomOverWebSockets(t *testing.T) {
 			t.Fatalf("invalid seat or readiness at %d", p.ID)
 		}
 	}
-	host.send(`{"v":7,"type":"start"}`)
+	host.send(`{"v":8,"type":"start"}`)
 
 	// The test server has no background simulation ticker. Advance it to
 	// each transition explicitly so the test needs no wall-clock sleeps.
@@ -108,9 +108,9 @@ func TestFullRoomOverWebSockets(t *testing.T) {
 		}
 	}
 	for i, c := range clients {
-		c.send(fmt.Sprintf(`{"v":7,"type":"input","seq":%d,"throttle":0.75,"steer":-0.5,"handbrake":true}`, i+1))
+		c.send(fmt.Sprintf(`{"v":8,"type":"input","seq":%d,"throttle":0.75,"steer":-0.5,"handbrake":true}`, i+1))
 		// A private pong acknowledges all earlier commands on this socket.
-		c.send(`{"v":7,"type":"ping","seq":1}`)
+		c.send(`{"v":8,"type":"ping","seq":1}`)
 	}
 	// Each private ping can straddle a new latency sample.
 	for _, c := range clients {
@@ -132,7 +132,7 @@ func TestFullRoomOverWebSockets(t *testing.T) {
 			t.Fatalf("bad merged controls for car %d", car.ID)
 		}
 	}
-	clients[19].send(`{"v":7,"type":"horn"}`)
+	clients[19].send(`{"v":8,"type":"horn"}`)
 	if got := sharedEvent(t, clients, "horn"); got.ID != 20 {
 		t.Fatal("horn attributed to the wrong seat")
 	}
@@ -154,7 +154,7 @@ func TestFullRoomOverWebSockets(t *testing.T) {
 			t.Fatal("stale live peer after disconnect")
 		}
 	}
-	host.send(`{"v":7,"type":"ping","seq":2}`)
+	host.send(`{"v":8,"type":"ping","seq":2}`)
 	if host.receive("pong").Seq != 2 {
 		t.Fatal("last player disconnected")
 	}

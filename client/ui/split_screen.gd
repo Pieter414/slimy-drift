@@ -114,7 +114,7 @@ func setup(
 		view.dash.setup(index, track, players, laps, mods)
 		_views.append(view)
 	_fleet.hit.connect(_hit)
-	_fleet.landed.connect(_hit)
+	_fleet.landed.connect(_hit.bind(true))
 	Profile.changed.connect(_quality)
 	_quality()
 	_layout()
@@ -187,15 +187,21 @@ func cycle_camera(index: int) -> void:
 	view.dash.announce_camera(view.lens.mode_override)
 
 
-func _hit(id: int, power: float) -> void:
+func _hit(id: int, power: float, landing := false) -> void:
 	for view in _views:
 		if view.target == id:
-			view.lens.hit(power)
+			view.lens.hit(power, Vector3.UP if landing else _fleet.vehicles[id].impact_direction)
 
 
 func connection_labels(links: Array[String]) -> void:
 	for i in _views.size():
 		_views[i].dash.connection = links[i]
+
+
+func set_objective(index: int, driver: int, cue: String, target: int) -> void:
+	if _views[index].id == driver:
+		_views[index].dash.private_objective = cue
+		_views[index].dash.private_target = target
 
 
 func tick(frame: Dictionary, dt: float, rear: Array[bool]) -> void:

@@ -61,6 +61,10 @@ var bumper := Piece.new()
 var tyre := Piece.new()
 var _wheel: MeshInstance3D
 var angles := Vector2.ZERO
+# Inward deflection of left, right, nose and tail. Independent from the
+# simulation's tyre condition and the doors' spring-driven opening angles.
+var crumple := Vector4.ZERO
+var roof_drop := 0.
 var density := 2:
 	set(value):
 		density = value
@@ -81,6 +85,7 @@ func _init(spec: Spec, body: MeshInstance3D, paint: ShaderMaterial) -> void:
 	_body = body
 	_paint = paint
 	_paint.set_shader_parameter("hinge", spec.hinge)
+	_paint.set_shader_parameter("shell_size", Vector4(spec.track, -spec.nose, spec.tail, spec.roof_y))
 
 
 func reset() -> void:
@@ -90,6 +95,10 @@ func reset() -> void:
 	if _wheel:
 		_wheel.hide()
 	angles = Vector2.ZERO
+	crumple = Vector4.ZERO
+	roof_drop = 0.
+	_paint.set_shader_parameter("crumple", crumple)
+	_paint.set_shader_parameter("roof_drop", roof_drop)
 	_loose = Vector2.ZERO
 	_swing = Vector2.ZERO
 	_fork_time = 0.
@@ -142,6 +151,14 @@ func hit(
 		_fork_time = .58
 	if strength < .35:
 		return
+	var force := smoothstep(.24, .88, strength)
+	# The impact vector points away from the struck panel. Keep a deeper
+	# crease after repeated contact on the same side, with a hard cap.
+	var sides := Vector4(impulse.x, -impulse.x, impulse.z, -impulse.z).clampf(0., 1.)
+	crumple = (crumple + sides * (force * .94)).clampf(0., 1.)
+	roof_drop = minf(.249 * minf(1., _spec.roof_y), roof_drop + .17 * force * force)
+	_paint.set_shader_parameter("crumple", crumple)
+	_paint.set_shader_parameter("roof_drop", roof_drop)
 	var side := -1. if impulse.x >= 0. else 1.
 	var door := int(side > 0.)
 	_loose[door] = 1.

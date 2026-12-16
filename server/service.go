@@ -24,6 +24,7 @@ type ipBudget struct {
 }
 
 type service struct {
+	friends                  *friendDirectory
 	cloud                    *cloudStore
 	rx, tx, voiceRX, voiceTX atomic.Uint64
 	frames, skips            atomic.Uint64
@@ -41,8 +42,9 @@ type service struct {
 func newService(c config) *service {
 	rooms := newLobby(c.maxRooms, c.capacity)
 	rooms.region = c.region
+	cloud := newCloud(c.cloudDir, c.cloudLimit)
 	return &service{
-		cfg: c, lobby: rooms, cloud: newCloud(c.cloudDir, c.cloudLimit),
+		cfg: c, lobby: rooms, cloud: cloud, friends: newFriends(cloud),
 		stopping: make(chan struct{}), drained: make(chan struct{}),
 		budgets: make(map[netip.Addr]*ipBudget),
 	}
@@ -138,6 +140,7 @@ func (s *service) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", s.upgrade)
 	mux.HandleFunc("POST /api/sync", s.syncCloud)
+	mux.HandleFunc("POST /api/social", s.friendsAPI)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok\n"))
 	})

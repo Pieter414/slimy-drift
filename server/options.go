@@ -38,14 +38,30 @@ const (
 	doubleBack
 	arcadeDamage
 	hardcoreDamage
+	floodWater
+	stickyMud
+	looseSand
+	crosswinds
+	breakawayRoad
+	fuelStops
+	towAssist
+	fastBlowouts
+	nightShift
+	trustFall
+	brokenTelephone
+	remoteMechanic
+	backseatCamera
+	raceDirector
+	crewExtras   = trustFall | brokenTelephone | remoteMechanic | backseatCamera
+	surfaceMods  = floodWater | stickyMud | looseSand
 	damageMask   = arcadeDamage | hardcoreDamage
-	modifierMask = arcadeDamage - 1
+	modifierMask = ((raceDirector << 1) - 1) &^ damageMask
 	// Damage is a choice, never two independent toggles.
 	allMods = hardcoreDamage | modifierMask
 	// These affect another vehicle, or require a collision or model exchange.
 	// Count cars, not seats. A single shared car can still play other rules.
 	rivalModifiers = bumperCars | suddenDeath | sharedFate | growingCars | explosiveHorn |
-		musicalCars | magnetCars | repulsion | invisibleRivals | slipperySlime | looseCargo
+		musicalCars | magnetCars | repulsion | invisibleRivals | slipperySlime | looseCargo | towAssist
 )
 
 func validMods(mask int) bool {
@@ -53,7 +69,7 @@ func validMods(mask int) bool {
 }
 
 func blockedOptions(event, mode string) int {
-	blocked := blockedMods(event)
+	blocked := blockedMods(event) | blockedCrew(mode)
 	if mode != pairs && mode != trios {
 		blocked |= blindDriver
 	} else if event != relay {
@@ -65,17 +81,21 @@ func blockedOptions(event, mode string) int {
 }
 
 type Options struct {
-	Event  string `json:"event,omitempty"`
-	Bots   int    `json:"bots"`
-	Level  int    `json:"level"`
-	Rounds int    `json:"rounds"`
-	Mods   int    `json:"mods"`
-	Swap   bool   `json:"swap"`
+	Knockout bool   `json:"knockout,omitempty"`
+	Event    string `json:"event,omitempty"`
+	Bots     int    `json:"bots"`
+	Level    int    `json:"level"`
+	Rounds   int    `json:"rounds"`
+	Mods     int    `json:"mods"`
+	Swap     bool   `json:"swap"`
 }
 
 // A lap-changing rule must survive at least the first finish line.
 // Enforce this for manual picks, random rolls, presets and later lap edits.
 func (o Options) minimumLaps() int {
+	if o.Event == haunted || o.Event == sabotage {
+		return 2
+	}
 	if o.Swap || o.Mods&(musicalCars|shrinkingRoad|doubleBack) != 0 {
 		return 2
 	}
@@ -92,6 +112,8 @@ type standing struct {
 // Standings belong to a driver's reservation, independent of who is
 // currently steering the car or captain. Bots have their own stable IDs.
 type championship struct {
+	bracket    bracket
+	condition  map[int]VehicleState
 	teamScores [2]int
 	round      int
 	played     []string
@@ -115,6 +137,9 @@ func (r *room) scoreRound() {
 		return
 	}
 	r.race.scored = true
+	if r.race.event == journey {
+		r.saveCondition()
+	}
 	r.cup.played = append(r.cup.played, r.track)
 	if r.cup.scores == nil {
 		r.cup.scores = make(map[int]standing)
@@ -125,7 +150,7 @@ func (r *room) scoreRound() {
 		}
 		place := r.race.place(d)
 		// One finish per vehicle. Personal points still go to every crew member.
-		if r.race.event == teams && d.Job >= 1 && d.Job <= 2 && d.finishMS > 0 {
+		if len(r.playlist) == 0 && r.race.event == teams && d.Job >= 1 && d.Job <= 2 && d.finishMS > 0 {
 			r.cup.teamScores[d.Job-1] += finishPoints[place-1]
 		}
 		credit := func(s *seat) {
@@ -146,23 +171,24 @@ func (r *room) scoreRound() {
 			credit(p.seat)
 		}
 	}
+	if r.options.Knockout {
+		r.scoreDuel()
+	}
 }
 
 func (r *room) nextRound() {
 	if r.options.Rounds <= 1 || r.cup.round >= r.options.Rounds {
-		r.cup = championship{round: 1}
-		if len(r.schedule) > 0 {
-			r.track = r.schedule[0]
-		}
+		r.restartCup()
 		return
 	}
 	// Vacant seats may now be reused. A new player starts with zero.
 	for i, s := range r.seats {
 		if s == nil {
-			delete(r.cup.scores, i+1)
+			r.cup.release(i + 1)
 		}
 	}
 	r.cup.round++
+	r.pickRound()
 	if r.cup.round <= len(r.schedule) {
 		r.track = r.schedule[r.cup.round-1]
 	} else {
@@ -231,38 +257,55 @@ func (r *room) changeOptions(cmd command) string {
 			order = r.schedule
 		}
 		changed := next.Rounds != r.options.Rounds || !slices.Equal(order, r.schedule) ||
-			(next.Event == teams) != (r.options.Event == teams)
-		if next == r.options && !changed {
-			return ""
-		}
-		if changed {
-			r.cup = championship{round: 1}
-			r.schedule = slices.Clone(order)
-			if len(order) > 0 {
-				r.track = order[0]
+			next.Knockout != r.options.Knockout || !slices.Equal(cmd.Playlist, r.playlist) ||
+			(len(cmd.Playlist) == 0 && (next.Event == teams) != (r.options.Event == teams)) ||
+			(next.Event == journey) != (r.options.Event == journey)
+		if !changed {
+			if len(r.playlist) > 0 && next.Event != r.options.Event {
+				return "invalid_options"
 			}
-			r.clearVotes()
+			if next == r.options {
+				return ""
+			}
 		}
 		r.options = next
+		if changed {
+			r.schedule = slices.Clone(order)
+			r.playlist = slices.Clone(cmd.Playlist)
+			r.restartCup()
+			r.clearVotes()
+		}
 	case "roll":
 		// Leave the chosen event and damage level alone. Match the picker
 		// by rolling two to four compatible modifiers with no duplicates.
 		blocked := blockedOptions(r.options.Event, r.mode)
+		for _, leg := range r.playlist {
+			blocked |= blockedOptions(leg, r.mode)
+		}
 		if r.humanCars()+r.options.Bots < 2 {
 			blocked |= rivalModifiers
 		}
 		if r.occupancy() < 2 {
-			blocked |= blindDriver
+			blocked |= blindDriver | crewExtras
 		}
-		if r.options.Event == seek {
+		if r.occupancy()%3 != 0 {
+			blocked |= brokenTelephone
+		}
+		if r.options.Swap {
+			blocked |= crewExtras
+		}
+		if r.options.Mods&damageMask == 0 {
+			blocked |= remoteMechanic
+		}
+		if r.options.Event == seek || slices.Contains(r.playlist, seek) {
 			blocked |= tinyTrouble // Automatically enabled for the event.
 		}
 		next := r.options.Mods
 		for next == r.options.Mods {
 			next = r.options.Mods & damageMask
 			for count := 2 + rand.IntN(3); count > 0; {
-				flag := 1 << rand.IntN(26)
-				if blocked&flag != 0 || next&flag != 0 {
+				flag := 1 << rand.IntN(42)
+				if flag&damageMask != 0 || blocked&flag != 0 || next&flag != 0 || !(Options{Mods: next | flag, Swap: r.options.Swap}).crewValid() {
 					continue
 				}
 				next |= flag
@@ -271,10 +314,7 @@ func (r *room) changeOptions(cmd command) string {
 		}
 		r.options.Mods = next
 	case "restart":
-		r.cup = championship{round: 1}
-		if len(r.schedule) > 0 {
-			r.track = r.schedule[0]
-		}
+		r.restartCup()
 		r.clearVotes()
 	case "tally":
 		track := r.election()
@@ -284,7 +324,7 @@ func (r *room) changeOptions(cmd command) string {
 		r.track = track
 		r.clearVotes()
 	}
-	r.laps = max(r.laps, r.options.minimumLaps())
+	r.laps = max(r.laps, r.minimumLaps())
 	r.revision++
 	r.unready(0)
 	r.snapshot()
@@ -338,15 +378,15 @@ func randomGrid() []string {
 
 // Validate the whole proposal before changing any roster, vote or cup data.
 func (r *room) parseOptions(cmd command, mode string) (Options, string) {
-	next := Options{Event: cmd.Event, Bots: *cmd.Bots, Rounds: *cmd.Rounds, Mods: *cmd.Mods, Swap: *cmd.Swap}
+	next := Options{Knockout: cmd.Knockout, Event: cmd.Event, Bots: *cmd.Bots, Rounds: *cmd.Rounds, Mods: *cmd.Mods, Swap: *cmd.Swap}
 	next.Level = r.options.Level
 	if cmd.Level != nil {
 		next.Level = *cmd.Level
 	}
-	if !validEvent(next.Event) || next.Mods&blockedOptions(next.Event, mode) != 0 || (next.Event == relay && (next.Swap || mode != pairs && mode != trios)) {
+	if !next.accepts(cmd.Playlist, mode) {
 		return Options{}, "invalid_options"
 	}
-	if next.Bots < 0 || next.Bots > maxBots || !validMods(next.Mods) || next.Level < 0 || next.Level > 2 ||
+	if !next.crewValid() || next.Bots < 0 || next.Bots > maxBots || !validMods(next.Mods) || next.Level < 0 || next.Level > 2 ||
 		(next.Rounds != 1 && next.Rounds != 3 && next.Rounds != 5 && next.Rounds != 10) {
 		return Options{}, "invalid_options"
 	}
@@ -361,8 +401,5 @@ func (r *room) parseOptions(cmd command, mode string) (Options, string) {
 		}
 	}
 
-	if next.Swap && ((mode != pairs && mode != trios) || next.Event == arena || next.Event == seek) {
-		return Options{}, "invalid_options"
-	}
 	return next, ""
 }

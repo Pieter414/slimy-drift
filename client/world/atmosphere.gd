@@ -36,6 +36,18 @@ const TONES := {
 	"orbit": ["090b2f", "37165f", "765df8", "abffff", "e4e6fe", "ada1da", "613faa", "c8daff", "ffeeff"],
 	"stone": ["ff7b4c", "ffe49e", "ff9b53", "fff9b2", "ffde94", "ed914f", "e89e6d", "ffe5c1", "fff1d9"],
 	"dino": ["0c86b4", "aef3cb", "ffe65e", "fff6b0", "fffbe1", "a5e0cf", "94e5b6", "defbff", "fff5c0"],
+	"puncak": ["66b883", "f4fbd2", "fff39a", "fffff8", "fff6ce", "b6decd", "dfeacf", "f0ffe3", "fff5ca"],
+	"banjir": ["35659e", "ffb3a1", "ffc355", "fffee7", "f2fbff", "c6c1fe", "7899cd", "e8efff", "ffcfc5"],
+	"kelok": ["3b81d2", "ffe9bf", "ff9733", "ffff9b", "fff5d3", "b3e6ec", "a2d3cb", "cbfefe", "fff2b9"],
+	"pasar": ["191849", "562b73", "ff897e", "ffe79b", "9372a0", "6260a5", "5b377e", "f8d4ea", "ffc390"],
+	"bromo": ["532a73", "f8804c", "ffb438", "ffffaa", "eb9d74", "a96966", "c76163", "f9ddcb", "ffd771"],
+	"mudik": ["29a5ed", "f9eee0", "ffc056", "ffffa9", "ffffff", "a2cbf1", "c3eaf4", "dcfff8", "fff4c8"],
+	"bolivia": ["2c6a9e", "fff8bd", "ffc48a", "fffda5", "fff4c8", "96bdce", "68acad", "e8ffef", "fff8ae"],
+	"venice": ["6556cb", "ffa7a1", "ffbc47", "fff5c6", "ffd8bb", "d08fa4", "e5a6bb", "fff3ee", "fff4cf"],
+	"antarctic": ["30429b", "ffd6ec", "f58eb4", "fffef7", "ffffff", "b5bbe2", "b4ceec", "dfeaff", "ffdcdf"],
+	"volcano": ["2c123f", "f4321f", "ff8022", "fff052", "e74b26", "a72830", "b53345", "f4c3d0", "ffd8a1"],
+	"grocery": ["30c3f0", "ffe2bc", "ff8d61", "ffffcb", "ffffdf", "ccd8d1", "e9cdcb", "e7faff", "fff5d4"],
+	"stomach": ["6a2359", "f97381", "ffbb23", "fff784", "ffbb58", "b04c87", "e34373", "ffe4ed", "fff9bd"],
 }
 
 const WATER := {
@@ -49,13 +61,22 @@ const WATER := {
 	"dragon": ["ffb873", "77334f", "fffab6"],
 	"port": ["1fc5c7", "0953ad", "fffdd0"],
 	"dino": ["25daba", "10688c", "fffb9d"],
+	"banjir": ["4ed8f9", "295690", "ffdf75"],
+	"venice": ["34c8cf", "403477", "ffed99"],
+	"antarctic": ["50ddff", "233978", "ffc4ea"],
+	"volcano": ["ff7d0e", "a20525", "ffdf60"],
+	"stomach": ["d7f936", "367548", "e5ffb1"],
 }
 
-var light := DirectionalLight3D.new()
-var clouds := Node3D.new()
+var light: DirectionalLight3D
+var clouds: Node3D
 
 
 func build(scene: Scenery) -> void:
+	# The loader can cancel before its first generation step. Allocate the
+	# two nodes only here, when this step will parent them to the view.
+	light = DirectionalLight3D.new()
+	clouds = Node3D.new()
 	var id := scene.path.id
 	var tones: Array = TONES[id]
 	var sky_material := ShaderMaterial.new()
@@ -64,7 +85,7 @@ func build(scene: Scenery) -> void:
 	sky_material.set_shader_parameter("horizon", Color(tones[1]))
 	sky_material.set_shader_parameter("glow", Color(tones[2]))
 	sky_material.set_shader_parameter("disc", Color(tones[3]))
-	var night := id in ["grove", "neon", "aurora", "junction", "shibuya", "orbit"]
+	var night := id in ["grove", "neon", "aurora", "junction", "shibuya", "orbit", "pasar", "volcano", "stomach"]
 	sky_material.set_shader_parameter("night", night)
 	sky_material.set_shader_parameter("orbital", id == "orbit")
 	sky_material.set_shader_parameter("aurora", id == "aurora")
@@ -121,6 +142,13 @@ func build(scene: Scenery) -> void:
 		environment.fog_depth_end = 1160.
 	if id in ["shibuya", "wall"]:
 		environment.fog_depth_end = 560.
+	if id in ["puncak", "bromo", "bolivia"]:
+		environment.fog_depth_end = 370. if id == "puncak" else 495.
+	if id in ["pasar", "volcano", "stomach", "grocery", "venice"]:
+		environment.fog_depth_end = 565.
+	if id in ["puncak", "grocery"]:
+		light.light_energy = .63
+		environment.ambient_light_energy = .47
 	if id == "fuji":
 		light.light_energy = .55
 		environment.ambient_light_energy = .47
@@ -133,7 +161,7 @@ func build(scene: Scenery) -> void:
 	light.directional_shadow_blend_splits = true
 	scene.root.add_child(light)
 	_clouds(scene, Color(tones[4]), Color(tones[5]))
-	if Terrain.has_water(id):
+	if Terrain.has_water(id) or scene.path.terrain == 1:
 		_water(scene)
 
 
@@ -145,7 +173,7 @@ func _water(scene: Scenery) -> void:
 	plane.size = Vector2(4000, 4000)
 	var surf := ShaderMaterial.new()
 	surf.shader = SURF
-	surf.set_shader_parameter("magma", scene.path.id == "caldera")
+	surf.set_shader_parameter("magma", scene.path.id in ["caldera", "volcano"])
 	if WATER.has(scene.path.id):
 		var colors: Array = WATER[scene.path.id]
 		surf.set_shader_parameter("shallow", Color(colors[0]))
@@ -162,7 +190,7 @@ func _clouds(scene: Scenery, top: Color, base: Color) -> void:
 	clouds.name = "Clouds"
 	clouds.position = scene.path.center
 	scene.root.add_child(clouds)
-	if scene.path.id in ["orbit", "bath", "bedroom"]:
+	if scene.path.id in ["orbit", "bath", "bedroom", "volcano", "stomach", "grocery"]:
 		return
 	var shapes := Geometry.new()
 	var rng := scene.random

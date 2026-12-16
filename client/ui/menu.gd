@@ -7,10 +7,12 @@ signal open_guide
 signal open_workshop
 signal garage_closed
 
+const CupPlan := preload("res://client/game/cup_plan.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Courses := preload("res://client/ui/course_picker.gd")
+const Guide := preload("res://client/ui/field_guide.gd")
 const RulePicker := preload("res://client/ui/rule_picker.gd")
 const Events := preload("res://client/driving/events.gd")
 const EventPicker := preload("res://client/ui/event_picker.gd")
@@ -19,6 +21,8 @@ const Planner := preload("res://client/ui/championship.gd")
 const CouchSetup := preload("res://client/ui/couch_setup.gd")
 const License := preload("res://client/ui/license.gd")
 const DriverBook := preload("res://client/ui/driver_book.gd")
+const GarageBrowser := preload("res://client/ui/garage_browser.gd")
+const GarageGuide := preload("res://client/game/garage_guide.gd")
 const DIFFICULTY := ["Chill", "Quick", "Wild"]
 var planner: Planner
 var _plan: Button
@@ -43,6 +47,8 @@ var _swatches: Array[Button] = []
 var _model: HBoxContainer
 var _stats: VBoxContainer
 var _paint_name: Label
+var _advice: PanelContainer
+var _browser: GarageBrowser
 
 
 func _ready() -> void:
@@ -61,9 +67,17 @@ func _layout() -> void:
 	%Logo.visible = not portrait or _page == "home"
 	%Logo.custom_minimum_size = Vector2(456, 196) if portrait else Vector2(560, 272)
 	%Car.custom_minimum_size = Vector2(456, 268) if portrait else Vector2(560, 365)
+	if _page in ["garage", "browse"]:
+		%Logo.custom_minimum_size.y = 209
+		%Hero.add_theme_constant_override("separation", -17)
 
 
 func _begin(id: String) -> void:
+	if _advice:
+		%Hero.remove_child(_advice)
+		_advice.queue_free()
+		_advice = null
+	_browser = null
 	_page = id
 	_swatches.clear()
 	UI.clear(%Page)
@@ -108,6 +122,9 @@ func _home() -> void:
 	more.add_child(UI.expand(workshop))
 	more.add_child(UI.expand(guide))
 	%Page.add_child(more)
+	var book := UI.button("Field guide    ·    Events & rules", func(): Guide.open(self, "event/"), "Quiet", 48)
+	book.name = "FieldGuide"
+	%Page.add_child(book)
 
 
 func _profile_name() -> String:
@@ -155,10 +172,21 @@ func _solo(local := false) -> void:
 		%Car.display()
 	if local and not _seats.shared:
 		_local_options.swap = false
-		if _local_options.get("event") == "relay":
+		if _local_options.get("event") in ["relay", "double"]:
 			Events.choose(_local_options, "")
 	elif local:
+		if _local_options.get("event") == "double" and _seats.devices.size() != 2:
+			Events.choose(_local_options, "", true)
 		_local_options.mods &= ~Events.blocked(_local_options.get("event", ""), true)
+	if local:
+		var mode := _plan_mode()
+		for id in _local_options.get("playlist", []):
+			if not CupPlan.available(id, mode, true, false):
+				_local_options.erase("playlist")
+				break
+			_local_options.mods &= ~Events.blocked(id, _seats.shared)
+		if mode != "classic":
+			_local_options.erase("knockout")
 	_header("Local play" if local else "Solo race")
 	_course = Courses.new()
 	%Page.add_child(_course)
@@ -201,6 +229,12 @@ func _max_rivals() -> int:
 	return Crew.MAX_CARS - (_seats.devices.size() if _local and not _seats.shared else 1)
 
 
+func _plan_mode() -> String:
+	if not _local or not _seats.shared:
+		return "classic"
+	return "pairs" if _seats.devices.size() == 2 else "trios"
+
+
 func _plan_cup() -> void:
 	$Stage.hide()
 	planner = Planner.new()
@@ -208,15 +242,19 @@ func _plan_cup() -> void:
 	var settings := _local_options if _local else _options
 	planner.canceled.connect(_close_plan)
 	planner.applied.connect(func(order: Array):
-		settings.schedule = order
-		settings.rounds = planner.order.size()
+		planner.apply_to(settings, order)
+		if CupPlan.needs_rival(settings):
+			if not _local:
+				Profile.rivals = maxi(1, Profile.rivals)
+			elif _seats.shared:
+				_local_rivals = maxi(1, _local_rivals)
 		if order:
 			_choose_course(order[0], Profile.laps)
 		else:
 			_update_rivals()
 		_close_plan()
 	)
-	planner.open(Profile.track, settings.rounds, settings.get("schedule", []))
+	planner.open(Profile.track, settings.rounds, settings.get("schedule", []), false, settings, _plan_mode(), _local)
 
 
 func _close_plan() -> void:
@@ -255,10 +293,14 @@ func _events() -> void:
 	event_picker = EventPicker.new()
 	event_picker.current = opts.get("event", "")
 	event_picker.shared = _local and _seats.shared
+	event_picker.pairs = event_picker.shared and _seats.devices.size() == 2
 	event_picker.couch = _local
 	event_picker.canceled.connect(_close_event)
 	event_picker.selected.connect(func(id: String):
+		if opts.get("event", "") != id:
+			opts.erase("playlist")
 		Events.choose(opts, id, _local and _seats.shared)
+		CupPlan.normalize(opts)
 		if Events.needs_rivals(id) and (not _local or _seats.shared):
 			if _local:
 				_local_rivals = maxi(1, _local_rivals)
@@ -286,6 +328,7 @@ func _edit_rules() -> void:
 
 
 func _save_rules(options: Dictionary) -> void:
+	CupPlan.normalize(options)
 	if options.get("schedule", []).size() != options.rounds:
 		options.erase("schedule")
 	if _local:
@@ -308,6 +351,8 @@ func race_config() -> Dictionary:
 	config.bots = _local_rivals if _local else Profile.rivals
 	config.level = Profile.difficulty
 	config.adaptive = Profile.adaptive and not Events.platform(config.get("event", ""))
+	if config.get("playlist", []):
+		config.adaptive_requested = Profile.adaptive
 	config.shared = _local and _seats.shared
 	config.swap = config.shared and config.swap
 	config.devices = _seats.devices.duplicate() if _local else []
@@ -317,10 +362,12 @@ func race_config() -> Dictionary:
 	}]
 	if config.shared:
 		config.drivers[0].name = "P1 + P2" if config.devices.size() == 2 else "P1 + P2 + P3"
+		config.drivers[0].member_names = config.drivers[0].name.split(" + ")
 		config.drivers.resize(1)
 	if not _drill_request.is_empty() and not _local:
 		config.merge({"drill": _drill_request, "bots": 0, "rounds": 1, "adaptive": false,
 			"laps": 2, "swap": false, "event": "", "mods": 0, "schedule": []}, true)
+	CupPlan.normalize(config)
 	return config
 
 
@@ -346,7 +393,7 @@ func _update_rivals() -> void:
 	var id: String = config.get("event", "")
 	_event.text = "Event   ·   " + Events.title(id)
 	_event.tooltip_text = Events.tip(id)
-	var missing: bool = Events.needs_rivals(id, config.mods) and bots + config.drivers.size() < 2
+	var missing: bool = CupPlan.needs_rival(config) != "" and bots + config.drivers.size() < 2
 	%Page.get_node("Start").disabled = missing
 	var time_trial: bool = not _local and id.is_empty() and not config.mods
 	_rivals.get_node("Value").text = str(bots) if bots else ("Time trial" if time_trial else "None")
@@ -357,6 +404,10 @@ func _update_rivals() -> void:
 	var record := Profile.best_time(Profile.track, Profile.laps, adaptive, bots > 0)
 	var rule := "Adaptive" if adaptive else ("Fixed" if bots or _local else "Time trial")
 	var series := "GP × %d" % config.rounds if config.rounds > 1 else "Single"
+	if config.get("knockout", false):
+		series = "KO × %d" % config.rounds
+	elif config.get("playlist", []):
+		series = "Mix × %d" % config.rounds
 	var names := Rules.names(config.mods)
 	if config.swap:
 		names.append("Hot Swap")
@@ -369,7 +420,7 @@ func _update_rivals() -> void:
 	else:
 		_best.text = rule + "   ·   " + ("Best " + Data.format_time(record) if record else "Brake early on ice.")
 	if missing:
-		_best.text = "Add a rival for " + Events.rival_requirement(id, config.mods)
+		_best.text = "Add a rival for " + CupPlan.needs_rival(config)
 	elif Events.platform(id):
 		_best.text = Events.title(id) + "   ·   Adaptive off"
 	elif id != "":
@@ -436,8 +487,14 @@ func _book(tab: int) -> void:
 func garage(from_room := false) -> void:
 	_from_room = from_room
 	_begin("garage")
-	_header("Garage")
-	_model = UI.arrows("", _cycle.bind(-1), _cycle.bind(1), 24)
+	var header := UI.row()
+	header.add_child(UI.expand(UI.label("Garage", 34, true)))
+	var browse := UI.button("Browse", _browse, "Quiet", 46)
+	browse.name = "Browse"
+	header.add_child(browse)
+	header.add_child(UI.button("Back", back, "Quiet", 46))
+	%Page.add_child(header)
+	_model = UI.arrows("", _cycle.bind(-1), _cycle.bind(1), 22)
 	%Page.add_child(_model)
 	_stats = UI.column(5)
 	%Page.add_child(_stats)
@@ -473,6 +530,51 @@ func garage(from_room := false) -> void:
 	_refresh_car()
 
 
+func _browse() -> void:
+	Sound.stop_preview()
+	_begin("browse")
+	_header("Browse cars")
+	_browser = GarageBrowser.new()
+	%Page.add_child(_browser)
+	_browser.previewed.connect(_preview_model)
+	_browser.picked.connect(_select_model)
+	_browser.open(Profile.model)
+	_tip(Profile.model)
+
+
+func _preview_model(id: String) -> void:
+	var paint := Profile.paint if id == Profile.model else int(Data.cars[id].paint)
+	%Car.display(true, {"car": id, "paint": paint, "style": Profile.style_for(id)})
+	_tip(id)
+
+
+func _select_model(id: String) -> void:
+	if Profile.model != id:
+		Profile.model = id
+		Profile.paint = int(Data.cars[id].paint)
+	garage(_from_room)
+
+
+func _tip(id: String) -> void:
+	if not _advice:
+		_advice = PanelContainer.new()
+		_advice.name = "Advice"
+		_advice.add_theme_stylebox_override("panel", UI.shape(UI.PAPER, 22, 3, 16))
+		_advice.custom_minimum_size.x = 495
+		_advice.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		%Hero.add_child(_advice)
+		var lines := UI.column(3)
+		_advice.add_child(lines)
+		lines.add_child(UI.centered(UI.label("", 19, true, UI.PURPLE)))
+		var tip := UI.centered(UI.label("", 19))
+		tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lines.add_child(tip)
+	var drive: String = ["Rear", "Front", "All"][int(Data.cars[id].layout)]
+	var text: VBoxContainer = _advice.get_child(0)
+	text.get_child(0).text = "%s   ·   %s-wheel drive" % [Data.cars[id].name, drive]
+	text.get_child(1).text = GarageGuide.TIPS[id]
+
+
 func _cycle(step: int) -> void:
 	Sound.stop_preview()
 	Profile.model = Data.next_key(Data.cars, Profile.model, step)
@@ -483,6 +585,8 @@ func _cycle(step: int) -> void:
 func gamepad_cycle(direction: int) -> void:
 	if _page == "garage":
 		_cycle(direction)
+	elif _page == "browse":
+		_browser.page(direction)
 	elif _page == "license":
 		garage(_from_room)
 	elif _page == "book":
@@ -495,13 +599,17 @@ func _repaint(index: int) -> void:
 
 
 func _refresh_car() -> void:
+	Sound.warm_vehicle(Profile.model, Profile.style_for(Profile.model))
 	%Car.display(true)
+	_tip(Profile.model)
 	var model: Dictionary = Data.cars[Profile.model]
 	_model.get_node("Value").text = model.name
 	UI.clear(_stats)
-	_stats.add_child(UI.centered(UI.label(Data.TYPES[Profile.model], 19, true, UI.PURPLE)))
+	var index := Data.cars.keys().find(Profile.model) + 1
+	var caption := "%s   ·   %d / %d" % [Data.TYPES[Profile.model], index, Data.cars.size()]
+	_stats.add_child(UI.centered(UI.label(caption, 19, true, UI.PURPLE)))
 	_stat("Top speed", model.speed / Data.maxima.speed, "%d km/h" % roundi(model.speed * 3.6))
-	_stat("Acceleration", model.accel / Data.maxima.accel, "%.1f m/s²" % model.accel)
+	_stat("Acceleration", model.accel / Data.maxima.accel, "%.2f m/s²" % model.accel)
 	_stat("Steering", model.turn / Data.maxima.turn, "%.2f" % model.turn)
 	_stat("Grip", model.grip / Data.maxima.grip, "%.2f" % model.grip)
 	_stat("Mass", model.mass / Data.maxima.mass, "%d kg" % roundi(model.mass * 1000))
@@ -552,6 +660,8 @@ func back() -> void:
 		planner.back()
 	elif picker.visible:
 		picker.back()
+	elif _page == "browse":
+		garage(_from_room)
 	elif _page == "license":
 		garage(_from_room)
 	elif _page == "book":

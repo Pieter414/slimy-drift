@@ -16,11 +16,11 @@ var _props: RoadProps
 
 
 func setup(mods: int, players: Array, track: Dictionary = {}, circuit: Node3D = null, surface: Surface = null) -> void:
-	if mods & (Rules.DAMAGE_MASK | Rules.SLIME | Rules.CARGO | Rules.SHRINKING):
+	if mods & (Rules.PADS | Rules.SLIME | Rules.CARGO | Rules.SHRINKING):
 		_props = RoadProps.new()
 		add_child(_props)
 		_props.setup(mods, players, track, circuit, surface)
-	if mods & Rules.SHARED_FATE:
+	if mods & (Rules.SHARED_FATE | Rules.TOW):
 		for player in players:
 			_roster[player.id] = player
 		var mesh := CylinderMesh.new()
@@ -31,9 +31,17 @@ func setup(mods: int, players: Array, track: Dictionary = {}, circuit: Node3D = 
 		mesh.height = 1.0
 		mesh.material = _material(Color.WHITE)
 		mesh.material.vertex_color_use_as_albedo = true
-		for i in players.size() - 1:
-			if not Chaos.linked(i, players.size()):
-				continue
+		# Negative keys are individual rescue lines. Nonnegative
+		# keys keep the existing Shared Fate links between grid slots.
+		var links: Array[int] = []
+		if mods & Rules.SHARED_FATE:
+			for i in players.size() - 1:
+				if Chaos.linked(i, players.size()):
+					links.append(i)
+		if mods & Rules.TOW:
+			for p in players:
+				links.append(-int(p.id))
+		for i in links:
 			var rope := MultiMeshInstance3D.new()
 			rope.name = "Cable%d" % i
 			rope.multimesh = MultiMesh.new()
@@ -84,6 +92,18 @@ func update(frame: Dictionary, vehicles: Dictionary) -> void:
 	if _props:
 		_props.sync(frame)
 	for i in _cables:
+		if i < 0:
+			var car_id: int = -i
+			var source := 0
+			for car in frame.cars:
+				if car.id == car_id and not car.finish_ms:
+					source = int(car.get("tow", 0))
+					break
+			if not vehicles.has(source) or not vehicles.has(car_id):
+				_cables[i].hide()
+			else:
+				_pose(_cables[i], vehicles[car_id].position + Vector3.UP * .56, vehicles[source].position + Vector3.UP * .56)
+			continue
 		var a: Dictionary = frame.cars[i]
 		var b: Dictionary = frame.cars[i + 1]
 		var cable: MultiMeshInstance3D = _cables[i]

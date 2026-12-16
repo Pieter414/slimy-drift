@@ -3,6 +3,7 @@ extends SceneTree
 const Career := preload("res://client/game/career.gd")
 const Archive := preload("res://client/game/archive.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Guide := preload("res://client/game/garage_guide.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Scaler := preload("res://client/game/resolution_scaler.gd")
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
@@ -29,6 +30,7 @@ func _run() -> void:
 	_styles()
 	_results()
 	_progression()
+	await _browse()
 	await _preview()
 	await _horns()
 	if not _failed:
@@ -81,8 +83,14 @@ func _styles() -> void:
 	_check(Style.count("horn") == Data.cars.size() + 1, "every horn and Stock selectable")
 	_check(Style.horn("grt", 14 << 25) == "sting", "preserve last v5 horn")
 	_check(Style.horn("grt", 24 << 25) == "chair", "preserve last v6 horn")
+	_check(Style.horn("grt", 47 << 25) == "flint", "preserve last v7 horn")
 	for index in range(25, 32):
 		_check(Style.horn("grt", index << 25) == "grt", "preserve v6 reserved codes")
+	for index in range(48, 64):
+		_check(Style.horn("grt", index << 25) == "grt", "preserve v7 reserved codes")
+	_check(Style.horn("grt", Style.HORN_BANK) == "avanzo", "second bank")
+	_check(Style.horn("grt", Style.replace(loadout, "horn", 24)) == "chair", "reset second bank")
+	_check(int(JSON.parse_string(JSON.stringify(Style.MAX_STYLE))) == Style.MAX_STYLE, "exact style limit")
 	_check(int(JSON.parse_string(JSON.stringify(loadout))) == loadout, "exact style in JSON")
 	_check(Style.plate(loadout) == "ZZ99" and Style.offset(loadout) == Vector2(-1., -1.),
 		"plate lettering and placement offsets")
@@ -147,7 +155,7 @@ func _progression() -> void:
 	var data := Archive.collect(_profile).duplicate(true)
 	data.progress = p.snapshot()
 	data.settings.garage_scene = 3
-	data.styles.flint = Style.replace(meteor, "move_y", 3)
+	data.styles.flint = Style.replace(Style.replace(meteor, "move_y", 3), "horn", Style.HORNS.find("desk"))
 	var backup := Archive.read(_profile, Archive.pack(data))
 	_check(backup.get("progress") == p.snapshot() and backup.styles.flint == data.styles.flint
 		and backup.settings.garage_scene == 3, "validated career archive and high style bits")
@@ -175,6 +183,15 @@ func _progression() -> void:
 		and not old.times.records.has(Data.tracks.tide.record_id + "_1"), "preserve v6 times separately")
 	_check(not old.is_empty() and old.keys.has("shift_up") and old.keys.has("shift_down")
 		and old.keys.shift_up != old.keys.shift_down, "v6 profiles gain two distinct gear controls")
+	data.times.records["tide_ice7_1fa24aac_2"] = 105782
+	data.times.rivals_records[old_course + "_ice7_f8c38902_3"] = 203815
+	old = Archive.read(_profile, Archive.pack(data))
+	_check(not old.is_empty() and old.times.records.get("tide_ice7_1fa24aac_2") == 105782
+		and old.times.rivals_records.get(old_course + "_ice7_f8c38902_3") == 203815
+		and not old.times.records.has(Data.tracks.tide.record_id + "_2"), "preserve v7 times separately")
+	_check(Archive.Legacy.record_id_7(Data.two_way("dino", true)) == "dino_ice7_6894dd1d"
+		and Archive.Legacy.record_id_7(Data.two_way(old_course)) == old_course + "_ice7_1a2cbfdc",
+		"v7 two-way replay fingerprints")
 	data.times.records["tide_ice6_4b9daebe_1"] = 1
 	_check(Archive.read(_profile, Archive.pack(data)).is_empty(), "unknown historical fingerprint")
 
@@ -241,6 +258,50 @@ func _check_first_pose(stage: Control) -> void:
 		Vector2(eye.x, eye.z).normalized().dot(Vector2(face.x, face.z).normalized()) > .995,
 		"slime faces the camera before the first frame"
 	)
+
+
+func _browse() -> void:
+	var menu: Control = load("res://client/ui/menu.tscn").instantiate()
+	root.add_child(menu)
+	_profile.model = "grt"
+	_profile.paint = 5
+	menu.garage(true)
+	for id: String in Data.cars:
+		_check(not Guide.TIPS.get(id, "").is_empty(), id + " garage advice")
+	_check(Guide.TIPS.size() == Data.cars.size(), "advice for unknown model")
+	menu.find_child("Browse", true, false).pressed.emit()
+	await process_frame
+	var list: Control = menu._browser
+	var shown := {}
+	for i in ceili(float(Data.cars.size()) / list.PER_PAGE):
+		await process_frame
+		for button: Button in list._rows.get_children():
+			var id := String(button.name)
+			_check(id in Data.cars and not shown.has(id), "browse duplicate " + id)
+			shown[id] = true
+		menu.gamepad_cycle(1)
+	_check(shown.size() == Data.cars.size() and list._page == 0, "garage pagination wraps")
+	list._sort(1)
+	_check(list._ids.front() == "desk", "newest first")
+	list._sort(2)
+	_check(list._ids.front() == "egg", "fastest first")
+	list._preview("egg")
+	await process_frame
+	_check(_profile.model == "grt" and menu.get_node("%Car")._car._spec.id == "egg",
+		"hover preview leaves room car untouched")
+	_check(root.get_visible_rect().encloses(menu.get_node("%Card").get_global_rect()), "car index fits")
+	_check(root.get_visible_rect().encloses(menu._advice.get_global_rect()), "driving advice fits")
+	menu.back()
+	_check(_profile.paint == 5 and _profile.model == "grt" and menu._from_room and menu._page == "garage",
+		"back restores model, paint and lobby path")
+	menu._browse()
+	menu._browser._sort(1)
+	menu._browser._rows.get_child(0).pressed.emit()
+	_check(_profile.model == "desk" and _profile.paint == int(Data.cars.desk.paint),
+		"select browsed car and its factory color")
+	menu.free()
+	_profile.model = "grt"
+	_profile.paint = 0
 
 
 func _preview() -> void:

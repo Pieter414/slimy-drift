@@ -5,6 +5,11 @@ extends RefCounted
 const Crew := preload("res://client/game/crew.gd")
 
 
+static func bill(car: Dictionary) -> int:
+	return (int(car.get("hits", 0)) * 75200 + int(car.get("recoveries", 0)) * 46500
+		+ int(car.get("contacts", 0)) * 4400 + int(car.get("longest_fall", 0)) * 300)
+
+
 static func compile(cars: Array, roster: Dictionary, history: Dictionary) -> Array[Dictionary]:
 	var names := Crew.display_names(roster.values())
 	var rows: Array[Dictionary] = []
@@ -38,7 +43,7 @@ static func compile(cars: Array, roster: Dictionary, history: Dictionary) -> Arr
 		var rams := int(s.get("hits", 0))
 		var air := int(s.get("air_distance", 0))
 		var drop := int(s.get("longest_fall", 0))
-		var total := rams * 75200 + falls * 46500 + int(s.get("contacts", 0)) * 4400 + drop * 300
+		var total := bill(s)
 		rows.append({
 			"id": s.id, "name": names[s.id], "place": int(s.place), "hits": rams,
 			"recoveries": falls, "air": air, "drop": drop, "rival": rival, "most": most,

@@ -8,6 +8,7 @@ const Scaler := preload("res://client/game/resolution_scaler.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
+const PadInput := preload("res://client/driving/pad_input.gd")
 const PATH := "user://driver.cfg"
 const FPS_LIMITS := [30, 60, 90, 120, 0]
 const RESOLUTIONS := [0.65, 0.80, 1.0]
@@ -29,6 +30,7 @@ var share_license := false
 var model := "grt"
 var paint := 0
 var career := Career.new()
+var crews := preload("res://client/game/crew_book.gd").new()
 var garage_scene := 0
 var _styles: Dictionary[String, int] = {}
 var style: int:
@@ -40,6 +42,7 @@ var track := "tide"
 var circuits: Array[String] = []
 var draft := ""
 var championships := {}
+var cup_events := {}
 var certified := ""
 var laps := 3
 var rivals := 3
@@ -79,7 +82,8 @@ var sensitivity := 100
 var transmission := 0
 var countersteer := 0
 var suspension := 0
-var deadzone := 13
+var deadzone := PadInput.DEFAULT_STICK
+var pad := PadInput.new()
 var master := 80
 var music := 45
 var sfx := 75
@@ -146,6 +150,9 @@ func _ready() -> void:
 		if enabled is bool:
 			set(id, enabled)
 	touch_layouts = TouchLayout.clean_layouts(_saved.get_value("settings", "touch_layouts", {}))
+	pad.load_settings(_saved.get_value("gamepad", "buttons", {}),
+		_saved.get_value("gamepad", "calibration", {}), _saved.get_value("gamepad", "trigger_zone", PadInput.DEFAULT_TRIGGER))
+	Input.joy_connection_changed.connect(pad.forget)
 	_load_keys()
 	driver_name = str(_saved.get_value("driver", "name", "")).strip_edges().left(16)
 	skipped_release = str(_saved.get_value("driver", "skipped_release", "")).left(32)
@@ -162,16 +169,20 @@ func _ready() -> void:
 			var order: Variant = events.get(i, [])
 			if order is Array and order.size() in [3, 5, 10] and order.all(func(id): return id is String and id in Data.tracks):
 				championships[i] = order
-	draft = str(_saved.get_value("workshop", "draft", "")).left(129)
-	certified = str(_saved.get_value("workshop", "lap", "")).left(129)
+				var plans: Variant = _saved.get_value("workshop", "cup_events", {})
+				if plans is Dictionary and preload("res://client/game/cup_plan.gd").valid_saved(plans.get(i), order.size()):
+					cup_events[i] = plans[i]
+	draft = str(_saved.get_value("workshop", "draft", "")).left(Data.Blueprint.MAX_CODE)
+	certified = str(_saved.get_value("workshop", "lap", "")).left(Data.Blueprint.MAX_CODE)
 	var custom: Variant = _saved.get_value("workshop", "circuits", [])
 	if custom is Array:
 		for id in custom.slice(0, 12):
-			if id is String and id.begins_with("SD6") and Data.valid_route(id) and not id in circuits:
+			if id is String and Data.Blueprint.custom(id) and Data.valid_route(id) and not id in circuits:
 				circuits.append(id)
 	if track not in circuits and not Data.tracks.has(track):
 		track = "tide"
 	career.load_from(_saved)
+	crews.read(_saved.get_value("career", "crews", []))
 	for car: String in Data.cars:
 		var choice: Variant = _saved.get_value("styles", car, 0)
 		if choice is int and choice:
@@ -353,6 +364,9 @@ func save() -> bool:
 	for action in keys:
 		_saved.set_value("keys", action, keys[action])
 	_saved.set_value("settings", "touch_layouts", touch_layouts)
+	_saved.set_value("gamepad", "buttons", pad.buttons)
+	_saved.set_value("gamepad", "trigger_zone", pad.trigger_zone)
+	_saved.set_value("gamepad", "calibration", pad.calibration)
 	_saved.set_value("driver", "name", driver_name)
 	_saved.set_value("driver", "skipped_release", skipped_release)
 	_saved.set_value("driver", "server", Endpoint.preferred)
@@ -361,10 +375,12 @@ func save() -> bool:
 	_saved.set_value("workshop", "circuits", circuits)
 	_saved.set_value("workshop", "draft", draft)
 	_saved.set_value("workshop", "championships", championships)
+	_saved.set_value("workshop", "cup_events", cup_events)
 	_saved.set_value("workshop", "lap", certified)
 	for car in _styles:
 		_saved.set_value("styles", car, _styles[car])
 	career.save_to(_saved)
+	_saved.set_value("career", "crews", crews.rows)
 	if _saved.save(PATH) != OK:
 		push_warning("Could not save driver settings")
 		return false
@@ -374,7 +390,7 @@ func save() -> bool:
 func add_circuit(id: String) -> bool:
 	if id in circuits:
 		return true
-	if circuits.size() >= 12 or not id.begins_with("SD6") or not Data.valid_route(id):
+	if circuits.size() >= 12 or not Data.Blueprint.custom(id) or not Data.valid_route(id):
 		return false
 	circuits.append(id)
 	save()
@@ -386,6 +402,8 @@ func log_race(
 	online: bool, mode := ""
 ) -> PackedStringArray:
 	var unlocked := career.record(circuit, count, driver, player, grid, online, mode)
+	if player.get("member_names", []).size() > 1:
+		unlocked.append_array(crews.record(Array(player.member_names), driver, grid))
 	save()
 	return unlocked
 

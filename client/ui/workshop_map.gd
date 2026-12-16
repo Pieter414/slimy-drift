@@ -7,27 +7,47 @@ signal picked(index: int)
 signal moved(x: int, z: int)
 signal started
 
+const DECK := [Color.TRANSPARENT, Color("#65dbff"), Color("#ffb265"), Color("#ff728e")]
+const HAZARDS := {"train": "Train", "traffic": "Traffic", "rotor": "Rotor", "rock": "Rock", "bridge": "Lifting", "crumble": "Collapse"}
+
+var readonly := false
 var plan: Plan
 var route := {}
 var selected := 0
 var ring := -1
 var _pointer := -2
 var _grab := Vector2.ZERO
+var _center := Vector2.ZERO
+var _zoom := 0.
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
-	mouse_default_cursor_shape = CURSOR_DRAG
+	mouse_default_cursor_shape = CURSOR_ARROW if readonly else CURSOR_DRAG
 	clip_contents = true
 	resized.connect(queue_redraw)
 
 
 func _unit() -> float:
-	return minf(size.x, size.y) / 490.0
+	return _zoom if readonly and _zoom > 0. else minf(size.x, size.y) / 490.0
+
+
+## In the editor the grid stays still while a pin is dragged. A published
+## layout can fill the view, with space for the grid label and hazard badges.
+func _frame_route() -> void:
+	_center = Vector2.ZERO
+	_zoom = 0.
+	if not readonly or route.is_empty():
+		return
+	var bounds := Rect2()
+	for point in route.points:
+		bounds = bounds.expand(Vector2(point[0], point[2]))
+	_center = bounds.get_center()
+	_zoom = minf((size.x - 156.) / maxf(1., bounds.size.x), (size.y - 112.) / maxf(1., bounds.size.y))
 
 
 func _screen(x: float, z: float) -> Vector2:
-	return size * 0.5 + Vector2(x, z) * _unit()
+	return size * .5 + (Vector2(x, z) - _center) * _unit()
 
 
 func _pin(i: int) -> Vector2:
@@ -35,7 +55,7 @@ func _pin(i: int) -> Vector2:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if not plan:
+	if not plan or readonly:
 		return
 	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
 		return
@@ -74,11 +94,13 @@ func _label(at: Vector2, value: String, tint: Color, pixels := 17) -> void:
 func _draw() -> void:
 	if not plan:
 		return
+	_frame_route()
 	draw_style_box(UI.shape(Color("272047"), 24), Rect2(Vector2.ZERO, size))
-	for i in range(-220, 221, 20):
+	var extent := 440 if readonly else 220
+	for i in range(-extent, extent + 1, 20):
 		var tint := Color(0.67, 0.63, 1., .19 if i % 100 == 0 else .09)
-		draw_line(_screen(i, -220), _screen(i, 220), tint, 1.)
-		draw_line(_screen(-220, i), _screen(220, i), tint, 1.)
+		draw_line(_screen(i, -extent), _screen(i, extent), tint, 1.)
+		draw_line(_screen(-extent, i), _screen(extent, i), tint, 1.)
 	var line := PackedVector2Array()
 	if route.is_empty():
 		for node in Plan.START + plan.pins + [Plan.END, Plan.START[0]]:
@@ -91,6 +113,11 @@ func _draw() -> void:
 		var wide: float = Plan.WIDTHS[plan.width] * 2.0 * _unit()
 		draw_polyline(line, Color("917ad9"), wide + 6., true)
 		draw_polyline(line, Color("54478a"), wide, true)
+		for row: Array in route.get("bridge_spans", []):
+			draw_polyline(line.slice(row[0], row[1] + 1), DECK[2], wide + 3., true)
+		for j in route.get("tunnels", []).size():
+			if route.tunnels[j]:
+				draw_line(line[j], line[j + 1], DECK[1], wide + 2., true)
 		for i in range(1, route.points.size(), 4):
 			draw_line(line[i - 1], line[mini(i + 1, line.size() - 1)], UI.PAPER, 1.5, true)
 		for i in route.ramps.size():
@@ -99,6 +126,28 @@ func _draw() -> void:
 			draw_line(line[lip - 6], line[lip], Color("ff9956"), wide + 3., true)
 			draw_line(line[lip], line[end], UI.INK, wide + 6., true)
 			draw_circle(line[end], wide * 0.45, UI.HONEY)
+		for pair: Array in route.get("crossings", []):
+			if absf(route.points[pair[0]][1] - route.points[pair[1]][1]) < 1.:
+				var center := line[pair[0]].lerp(line[pair[1]], .5)
+				draw_circle(center, 15., DECK[3])
+				_label(center, "X", UI.INK, 16)
+		for row: Array in route.get("landmarks", []):
+			for j in range(row[0] + 2, row[1] - 1, 6):
+				var normal := line[j].direction_to(line[j + 1]).orthogonal()
+				for side in [-1, 1]:
+					draw_circle(line[j] + normal * (wide * .5 + 7.) * side, 2.5, UI.MINT)
+		for row: Dictionary in route.get("hazards", []):
+			var j: int = row.index
+			var point := line[j]
+			var normal := line[j].direction_to(line[j + 1]).orthogonal()
+			if normal.dot(point - size * .5) < 0.0:
+				normal = -normal
+			var badge := (point + normal * 44.).clamp(Vector2(33, 12), size - Vector2(33, 12))
+			draw_line(point, badge, UI.HONEY, 2.)
+			draw_circle(point, 8., UI.HONEY)
+			draw_circle(point, 4., UI.INK)
+			draw_style_box(UI.shape(UI.HONEY, 7), Rect2(badge - Vector2(31, 10), Vector2(62, 20)))
+			_label(badge, HAZARDS[row.kind], UI.INK, 12)
 		for i in range(1, 8):
 			var pos := line[i * (line.size() - 1) / 8]
 			draw_circle(pos, 10, UI.MINT)
@@ -113,6 +162,8 @@ func _draw() -> void:
 	_label(start + Vector2(-42, 0), "GRID", UI.PAPER, 15)
 	draw_colored_polygon(PackedVector2Array([start + Vector2(-7, -15), start + Vector2(7, -15),
 		start + Vector2(0, -25)]), UI.HONEY)
+	if readonly:
+		return
 	for i in plan.pins.size():
 		var pos := _pin(i)
 		var active := i == selected

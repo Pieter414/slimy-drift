@@ -32,6 +32,10 @@ func _bake(track: Dictionary) -> bool:
 	var world := Circuit.generate(track)
 	var build_time := Time.get_ticks_usec() - started
 	for child in world.find_children("*", "Node", true, false):
+		# Runtime nodes can reuse the engine's automatic @Class@N names
+		# after a cold load, dropping a baked sibling from the scene tree.
+		if str(child.name).begins_with("@"):
+			child.name = "Baked%s_%d" % [child.get_class(), child.get_index()]
 		child.owner = world
 	var packed := PackedScene.new()
 	var error := packed.pack(world)
@@ -58,6 +62,10 @@ func _bake(track: Dictionary) -> bool:
 
 
 func _verify(world: View, width: float) -> bool:
+	for child in world.find_children("*", "Node", true, false):
+		if str(child.name).begins_with("@"):
+			push_error("Auto-generated name in reloaded circuit: " + str(child.name))
+			return false
 	var label := world.get_node_or_null("Finish") as Label3D
 	if not label or not label.font is FontVariation or not label.font.base_font:
 		return false

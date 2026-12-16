@@ -35,6 +35,18 @@ const STRATA := {
 	"orbit": ["9a5dfb", "191d4b", "56f1e4", "7f64cd", "3c348e", "292348"],
 	"stone": ["eba046", "c7583d", "ffad50", "be5739", "d36d41", "703748"],
 	"dino": ["8ac34b", "ae6f47", "9f4f45", "673f43", "556439", "37463c"],
+	"puncak": ["93c343", "74a53e", "40874b", "386451", "527156", "294c51"],
+	"banjir": ["82abc1", "485b89", "88deee", "615482", "5a6082", "242d5c"],
+	"kelok": ["fbae45", "c27f57", "ffec99", "4f9563", "5d7946", "2b403e"],
+	"pasar": ["ff5e79", "5c4257", "fff3a7", "8f4a62", "55334e", "322542"],
+	"bromo": ["b08068", "793f51", "ee964c", "8c4752", "753c53", "612849"],
+	"mudik": ["f7d574", "688b9d", "1f6db7", "f07435", "7697a5", "45627c"],
+	"bolivia": ["8aaa4c", "887647", "c19761", "5d7b4a", "396b4c", "254549"],
+	"venice": ["f8dfae", "914f54", "c57859", "947368", "9c4851", "683e51"],
+	"antarctic": ["ffffff", "a8e7f6", "fff7f1", "699dc6", "4884b9", "314777"],
+	"volcano": ["612448", "391838", "ff6522", "822a41", "5f2050", "2e1940"],
+	"grocery": ["f75742", "466baa", "a9dcec", "438bb4", "dc5f36", "354680"],
+	"stomach": ["ff8595", "ad3b5a", "fdb382", "a93565", "9d356b", "651f54"],
 }
 const FLOORS := {
 	# tile width, grout width, primary, seam, secondary
@@ -46,8 +58,12 @@ const FLOORS := {
 	"airport": [26., .21, "8282a2", "555878", "8383a1"],
 	"build": [43., 3.1, "b2bccd", "6b748c", "adb8c3"],
 	"bedroom": [50., .37, "ed9963", "ab5147", "ea8751"],
+	"pasar": [18., .16, "76476b", "512859", "774864"],
+	"mudik": [42., .5, "89c653", "e0c55d", "7dbf4c"],
+	"grocery": [27., .44, "c3d9d6", "647895", "91acbb"],
 }
-const RAVINES := ["swiss", "himalaya", "wall", "stone", "dino"]
+const RAVINES := ["swiss", "himalaya", "wall", "stone", "dino", "puncak", "bolivia", "bromo"]
+const BASINS := ["banjir", "venice", "antarctic", "volcano", "stomach"]
 
 var bank := PackedVector3Array()
 var outer := PackedVector3Array()
@@ -58,7 +74,7 @@ var _path: Path
 
 
 static func has_water(id: String) -> bool:
-	return id in ["tide", "neon", "paris", "bali", "monaco", "amalfi", "aurora", "caldera", "dragon", "port", "dino"]
+	return id in BASINS or id in ["tide", "neon", "paris", "bali", "monaco", "amalfi", "aurora", "caldera", "dragon", "port", "dino"]
 
 
 func build(scene: Scenery) -> void:
@@ -70,6 +86,14 @@ func build(scene: Scenery) -> void:
 		var distant := Geometry.new()
 		distant.panel(Vector3.DOWN * 1500., Vector3.RIGHT, Vector3.FORWARD, Color.BLACK)
 		distant.attach(scene.root, "Terrain", false)
+		return
+	if _path.id in BASINS or _path.id == "kelok":
+		# Keep the valley and the lower road at the Kelok flyover
+		# completely open. Block scenery builds from the basin floor.
+		var basin := Geometry.new()
+		basin.panel(Vector3.DOWN * 28., Vector3.RIGHT * 900., Vector3.FORWARD * 900.,
+			Color(STRATA[_path.id][4]))
+		basin.attach(scene.root, "Terrain", false)
 		return
 	if _path.id in FLOORS:
 		_floor(scene)
@@ -202,7 +226,7 @@ func _viaduct(deck: Geometry, i: int, tones: Array) -> void:
 		_path.at(i, -w, -1.), _path.at(i, w, -1.),
 		_path.at(i + 1, w, -1.), _path.at(i + 1, -w, -1.), Color(tones[5])
 	)
-	if _path.id == "amalfi" or _path.near_crossing(i, 5):
+	if _path.id == "amalfi" or _path.near_crossing(i, 13 if _path.custom else 5):
 		return # The coastal aqueduct has custom stone arches.
 	if i % 7 == 0 or abutment:
 		var center := _path.at(i, 0., -2.2)
@@ -285,7 +309,21 @@ func _elevation(p: Vector3, i: int) -> float:
 	var d := _path.clearance(p, i)
 	var relief := sin(p.x * .11 + p.z * .07) * .45 + cos(p.z * .132 - p.x * .032) * .55
 	var road := _path.points[i].y
+	if _path.custom:
+		if _path.viaduct(i) or _path.near_crossing(i, 12):
+			return WATER_Y - 3.0 + 1.6 * relief
+		match _path.terrain:
+			1: return WATER_Y + 7.0 * (relief - .18)
+			2: return road - 20.0 + minf(d, 40.) * (.35 * relief - .11)
+			3: return road - 8.0 + minf(d, 43.) * (.41 + .76 * relief)
 	match _path.id:
+		"puncak":
+			return road - 8.6 + minf(d, 39.) * (.17 + .58 * relief)
+		"bolivia":
+			var side := (p - _path.at(i)).dot(_path.right[i])
+			return road - 8. + minf(d, 54.) * (.45 * relief + (.49 if side > 0 else -1.4))
+		"bromo":
+			return road - 6. + minf(d, 46.) * (.31 * relief - .03)
 		"himalaya":
 			return road - 8. + minf(d, 48.) * (.15 + .68 * relief)
 		"wall":
@@ -399,6 +437,12 @@ func _land(scene: Scenery, edge_count: int) -> void:
 			continue
 		var tint: Color
 		match _path.id:
+			"puncak":
+				tint = Color("#95c943") if height < 84. else Color("#5cbd53")
+			"bolivia":
+				tint = Color("#759336") if height < 50. else Color("#7b9654")
+			"bromo":
+				tint = Color("#cb8062") if height < 65. else Color("#995260")
 			"himalaya":
 				tint = Color("#e3f0f7") if height > 54. else Color("#a1b9ea")
 			"wall":
@@ -450,7 +494,7 @@ func _land(scene: Scenery, edge_count: int) -> void:
 			land.tri(a, b, c, tint)
 		else:
 			land.tri(a, c, b, tint)
-	if _path.id in RAVINES and not has_water(_path.id):
+	if (_path.id in RAVINES or _path.custom) and not has_water(_path.id):
 		var floor_color := Color("#509783") if _path.id == "swiss" else Color(STRATA[_path.id][4])
 		land.panel(Vector3.DOWN * 31., Vector3.RIGHT * 700., Vector3.FORWARD * 700., floor_color)
 	land.attach(scene.root, "Terrain", false)

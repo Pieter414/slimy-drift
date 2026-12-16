@@ -200,6 +200,12 @@ func _deck(item: Dictionary, path: Path, i: int) -> void:
 	for n in count:
 		var leaf := G.new()
 		var tint := Color("#b75742") if timber else Color("#25577c")
+		if path.id == "antarctic":
+			tint = Color("#70dfff")
+		elif path.id in ["volcano", "bromo"]:
+			tint = Color("#883049")
+		elif path.id == "venice":
+			tint = Color("#b16145")
 		var mid := Vector3(0, -.32, -span * .5)
 		leaf.box(mid, Vector3(2 * width, .64, span - .05), tint.darkened(.14 * (n % 2)))
 		for side: int in [-1, 1]:

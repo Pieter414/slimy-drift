@@ -60,10 +60,11 @@ func (r *room) applyPreset(cmd command) string {
 	if r.track != cmd.Track {
 		r.track, r.workshop = cmd.Track, cmd.workshop
 	}
-	r.laps = max(cmd.Laps, next.minimumLaps())
 	r.options = next
-	r.cup = championship{round: 1}
 	r.schedule = slices.Clone(cmd.Schedule)
+	r.playlist = slices.Clone(cmd.Playlist)
+	r.restartCup()
+	r.laps = max(cmd.Laps, r.minimumLaps())
 	r.clearVotes()
 	r.revision++
 	r.unready(0)

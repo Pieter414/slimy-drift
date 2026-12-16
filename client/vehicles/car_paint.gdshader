@@ -1,9 +1,13 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://client/world/sky_reflection.gdshaderinc"
+#include "res://client/vehicles/glass.gdshaderinc"
+#include "res://client/vehicles/panel_fold.gdshaderinc"
 
 uniform vec4 paint : source_color = vec4(0.3, 0.6, 1.0, 1.0);
 uniform float braking : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 signals = vec3(0.0);
+uniform vec4 window = vec4(.73, .91, .52, -.19);
 uniform vec2 pivot;
 uniform float attachment_angle = 0.0;
 uniform vec2 hinge;
@@ -12,6 +16,8 @@ uniform vec4 panel_state = vec4(0.0);
 uniform mat4 hood_pose;
 uniform mat4 bumper_pose;
 uniform float fork_lift = 0.0;
+uniform mat4 prop_pose;
+uniform float cloth_phase = 0.0;
 uniform int livery = 0;
 uniform int sticker = 0;
 uniform vec2 sticker_offset = vec2(0.0);
@@ -25,8 +31,21 @@ void vertex() {
 	// Keep numbers and wraps anchored in the original sheet metal.
 	glazing = vec2(abs(NORMAL.x) > 0.5 ? VERTEX.z : VERTEX.x, VERTEX.y);
 	panel = vec4(VERTEX, abs(NORMAL.x) > 0.70 ? sign(NORMAL.x) : 0.0);
+	// Fold the struck corner towards the axle. Posed wheels use joint -1.
+	// A low crease and a buckled roof give each direction a distinct profile.
+	if (UV.y >= 0. && roof_drop > .0001) {
+		VERTEX = fold_panel(VERTEX, NORMAL);
+	}
 	if (UV.x > 8.5 && (number > 0 || sticker > 0)) {
 		VERTEX = vec3(0.0);
+	} else if (UV.y > 6.5) {
+		float phase = cloth_phase - VERTEX.z * 3.2 + VERTEX.x;
+		float wave = smoothstep(0.26, 1.8, abs(VERTEX.z)) * 0.095;
+		VERTEX.y += wave * sin(phase);
+		NORMAL = normalize(NORMAL + NORMAL.y * wave * cos(phase) * vec3(-1., 0., 3.2));
+	} else if (UV.y > 5.5) {
+		VERTEX = (prop_pose * vec4(VERTEX, 1.0)).xyz;
+		NORMAL = mat3(prop_pose) * NORMAL;
 	} else if (UV.y > 4.5) {
 		VERTEX.y += fork_lift;
 	} else if (UV.y > 2.5) {
@@ -171,10 +190,19 @@ void fragment() {
 		ROUGHNESS = 0.36;
 	} else if (UV.x > 8.5) {
 		ROUGHNESS = 0.68;
-	} else if (UV.x > 4.5) {
-		EMISSION = base * (0.48 + 1.5 * braking) + braking * vec3(0.26, 0.025, 0.012);
 	} else if (UV.x > 3.5) {
-		EMISSION = base * 0.52;
+		float turn = panel.x < 0. ? signals.y : signals.z;
+		float orange = step(.27, COLOR.r - COLOR.b);
+		// Keep the innermost strip clear so braking stays legible while
+		// hazards are flashing. Custom wheel neon has a negative joint.
+		float blink = turn * smoothstep(.32, .59, abs(panel.x) / shell_size.x) * step(-.5, UV.y);
+		if (UV.x > 4.5) {
+			EMISSION = base * (.48 + signals.x * .27 + 1.5 * braking) + braking * vec3(.26, .025, .012);
+		} else {
+			EMISSION = base * (.52 + signals.x * (1. - orange) * step(-.5, UV.y) * .89);
+		}
+		base = mix(base, vec3(1., .51, .063), blink);
+		EMISSION = mix(EMISSION, vec3(1.44, .51, .011), blink);
 	} else if (UV.x > 2.5) {
 		// A sky reflection gives the windows depth without transparency sorting.
 		base *= .59 + .316 * smoothstep(.77, 1.68, glazing.y);
@@ -189,6 +217,17 @@ void fragment() {
 		}
 		ROUGHNESS = 0.24;
 		SPECULAR = 0.27;
+		if (windshield.x + windshield.y > .01) {
+			vec2 pane = vec2(.5 - panel.x / (2. * window.x), (panel.y - window.y) / window.z);
+			if (panel.z < window.w && abs(panel.w) < .5) {
+				vec4 dirt = glass_marks(pane, .013);
+				base = mix(base, dirt.rgb, dirt.a);
+				EMISSION *= 1. - dirt.a;
+			} else {
+				float dust = scatter(floor(glazing * 16.));
+				base = mix(base, vec3(.419, .264, .152), windshield.y * dust * .61);
+			}
+		}
 	} else if (UV.x > 1.5) {
 		base *= paint.rgb;
 		if (livery > 0) {

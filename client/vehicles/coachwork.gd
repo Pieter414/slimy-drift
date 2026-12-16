@@ -13,7 +13,7 @@ const BLACK := Color("#10172b")
 const TRIM := Color("#222d42")
 const EDGE := Color("#455470")
 const PALE := Color("#f0fcfb")
-enum Joint { FIXED, LEFT, RIGHT, HOOD, BUMPER, FORKS }
+enum Joint { FIXED, LEFT, RIGHT, HOOD, BUMPER, FORKS, ACCESSORY, CLOTH }
 
 var d: Spec
 
@@ -45,7 +45,7 @@ func shell() -> void:
 		_end_cap(d.tail, s, Vector3.BACK)
 		_arch(d.wheel_z.x, s)
 		_arch(d.wheel_z.y, s)
-		if d.id not in ["skiff", "derby", "winch", "bus", "sundae", "trans", "metro", "angkot", "medic"]:
+		if d.id not in ["skiff", "derby", "winch", "bus", "sundae", "trans", "metro", "angkot", "medic", "oleng"]:
 			_door(s)
 		if d.id != "skiff":
 			_side_details(s)
@@ -146,7 +146,8 @@ func _arch(axle: float, s: float) -> void:
 	var a: Vector3
 	var b: Vector3
 	var c: Vector3
-	var wide := d.id in ["sprint", "bison", "tofu", "pip", "winch", "rsr", "bus", "safari", "trans", "metro"]
+	var wide := d.id in ["sprint", "bison", "tofu", "pip", "winch", "rsr", "bus", "safari",
+		"trans", "metro", "oleng", "paje", "fort", "rover", "cyber"]
 	for i in 11:
 		var radial := Vector3(0, sin(PI * i / 10.0), -cos(PI * i / 10.0))
 		var start := Vector3(0, d.radius, axle) + radial * (d.radius + 0.04)
@@ -172,7 +173,8 @@ func _door(s: float) -> void:
 	var rail := TRIM if d.id in ["tofu", "bison", "sprint"] else PAINT.darkened(0.26)
 	box(Vector3(s * (w - 0.011), y + 0.048, 0), Vector3(0.137, 0.123, rear - front), rail)
 	box(Vector3(s * (w + 0.011), y, 0), Vector3(0.108, 0.035, rear - front + 0.06), BLACK)
-	var handle_z := 0.205 if d.id == "sprint" else 0.382
+	var handle_z := .205 if d.id in ["sprint", "avanzo", "xania", "innoy", "paje", "fort",
+		"brio", "panther", "cyber", "rice", "rover", "fit"] else .382
 	joint = door_joint(s)
 	_handle(s, handle_z, height)
 	joint = Joint.FIXED
@@ -299,10 +301,16 @@ func cabin() -> void:
 			var dd := front.lerp(back, 0.051) + inset
 			quad(aa, bb, cc, dd, outside, BLACK)
 			var divide := 0.61 if d.id == "sprint" else 0.706
-			if d.id in ["bison", "winch", "papaya", "zed"]:
+			var long_roof := d.id in ["avanzo", "xania", "innoy", "paje", "fort", "panther", "rover"]
+			if long_roof or d.id in ["brio", "fit", "rice"]:
+				divide = .489 if long_roof else .57
+			elif d.id in ["bison", "winch", "papaya", "zed", "egg", "oleng"]:
 				divide = 0.984
 			_side_glass(aa, bb, cc, dd, 0.012, divide - 0.009, outside)
-			if divide < 0.92:
+			if long_roof:
+				_side_glass(aa, bb, cc, dd, divide + .037, .787, outside)
+				_side_glass(aa, bb, cc, dd, .829, .981, outside)
+			elif divide < 0.92:
 				_side_glass(aa, bb, cc, dd, divide + 0.037, 0.969, outside)
 			if d.id == "derby":
 				# The safety net is part of the same single-surface mesh.
@@ -329,9 +337,9 @@ func cabin() -> void:
 
 
 func _roof_color() -> Color:
-	if d.id in ["sprint", "papaya", "sting", "bull"]:
+	if d.id in ["sprint", "papaya", "sting", "bull", "xania", "fort", "brio", "egg", "fit"]:
 		return TRIM
-	if d.id in ["pip", "sundae"]:
+	if d.id in ["pip", "sundae", "rice", "rover"]:
 		return Color("#fff3cf")
 	return PAINT
 

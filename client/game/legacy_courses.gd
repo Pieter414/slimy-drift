@@ -1,8 +1,8 @@
 extends RefCounted
-## Version 0.6 used the entire car catalog when fingerprinting a route.
+## Versions 0.6 and 0.7 used the entire car catalog when fingerprinting a route.
 ## Restore its records under their own keys so they never set a best time
 ## on changed physics. Keep the shipped fingerprints and compute Workshop
-## keys from the frozen v6 columns, independent of future balance changes.
+## keys from the frozen columns, independent of future balance changes.
 const LAYOUTS_6 := {
 	"amalfi": ["amalfi_ice6_1fdc654f", "amalfi_ice6_b6ea0775"],
 	"aurora": ["aurora_ice6_2f9214cb", "aurora_ice6_d89a4e00"],
@@ -52,6 +52,87 @@ const CARS := [
 	["chair", "Chairman GT", 28.333333333333332, 5.24, 2.22, 1.41, 0.52, 3.0, [1.12, 0.8]],
 ]
 static var _catalog := {}
+
+# v7 recorded the model's layout too. Keep the exact column order used in
+# the shipped JSON. Older models have their optional capsule before layout.
+const DRIVE_7 := [2.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]
+const NEW_CARS_7 := [
+	["civic", "Hondu Sivik", 28.055555555555554, 5.38, 2.2, 1.54, 0.88, 6.0, 1.0],
+	["rotary", "Mazdut RX-8½", 29.166666666666664, 5.2, 2.16, 1.34, 0.95, 2.0, 0.0],
+	["rally", "SubUwU WRZ", 29.166666666666664, 5.53, 2.06, 1.61, 1.08, 0.0, 2.0],
+	["evo", "Mitsubishu Revolushion", 29.72222222222222, 5.42, 2.0, 1.54, 1.09, 6.0, 2.0],
+	["bug", "Buggaty Chiron't", 32.5, 5.68, 1.85, 1.44, 1.22, 0.0, 2.0],
+	["firenza", "Ferarri 459", 31.666666666666664, 5.64, 2.14, 1.36, 0.93, 2.0, 0.0],
+	["banso", "Toyoda Banso", 26.944444444444443, 4.76, 1.92, 1.57, 1.07, 6.0, 0.0],
+	["safari", "Susuki Jimny Cricket", 26.11111111111111, 4.69, 2.12, 1.65, 0.87, 8.0, 2.0, [1.83, 0.932]],
+	["bajaj", "Tuk Tuk Turbo", 26.38888888888889, 5.2, 2.31, 1.38, 0.62, 0.0, 0.0, [1.48, 0.807]],
+	["medic", "Ambulance of Regret", 28.055555555555554, 4.94, 1.83, 1.54, 1.32, 6.0, 1.0, [2.27, 1.035]],
+	["loo", "Porcelain Express", 27.22222222222222, 5.26, 2.24, 1.35, 0.58, 6.0, 1.0, [1.18, 0.754]],
+	["fridge", "Fridge 3000", 25.555555555555554, 4.44, 1.91, 1.43, 1.16, 3.0, 0.0, [1.352, 0.862]],
+	["trans", "Tranz Jakarto", 25.833333333333332, 4.15, 1.69, 1.62, 1.64, 0.0, 0.0, [2.54, 1.064]],
+	["metro", "Metro Trance", 26.11111111111111, 4.52, 1.78, 1.54, 1.46, 6.0, 0.0, [2.347, 1.012]],
+	["angkot", "Mikro Tranz", 26.38888888888889, 4.86, 2.04, 1.54, 0.98, 6.0, 0.0, [1.97, 0.93]],
+	["flint", "Rock & Roller", 25.555555555555554, 4.33, 1.75, 1.55, 1.58, 4.0, 2.0, [2.08, 1.03]],
+]
+# Built-ins by direction, then Wrong Way / Double Back in both directions.
+const LAYOUTS_7 := {
+	"airport": ["1fcfac2c", "4c2a3770", "c8c8d271", "c713a878"],
+	"amalfi": ["217b09c8", "bbb2b831", "d44d75a0", "1ba7b8e1"],
+	"aurora": ["bd0eb676", "55f84ea6", "0e426109", "c20e34ff"],
+	"bali": ["2a44ed1f", "fa82909d", "df8d1d96", "9fd0e616"],
+	"bath": ["46e3a0a1", "6704d9a8", "34f4cb97", "033ca0a9"],
+	"bedroom": ["4db0a84a", "54dccd4e", "c954aede", "5376355d"],
+	"build": ["2cff52cc", "33c89d86", "0f3a549a", "d4d4d80b"],
+	"caldera": ["76eaa880", "0e85b2e1", "92824ae2", "4f7d598c"],
+	"dino": ["3374b299", "462245d1", "513cf120", "6894dd1d"],
+	"dragon": ["c6c8e284", "45b12334", "efd2bfa2", "d00b4e0f"],
+	"fuji": ["4b1f4d05", "89c93cfd", "b32969a2", "5251fac8"],
+	"grove": ["ac871c8a", "16febffd", "1c7ae45f", "5ef3f3e9"],
+	"himalaya": ["85d3bd27", "8d3a451a", "1bae239b", "8d7d1166"],
+	"jakarta": ["3a441cb0", "4e83a9f7", "f5c8c0af", "820c828b"],
+	"junction": ["e9116c89", "a40d1593", "2044cbf1", "f3a20681"],
+	"kitchen": ["7df9c9a2", "5174abae", "75a14aa2", "8ee5ed29"],
+	"mesa": ["55533628", "7fff82cf", "ff2bffd3", "02732450"],
+	"monaco": ["9ef4792c", "9333a04a", "69429b2a", "24aa9a00"],
+	"neon": ["816b014d", "90aa125c", "13f31f50", "9f82c56b"],
+	"orbit": ["c13532cf", "d9883bfd", "a9a351fb", "70fb584f"],
+	"paris": ["08f9f258", "2ac0c0f1", "d689bbfe", "169af573"],
+	"port": ["f695d1a8", "3e6f04df", "8ad6c20f", "bcb8c3d5"],
+	"sakura": ["8ea953fe", "7223f964", "c8281801", "7f10d98c"],
+	"shibuya": ["fe5c1cbd", "63801379", "018761f0", "200906d5"],
+	"stone": ["e80f9b57", "04f06b26", "a1d3118e", "37b2ebc9"],
+	"swiss": ["4de5714f", "6ea9d467", "25218d9a", "109a2729"],
+	"tide": ["1fa24aac", "1bcb5163", "f32aca28", "f0711c31"],
+	"wall": ["438c846d", "31ee1892", "5d4de84d", "0e0bfa3c"],
+}
+static var _catalog_7 := {}
+
+
+static func record_id_7(route: Dictionary) -> String:
+	if route.id in LAYOUTS_7:
+		var slot := int(route.reverse) + 2 * int(route.get("two_way", false))
+		return "%s_ice7_%s" % [route.id, LAYOUTS_7[route.id][slot]]
+	if not route.id.begins_with("SD6"):
+		return ""
+	if _catalog_7.is_empty():
+		for i in CARS.size():
+			var row: Array = CARS[i]
+			var car := {}
+			for j in row.size():
+				car[COLUMNS[j]] = row[j]
+			car.layout = DRIVE_7[i]
+			_catalog_7[car.id] = car
+		for row: Array in NEW_CARS_7:
+			var car := {}
+			for j in 8:
+				car[COLUMNS[j]] = row[j]
+			car.layout = row[8]
+			if row.size() > 9:
+				car.capsule = row[9]
+			_catalog_7[car.id] = car
+	var layout := [route.points, route.half_width, route.ramp_starts, route.ramps, route.landings,
+		route.get("hazards", []), route.get("shortcuts", []), _catalog_7]
+	return "%s_ice7_%08x" % [route.id, hash(layout)]
 
 
 static func record_id(route: Dictionary) -> String:

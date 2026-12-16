@@ -10,7 +10,15 @@ local connections on 127.0.0.1 port 8787. In a second terminal run
 
 For public play, put a TLS reverse proxy in front of the private listener.
 Forward WebSocket upgrades at /ws and serve the web client from the same
-origin. Native players enter your public hostname in the game's online menu.
+origin. Proxy POST /api/social for friends, clubs and community courses
+and POST /api/sync for private saves and time boards. Disable caching
+and request body logging on these paths. Native players enter the public
+hostname in the game's online menu.
+
+By default, social data disappears when this standalone server stops and
+cloud saves are off. Set CLOUD_DIR to a private writable directory outside
+the Web root to keep that data. Use one server per directory. Stop the
+server and back up the full directory before an upgrade.
 
 The executable reads process environment variables at startup.
 
@@ -21,6 +29,10 @@ The executable reads process environment variables at startup.
   MAX_CONNECTIONS   Default 512
   MAX_ROOMS         Default 128
   ROOM_CAPACITY     Seat limit, 2 through 20, default 20 (Classic caps at 10)
+  SERVER_REGION     Optional room label, up to 24 printable ASCII characters
+  CLOUD_DIR         Optional absolute path for private persistent data
+  CLOUD_LIMIT       Saves and boards, each 1 to 32768, default 1024.
+                    Social profiles have an additional cap of 1024.
 
 See docs/deployment.md and docs/protocol.md in the matching source release
 for proxy configuration, monitoring and multiplayer protocol details.

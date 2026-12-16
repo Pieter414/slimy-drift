@@ -53,6 +53,7 @@ type body struct {
 	y, vy, pitch, air, fall    float64
 	offroad                    bool
 	yaw, yawRate, steer        float64
+	rear                       float64 // independent rear steering rack in Double Trouble
 	mass                       float64
 	capsule                    [2]float64
 	spin, stun, protect, crash float64
@@ -63,6 +64,8 @@ type body struct {
 	contacts, victims          int
 	victimTicks                int
 	dirt, draft                int
+	timeline                   int
+	patch                      byte
 	forklift, hazards          bool
 }
 
@@ -86,15 +89,30 @@ func weatherBlend(tick int) float64 {
 // Fade both grip and crosswind on the visual weather clock. The first
 // shower arrives gradually after the green light, starting from clear.
 func weatherForces(tick int) (loss, windFactor float64) {
+	return forecastForces(tick, 0)
+}
+
+func forecastForces(tick, timeline int) (loss, windFactor float64) {
 	stage := weather(tick)
 	prev := (stage + 4) % 5
+	if timeline != 0 {
+		// Each 15-second window stores a three-bit climate. A repeated
+		// stage keeps its full strength, including consecutive wind.
+		step := max(0, tick) / weatherTicks
+		stage = timeline >> (3 * (step % 5)) & 7
+		prev = 0
+		if step > 0 {
+			prev = timeline >> (3 * ((step - 1) % 5)) & 7
+		}
+	}
 	blend := weatherBlend(tick)
 	reductions := [...]float64{0, .15, .32, 0, 0}
 	loss = reductions[prev]*(1-blend) + reductions[stage]*blend
 	if stage == 4 {
 		windFactor = blend
-	} else if prev == 4 {
-		windFactor = 1 - blend
+	}
+	if prev == 4 {
+		windFactor += 1 - blend
 	}
 	return
 }
@@ -105,8 +123,10 @@ func (b *body) drive(car *carSpec, in controls) {
 	b.mass = car.Mass
 	b.capsule = car.Capsule
 	b.forklift = car.ID == "fork"
+	rearTurn := b.rear
 	if b.mods&randomSteering != 0 && inverted(b.elapsed) {
 		in.steer *= -1
+		rearTurn *= -1
 	}
 	if b.mods&noBrakes != 0 {
 		in.handbrake = false
@@ -123,7 +143,7 @@ func (b *body) drive(car *carSpec, in controls) {
 	if b.air > 0 {
 		// Allow only a little attitude control in flight. Tire forces and
 		// throttle cannot change the trajectory once the wheels leave.
-		turn := -in.steer * .45
+		turn := (rearTurn - in.steer) * .45
 		if b.fall > 0 {
 			turn = 0
 		}
@@ -136,6 +156,7 @@ func (b *body) drive(car *carSpec, in controls) {
 	if b.stun > 0 {
 		in.throttle *= .2
 		in.steer *= .2
+		rearTurn *= .2
 		in.handbrake = false
 	}
 	response := 13.0
@@ -145,12 +166,20 @@ func (b *body) drive(car *carSpec, in controls) {
 	b.steer += (clamp(in.steer+b.Pull, -1, 1) - b.steer) * (1 - math.Exp(-response*dt))
 
 	f := forward(b.yaw)
+	// Lock all four wheels on the service pad. At walking pace this
+	// stops a cross-slope slide from dragging a stationary car away.
+	if b.Pit > 0 && in.handbrake && in.throttle == 0 {
+		b.vel = b.vel.mul(.76)
+		if b.vel.dot(b.vel) < .04*.04 {
+			b.vel = vec{}
+		}
+	}
 	longitudinal, lateral := b.vel.dot(f), b.vel.dot(f.right())
 	// Keep reverse available from rest, never as a substitute brake.
 	if b.mods&noBrakes != 0 && in.throttle*longitudinal < 0 && math.Abs(longitudinal) > .25 {
 		in.throttle = 0
 	}
-	if b.offroad {
+	if b.offroad || b.patch == mudPatch {
 		b.dirt = dirtTicks
 	} else {
 		b.dirt = max(0, b.dirt-1)
@@ -166,8 +195,33 @@ func (b *body) drive(car *carSpec, in controls) {
 		drive = brake * in.throttle
 	} else if in.throttle < 0 {
 		drive *= .60
-	} else if b.Tune%6 != 0 || b.mods&damageMask != 0 {
+	} else if b.Tune%6 != 0 || b.mods&(damageMask|fastBlowouts) != 0 {
 		drive *= b.torque(motion, car.Speed)
+	}
+	if b.mods&fuelStops != 0 {
+		// The reserve keeps a stranded player able to reach a service
+		// pad. Braking and momentum are unchanged.
+		b.Fuel = gauge(b.Fuel - .016*math.Abs(in.throttle))
+		if b.Fuel <= 0 && !opposite {
+			drive *= .34 * clamp((9-motion)*.5, 0, 1)
+		}
+	}
+	if b.mods&fastBlowouts != 0 && b.Flat == 0 && b.Lost == 0 {
+		if motion >= .75*car.Speed && (math.Abs(lateral) > 6 || sliding) {
+			b.Burst = min(120, b.Burst+1)
+			if b.Burst == 120 {
+				b.Flat = 3
+				if lateral > 0 {
+					b.Flat = 4
+				}
+				b.spin += math.Copysign(1.9, lateral)
+				longitudinal *= .84
+				lateral *= .84
+				b.crash = max(b.crash, .72)
+			}
+		} else {
+			b.Burst = max(0, b.Burst-1)
+		}
 	}
 	// Rated speed limits powered slides. Coasting preserves momentum.
 	drag := car.Accel * math.Pow(motion/car.Speed, 3) * (.1 + .9*max(0, in.throttle))
@@ -178,6 +232,12 @@ func (b *body) drive(car *carSpec, in controls) {
 		drag = -car.Accel * (.60*max(0, -in.throttle)*reverse + .02*speed/12)
 	}
 	thrust := drive - clamp(drag, -40, 40)
+	surfaceLoss := 0.
+	if b.patch != dryPatch {
+		resistance, loss := roadResistance(b.patch, b.elapsed, b.mass, motion)
+		thrust -= longitudinal * resistance
+		surfaceLoss = loss
+	}
 	if b.draft > 0 && in.throttle > 0 && !opposite && !b.offroad {
 		thrust += in.throttle * 1.65 * float64(b.draft) / draftTicks
 	}
@@ -197,9 +257,10 @@ func (b *body) drive(car *carSpec, in controls) {
 	rolling := max(5, speed)
 	rack := car.Turn * 2 * axle / max(8, speed) / (1 + .40*math.Pow(speed/car.Speed, 2))
 	wheel := b.steer * min(.58, rack)
+	backWheel := rearTurn * min(.58, rack)
 	frontSlip := math.Atan2(lateral+axle*omega-wheel*longitudinal, rolling)
-	rearSlip := math.Atan2(lateral-axle*omega, rolling)
-	grip := car.Grip * iceGrip
+	rearSlip := math.Atan2(lateral-axle*omega-backWheel*longitudinal, rolling)
+	grip := car.Grip * iceGrip * (1 - surfaceLoss)
 	// Slow to recover steering through a hairpin. By 16 m/s the
 	// tires are skating with only 18% of their usual grip on black ice.
 	slip := clamp((motion-9)/7, 0, 1)
@@ -215,8 +276,11 @@ func (b *body) drive(car *carSpec, in controls) {
 		grip *= 1 - .24*slip*float64(b.dirt)/dirtTicks
 	}
 	windFactor := 0.0
-	if b.mods&unstableWeather != 0 {
-		loss, gust := weatherForces(b.elapsed)
+	if b.mods&stormForce != 0 {
+		grip *= 1 - .24*slip
+		windFactor = 1.7
+	} else if b.timeline != 0 || b.mods&unstableWeather != 0 {
+		loss, gust := forecastForces(b.elapsed, b.timeline)
 		grip *= 1 - loss*slip
 		windFactor = gust
 	}
@@ -232,7 +296,7 @@ func (b *body) drive(car *carSpec, in controls) {
 	frontGrip, rearGrip := b.axleGrip(car.Layout, in.throttle, lateral, transfer)
 	front := -grip * clamp(frontSlip*rolling, -9, 9) * frontGrip
 	rear := -grip * clamp(rearSlip*rolling, -9, 9) * rearGrip
-	target := wheel * longitudinal / (2 * axle)
+	target := (wheel - backWheel) * longitudinal / (2 * axle)
 	if b.mods&missingWheel != 0 {
 		// Less side bite at the rear and a small tug toward the bare
 		// right axle when the driver gets back on the power.
@@ -283,6 +347,10 @@ func (b *body) drive(car *carSpec, in controls) {
 		longitudinal = math.Sqrt(longitudinal*longitudinal + retained*max(0, sideEnergy-lateral*lateral))
 	}
 	b.vel = f.mul(longitudinal).add(f.right().mul(lateral))
+	if b.mods&crosswinds != 0 {
+		pulse := clamp(float64(b.elapsed%600-300)/300, 0, 1)
+		windFactor += 3.6 * math.Pow(math.Sin(math.Pi*pulse), 2) / max(.7, b.mass)
+	}
 	if windFactor > 0 {
 		b.vel = b.vel.add(wind(b.elapsed).mul(dt * windFactor * clamp((motion-4)/8, 0, 1)))
 	}
@@ -402,6 +470,7 @@ func (b *body) rampContact(track *circuit, near projection, along float64) bool 
 }
 
 func (b *body) surface(track *circuit, near projection) {
+	b.patch = dryPatch
 	along := b.vel.dot(near.tangent)
 	offset := math.Abs(near.offset)
 	if b.air > 0 {
@@ -419,7 +488,7 @@ func (b *body) surface(track *circuit, near projection) {
 			b.pitch = wrap(b.pitch-5.5*dt+math.Pi, 2*math.Pi) - math.Pi
 		}
 	}
-	if b.hazards && !near.shortcut && b.fall == 0 && b.hazardContact(track, near, along) {
+	if (b.hazards || track.workshop) && !near.shortcut && b.fall == 0 && b.hazardContact(track, near, along) {
 		return
 	}
 	if !near.shortcut && b.rampContact(track, near, along) || b.fall > 0 {
@@ -431,11 +500,17 @@ func (b *body) surface(track *circuit, near projection) {
 	}
 	// Grass gives drivers a short chance to recover. Beyond it they
 	// tumble under gravity until the race restores their saved gate.
+	if !near.shortcut && b.mods&encounters != 0 && b.crossingContact(track, near) {
+		return
+	}
 	if offset > track.HalfWidth+shoulder {
 		b.beginFall(near.offset)
 		return
 	}
 	b.repair(track, near)
+	if !near.shortcut && b.air == 0 && offset <= track.HalfWidth && (b.hazards || b.mods&surfaceMods != 0) {
+		b.patch = track.patchAt(near.segment, b.mods, b.hazards)
+	}
 	// Use the road tangent even in reverse and sideways. Fade below walking
 	// pace so a stopped car stays put at a checkpoint.
 	if accel := track.segments[near.segment].roadAccel; !near.shortcut && b.air == 0 && accel != 0 {

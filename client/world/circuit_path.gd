@@ -21,6 +21,10 @@ var _flat := PackedVector2Array()
 var hazards: Array
 var shortcuts: Array
 var crossings: Array
+var bridges: Array
+var landmarks: Array
+var terrain := 0
+var tunnels := PackedByteArray()
 
 
 func _init(track: Dictionary) -> void:
@@ -29,6 +33,10 @@ func _init(track: Dictionary) -> void:
 	hazards = track.get("hazards", [])
 	shortcuts = track.get("shortcuts", [])
 	crossings = track.get("crossings", [])
+	bridges = track.get("bridge_spans", [])
+	landmarks = track.get("landmarks", [])
+	terrain = int(track.get("terrain", 0))
+	tunnels = track.get("tunnels", PackedByteArray())
 	reverse = track.get("reverse", false)
 	two_way = track.get("two_way", false)
 	half_width = track.half_width
@@ -106,12 +114,18 @@ func is_pier(index: int) -> bool:
 
 func viaduct(index: int) -> bool:
 	var i := posmod(index, count)
+	if custom:
+		for span: Array in bridges:
+			if i >= span[0] and i < span[1]:
+				return true
+		return false
 	if id == "amalfi":
 		var k := 1 if reverse else 2
 		return i >= ramps[k] - 15 and i < landings[k] + (11 if reverse else 17)
 	var p := points[i]
 	return id in ["neon", "port", "junction", "jakarta", "kitchen", "dragon",
-		"shibuya", "bath", "airport", "build", "bedroom", "orbit"] or (
+		"shibuya", "bath", "airport", "build", "bedroom", "orbit", "banjir", "kelok",
+		"pasar", "mudik", "venice", "antarctic", "volcano", "grocery", "stomach"] or (
 		id == "paris" and p.x > 16. and p.x < 108.
 	)
 

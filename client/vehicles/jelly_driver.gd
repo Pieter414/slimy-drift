@@ -14,6 +14,7 @@ const OUTFIT_LIMIT := 24
 
 var _skin := ShaderMaterial.new()
 var _mount: Vector3
+var roof_drop := 0.
 var _preview: bool
 var _yaw := 0.0
 var _time := 0.0
@@ -34,6 +35,13 @@ var _surprise := 0.0
 var _dizzy := 0.
 var _joy := 0.
 var _wince := 0.
+
+
+static func release_except(keep: Array) -> void:
+	for model in _meshes.keys():
+		if model not in keep:
+			_meshes.erase(model)
+	_outfits.clear()
 
 
 static func prepare_mesh(model: String, stock: ArrayMesh = null) -> ArrayMesh:
@@ -160,7 +168,8 @@ func animate(delta: float, force: Vector3, speed: float, slip: float, height: fl
 		_arms += _arms_v * dt
 	var yaw := Basis(Vector3.UP, _yaw)
 	var basis3d := Basis(_tumble) * yaw
-	transform = Transform3D(basis3d, _mount + _offset + CENTER - basis3d * CENTER)
+	var perch := _mount - Vector3.UP * roof_drop
+	transform = Transform3D(basis3d, perch + _offset + CENTER - basis3d * CENTER)
 	var bend := yaw.inverse() * _head
 	var crown := yaw.inverse() * (_tip - _head) + Vector3.UP * 0.024 * sin(5.7 * _time)
 	var blink := smoothstep(0.012, 0.099, absf(fmod(_time + _phase, 3.32 + 0.28 * _phase) - 2.28))

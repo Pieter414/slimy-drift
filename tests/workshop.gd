@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Sync := preload("res://client/network/workshop_sync.gd")
 const Plan := preload("res://client/game/blueprint.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
@@ -119,8 +120,117 @@ func _run() -> void:
 	screen._import.text = CODE
 	screen._read_code()
 	check(CODE in root.get_node("Profile").circuits, "import a shared code")
+	_editor(screen)
+	await _preview(screen)
 	screen.queue_free()
 	await process_frame
 	if failures == 0:
 		print("Workshop geometry, driving, verification, editing and code sharing passed")
 	quit(int(failures != 0))
+
+
+func _preview(screen: Control) -> void:
+	screen._load(screen.DEMOS[3][2])
+	screen._view()
+	var preview: Control = screen._page
+	while not preview._loaded:
+		await process_frame
+	preview._cycle_speed()
+	preview._cycle_speed()
+	preview._advance()
+	var at: float = preview._time
+	for direction in [1, 2, 0]:
+		preview._switch_grid()
+		while not preview._loaded:
+			await process_frame
+		check(preview._grid == direction and preview._time == at, "preview preserves paused clock while switching grids")
+		var kinds: Array = preview.track.hazards.map(func(item): return item.kind)
+		check(("bridge" in kinds) == (direction != 2), "preview uses real opposing obstacles")
+		check(preview.track.reverse == (direction == 1), "preview direction")
+	preview._switch_grid()
+	preview.back() # Cancel during an async scenery rebuild.
+	await process_frame
+	await process_frame
+	check(screen._page == null, "cancel a preview mid-build")
+
+
+func _editor(screen: Control) -> void:
+	var profile := root.get_node("Profile")
+	for i in screen.DEMOS.size():
+		var id: String = screen.DEMOS[i][2]
+		var plan := Plan.new()
+		check(plan.read(id) and plan.code() == id, "SD8 code round trip")
+		for backwards in [false, true]:
+			var route := Data.route(id, backwards)
+			check(route.path.size() == (472 if i < 2 else 312), "template sampling")
+			check(1 in route.tunnels, "tunnel survives both directions")
+			if i < 2:
+				var pair: Array = route.crossings[0]
+				check(pair == ([140, 329] if backwards else [143, 332]), "junction parity with Go")
+				var rise := absf(route.heights[pair[0]] - route.heights[pair[1]])
+				check(rise < .01 if i == 0 else rise >= 14., "intersection altitude")
+			if i == 2:
+				var first: Dictionary = route.hazards[0]
+				check(first.index == (70 if backwards else 112) and first.period == 360
+					and first.phase == (90 if backwards else 0), "synchronized train")
+			if i == 3:
+				check(route.hazards[1].kind == "bridge", "drawbridge survives reverse")
+				check(Data.two_way(id, backwards).hazards[1].kind == "traffic", "head-on obstacle fallback")
+			# Use the real local car with authored hazards enabled, even solo.
+			var race := Race.new(route, 1, {"id": 1, "name": "Host", "paint": 1, "car": "grt"}, 0, 1)
+			var pilot := Pilot.new(1, 1, route)
+			for tick in Race.COUNTDOWN + 60 * Race.LAP_SECONDS:
+				var axes := Vector2.ZERO
+				if race.frame.phase == "racing":
+					axes = pilot.input_for(race.cars[0], Data.cars.grt, Race.STEP)
+				race.step(axes, false)
+				if race.frame.phase == "results":
+					break
+			check(race.cars[0].finish_ms > 0, "template test lap %d, reverse %s" % [i, backwards])
+	var flyer: String = screen.DEMOS[1][2]
+	var timeline: int = Data.route(flyer).timeline
+	check(Drive.previous_weather(0, timeline) == 0 and Drive.weather(0, timeline) == 2
+		and Drive.weather(900, timeline) == 1 and Drive.weather(1800, timeline) == 1
+		and Drive.previous_weather(1800, timeline) == 1 and Drive.weather(4500, timeline) == 2,
+		"weather timeline start, repeated stage and wrap")
+	var invalid := Plan.new()
+	invalid.timeline = 0x8007
+	check(not Data.valid_route(invalid.code()), "unknown climate")
+	invalid.timeline = 0
+	invalid.set_marker(1, 28)
+	check(not Data.valid_route(invalid.code()), "unknown obstacle")
+	invalid.set_marker(1, 256)
+	check(not Data.valid_route(invalid.code()), "orphan timing")
+	invalid.read(flyer)
+	invalid.pins[1][1] = 22
+	invalid.pins[2][1] = 22
+	check(not Data.valid_route(invalid.code()), "insufficient overpass clearance")
+	var local := Plan.new()
+	var other := Plan.new()
+	local.pins[0][0] += 4
+	other.pins[0][0] -= 4
+	check(Sync.merge(CODE, local.code(), other.code()).is_empty(), "same-handle conflict")
+	screen._reset()
+	screen._show_tab(screen.PIECES)
+	screen._step("obstacle", 1)
+	check("train" in screen._status.text, "obstacle-specific help")
+	screen._step("phase", 1)
+	check("cycle" in screen._status.text, "phase help")
+	screen._step("period", -1)
+	screen._step("position", 1)
+	screen._step("prop", 1)
+	screen._step("deck", 1)
+	var marker: int = screen.plan.marker(0)
+	check(marker == (1 | (1 << 2) | (1 << 5) | (2 << 8) | (1 << 11) | (1 << 13)), "marker controls")
+	screen._insert()
+	check(screen.plan.marker(0) == marker and screen.plan.marker(1) == 0, "insert keeps attached markers")
+	screen._remove()
+	screen._show_tab(screen.WORLD)
+	screen._step("forecast", 1)
+	screen._step("moment", 1)
+	screen._step("climate", -1)
+	check(Drive.weather(900, screen.plan.timeline) == 1 and "Rain" in screen._status.text, "weather controls and effect hint")
+	screen._show_tab(screen.SHARE)
+	screen._import.text = flyer
+	screen._read_code()
+	check(flyer in profile.circuits and screen.plan.code() == flyer, "import SD8")

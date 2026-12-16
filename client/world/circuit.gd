@@ -7,6 +7,8 @@ const Scenery := preload("res://client/world/scenery.gd")
 const Atmosphere := preload("res://client/world/atmosphere.gd")
 const Raceway := preload("res://client/world/raceway.gd")
 const Terrain := preload("res://client/world/terrain.gd")
+const Tunnels := preload("res://client/world/tunnels.gd")
+const CourseMotion := preload("res://client/world/course_motion.gd")
 const Tidepool := preload("res://client/world/tidepool.gd")
 const Mesa := preload("res://client/world/soda_mesa.gd")
 const Pines := preload("res://client/world/moonlight_pines.gd")
@@ -31,19 +33,27 @@ const Playroom := preload("res://client/world/playroom.gd")
 const Skyline := preload("res://client/world/skyline.gd")
 const Airport := preload("res://client/world/airport.gd")
 const Orbit := preload("res://client/world/orbit.gd")
+const Eruption := preload("res://client/world/eruption.gd")
+const JavaCity := preload("res://client/world/java_city.gd")
+const Waterways := preload("res://client/world/waterways.gd")
+const Inside := preload("res://client/world/inside.gd")
+const Highland := preload("res://client/world/highland_roads.gd")
 const View := preload("res://client/world/track_view.gd")
 const CrashProps := preload("res://client/world/crash_props.gd")
+const WorkshopScenery := preload("res://client/world/workshop_scenery.gd")
 const Hazards := preload("res://client/world/hazards.gd")
 const BAKED_DIR := "res://client/world/baked"
-const BAKE_VERSION := 7  # Bump when changing meshes without changing the route.
+const BAKE_VERSION := 9  # Bump when changing meshes without changing the route.
 
 var props: CrashProps
 var low_gravity := false
 var _view: View
 var _draft: View
 var _ground: TriangleMesh
-var _has_water := false
+var _water: MeshInstance3D
 var _hazards: Hazards
+var _test_hazards := false
+var _motion: CourseMotion
 var _reversed_view := false
 
 
@@ -93,28 +103,36 @@ func _start(track: Dictionary, prepared: PackedScene) -> Dictionary:
 
 
 func _finish(track: Dictionary, quality: int) -> void:
+	_test_hazards = track.has("theme")
+	set_meta(&"timeline", int(track.get("timeline", 0)))
 	_view.set_quality(quality)
+	_motion = CourseMotion.new(_view)
 	add_child(_view)
 	if not track.get("hazards", []).is_empty():
 		_hazards = Hazards.new()
 		_hazards.build(track)
 		_view.add_child(_hazards)
 	_ground = _view.get_node("Terrain").mesh.generate_triangle_mesh()
-	_has_water = Terrain.has_water(track.get("theme", track.id))
-	props = CrashProps.new(_view.sparse)
+	_water = _view.get_node_or_null("Lagoon")
+	props = CrashProps.new(_view.sparse, _view)
+	props.limit = [5, 15, 32][quality]
 
 
 func tick(elapsed: int, hazards_enabled: bool) -> void:
+	if props:
+		props.low_gravity = low_gravity
+	if _motion:
+		_motion.tick(elapsed)
 	if _hazards:
-		_hazards.tick(elapsed, hazards_enabled, low_gravity)
+		_hazards.tick(elapsed, hazards_enabled or _test_hazards, low_gravity)
 
 
 ## The valley is a visual landing surface after a missed corner. It has
 ## no effect on track limits, checkpoints or authoritative car collisions.
 func valley_surface(point: Vector3) -> Dictionary:
 	var hit := _ground.intersect_ray(Vector3(point.x, 256.0, point.z), Vector3.DOWN)
-	if _has_water and (hit.is_empty() or hit.position.y < Terrain.WATER_Y):
-		return {"position": Vector3(point.x, Terrain.WATER_Y, point.z), "normal": Vector3.UP}
+	if _water and (hit.is_empty() or hit.position.y < _water.position.y):
+		return {"position": Vector3(point.x, _water.position.y, point.z), "normal": Vector3.UP}
 	return hit
 
 
@@ -214,6 +232,14 @@ static func _decorate(view: View, scene: Scenery, terrain: Terrain, atmosphere: 
 		"shibuya", "build": Skyline.new().build(scene)
 		"airport": Airport.new().build(scene)
 		"orbit": Orbit.new().build(scene)
+		"puncak", "kelok", "bolivia": Highland.new(scene).build(terrain)
+		"volcano", "bromo": Eruption.new(scene).build(terrain)
+		"banjir", "pasar", "mudik": JavaCity.new(scene).build()
+		"venice", "antarctic": Waterways.new(scene).build()
+		"grocery", "stomach": Inside.new(scene).build()
+	Tunnels.build(scene)
+	if scene.path.custom:
+		WorkshopScenery.build(scene)
 	scene.finish()
 	view.light = atmosphere.light
 	view.clouds = atmosphere.clouds

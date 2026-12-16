@@ -23,6 +23,10 @@ floppy slime co-drivers original. There are no guardrails.
   frame times during continuous steering. Never store network credentials
   or tokens in the profile. Keep backups in `client/game/archive.gd`
   private and bounded. Test import, preview and undo.
+- `client/help/` and `client/ui/field_guide.gd` explain the catalog, events,
+  controls, rules, settings and room options. Keep each guide entry, preview,
+  contextual `?` and eligibility message aligned with the feature. Test
+  `tests/field_guide.gd` and check navigation on a phone and a gamepad.
 - Project driver tags from the rendered camera and interpolated car pose.
   Keep the minimap free of names. Use the standings for driver order and
   keep the spectator target separate from the local seat and its results.
@@ -37,6 +41,9 @@ floppy slime co-drivers original. There are no guardrails.
 - `client/replay/` owns the bounded recording format and local library.
   Validate imports before allocation and playback. Playback, guest ghosts
   and spectators cannot earn career credit. See [the replay format](docs/replays.md).
+  Keep older recording IDs stable. Test legacy tapes and current high-altitude
+  recordings. What If practice must stay isolated from the source tape,
+  multiplayer and race rewards.
   The release check in `client/game/release_check.gd` must leave offline
   play usable and only open official release pages on user request.
 - `client/network/` owns the GameSession autoload, endpoint selection, reconnection
@@ -57,6 +64,8 @@ floppy slime co-drivers original. There are no guardrails.
   two gates. Clear held inputs and tuning on a change of driver.
   Match `server/balance.go` and `client/driving/balance.gd`
   and keep time trials, fixed rivals and adaptive race records separate.
+  Test Trust Fall handoffs and blind role visibility after reconnect.
+  Validate the grid against every round of a mixed Grand Prix.
 - Match physics in `server/drive.go` and `client/driving/drive_model.gd`.
   The parity test covers climbs and descents on every circuit. Use the shared
   ramp start and landing indices to separate road gravity from jump physics.
@@ -75,11 +84,14 @@ floppy slime co-drivers original. There are no guardrails.
   `server/cloud.go` and `client/network/cloud_client.gd`. Test with temporary
   storage, include revision conflicts and keep keys out of URLs, logs, profile
   exports and replays. Keep the in-flight transfer alive across menu changes.
+  Exercise `/api/social` with persistent and in-memory test accounts.
+  Test guest edits, resync and stale revisions in collaborative Workshop.
 - Both sides read `server/data/`. Edit the plans in `tools/generate_tracks.py`
   and run it to rebuild the track JSON. Rendering lives in `client/world/`.
   Track previews, three flyover shots, and a distinct original song keyed
   by track ID accompany every route. Re-bake after changing scenery.
-  Keep procedural fallback working. Match Workshop validation, geometry
+  Bump `BAKE_VERSION` in `client/world/circuit.gd` when changing generated
+  geometry. Keep procedural fallback working. Match Workshop validation, geometry
   and rounding in `server/blueprint.go` and `client/game/blueprint.gd`.
   Test custom tracks and moving hazards forward and in reverse.
 - `client/vehicles/` builds meshes. Re-bake stock cars after changes to the
@@ -113,12 +125,17 @@ Register new Godot tests in `tools/project.py` so local verification and
 the Actions matrix stay aligned. Use `check --group NAME` for one job.
 Use `python tools/project.py matrix` to list the CI groups and
 `check --group paddock` to isolate practice and proximity chat.
+Use `check --group social` for friends, Race Director, shared controls and
+collaborative Workshop. The full check exercises all 16 solo shards.
 Keep race detection separate from the coverage and bot-matrix pass.
 
 ## Repository boundaries
 
 - Commit Godot `.uid` and `.import` sidecars with source files. Keep `.godot/`,
   baked scenes, exports, private endpoints, credentials and signing files out of Git.
+- Official Android updates retain the release key and increase the version
+  code. Verify the signer against `docs/builds.md`. Never replace the key
+  or publish a debug build to work around a missing secret.
 - Public clients use WSS. Keep resume tokens in memory and out of logs.
 - Local play and tests must work without a live VPS. Do not access a VPS, change
   DNS or deploy from this project without separate explicit instructions.

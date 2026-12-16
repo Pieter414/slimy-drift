@@ -6,6 +6,7 @@ const Rules := preload("res://client/game/rules.gd")
 const RETRY_LINES := [1.35, 0.0, -0.6, 0.6, -1.35]
 const CHILL := 0
 const WILD := 2
+const FUEL_RESERVE := 45.0 # Room to try the next pad when traffic blocks this one.
 const CORNER_ACCEL := 2.05 # m/s², including thrust angled into a powered drift
 const BRAKE_DECEL := 9.6 # Leave some of the available braking force for steering.
 const TURN_IN := 14.0 # Start rotating this many meters before the bend.
@@ -24,6 +25,8 @@ var _spacing: float
 var _retry_gate := -1
 var _retries := 0
 var _recoveries := 0
+var _parking := 0
+var _pull_in := false
 
 
 func _init(seat: int, level: int, track: Dictionary, limits := PackedFloat32Array()) -> void:
@@ -41,6 +44,8 @@ func set_course(track: Dictionary, limits := PackedFloat32Array()) -> void:
 	_stuck = 0.0
 	_retry_gate = -1
 	_retries = 0
+	_parking = 0
+	_pull_in = false
 	_track = track
 	_technical = track.ramps.size() >= 6 and not track.get("two_way", false)
 	_spacing = track.distance / track.path.size()
@@ -83,7 +88,7 @@ static func speed_plan(track: Dictionary) -> PackedFloat32Array:
 
 
 func input_for(
-	s: Dictionary, car: Dictionary, dt: float, traffic: Array[Dictionary] = []
+	s: Dictionary, car: Dictionary, dt: float, traffic: Array[Dictionary] = [], laps: int = 1
 ) -> Vector2:
 	if s.fall > 0.0:
 		_opponent = {}
@@ -105,10 +110,11 @@ func input_for(
 	var target_speed := lerpf(_limits[k], _limits[(k + 1) % size], near.t)
 	# Let a trailing rival carry its extra tire grip into the bends.
 	# A leading car still needs enough speed to clear each jump.
-	target_speed *= 1.0 + 0.07 * maxf(0.0, s.get("assist", 0.0))
+	var assist := float(s.get("assist", 0.0))
+	target_speed *= 1.0 + 0.07 * maxf(0.0, assist)
 	# Ease the pace in tight turns on low-grip cars. Keep the full
 	# speed plan above 18 m/s so the same cars can still clear gaps.
-	var grip: float = car.grip * (1.0 + 0.09 * minf(0.0, s.get("assist", 0.0)))
+	var grip: float = car.grip * (1.0 + 0.09 * minf(0.0, assist))
 	var margin := clampf((1.4 - grip) * 0.5, 0.0, 0.08)
 	var mods := int(s.get("_mods", 0))
 	if mods & (Rules.ICE | Rules.WEATHER):
@@ -137,7 +143,14 @@ func input_for(
 		for lip in _track.ramps:
 			if k >= lip - 18 and k <= lip:
 				target_speed = minf(target_speed, 16.0)
+	var needs_fuel: bool = mods & Rules.FUEL and s.fuel < FUEL_RESERVE and s.air == 0.0 and s._gates > 0
+	if not needs_fuel or _retry_gate != s._gates:
+		_parking = 0
 	if _recoveries != s.recoveries:
+		_parking = 0
+		_pull_in = false
+		if needs_fuel and speed < .05 and s.protect > 1.0:
+			_parking = 20 * 60
 		if _retry_gate != s._gates:
 			_retries = 0
 		_retry_gate = s._gates
@@ -152,7 +165,56 @@ func input_for(
 		line = 0.0
 	if _retry_gate == s._gates:
 		line = RETRY_LINES[_retries % RETRY_LINES.size()]
-	target += Vector2(-dir.y, dir.x) * line * (1.0 - 2.0 * margin)
+	line *= 1.0 - 2.0 * margin
+	var pit_approach := false
+	if needs_fuel and (s._gates < laps * 8 or _parking > 0):
+		if s.pit > 0:
+			_stuck = 0.0
+			return Vector2.ZERO
+		if _parking > 0:
+			var axes := _recovery_stop(s, pos, velocity, front)
+			if axes.is_finite():
+				return axes
+		# Both halves of the pad count, including the six metres past
+		# the hoop. After recovery, aim for the pad at this gate first.
+		var stage := int(s._gates)
+		var gate_index := stage % 8 * (size / 8)
+		var remaining := wrapf(gate_index - (k + float(near.t)), -size * .5, size * .5) * _spacing
+		if stage > 1 and remaining > size * _spacing / 8 - 6.0:
+			remaining -= size * _spacing / 8
+			gate_index = posmod(gate_index - size / 8, size)
+		if remaining > -6.0 and remaining < 52.0 and not (_retries > 0 and _retry_gate == s._gates):
+			_opponent = {}
+			target_speed = minf(target_speed, sqrt(3.3 * maxf(0.0, remaining - 8.0)))
+			var tangent := (path[(gate_index + 1) % size] - path[gate_index]).normalized()
+			var approach := path[gate_index - 5] - path[gate_index - 6]
+			var turn := approach.angle_to(tangent)
+			# Coast to the outer pad unless the downhill slide needs
+			# more room. On descents, aim for the inside of the bend.
+			var side := signf(_home_lane)
+			if absf(turn) > .15:
+				side = -signf(turn)
+				if _track.road_accel[gate_index - 4] > .05:
+					side = -side
+			if remaining < 24.0:
+				# Follow the curved shoulder until we're inside the actual pad.
+				pit_approach = true
+				var wide: float = _track.half_width + .7 + clampf((5.0 - remaining) * .25, 0.0, 1.6)
+				wide -= clampf((remaining - 12.0) * .16, 0.0, 2.0)
+				line = wide * side
+				# Leave room for the last seconds of outward slide.
+				if remaining > 5.0:
+					var outward: float = near.tangent.cross(velocity) * side
+					line -= side * clampf(near.offset * side + outward * 1.5 - _track.half_width, 0.0, 2.4)
+				if grip < 1.4 and absf(turn) > .15 and _track.road_accel[gate_index - 4] > .05:
+					target_speed = minf(target_speed, 3.2)
+				if remaining < 10.0:
+					target_speed = 2.4
+					if absf((pos - path[gate_index]).dot(tangent)) < 5.9 and absf(near.offset) >= _track.half_width - .2:
+						target_speed = 0.0
+			else:
+				line += side * 1.2
+	target += Vector2(-dir.y, dir.x) * line
 
 	# Aim the velocity vector through the next corner. The nose can point
 	# much further into the bend than the direction the tires actually travel.
@@ -175,6 +237,12 @@ func input_for(
 	var push := maxf(0.0, lateral * sin(slide) * 0.87)
 	push -= moving.dot(near.tangent) * grade
 	var response := 0.2
+	if pit_approach:
+		response = .4
+		push = minf(push, maxf(0.0, -grade))
+	if assist < 0 and grade > 0 and target_speed < speed and mods & (Rules.ICE | Rules.WEATHER):
+		# Brake harder downhill when the leading car has less front grip.
+		response += .15 * -assist * minf(1.0, grade * 2.0)
 	if mods & Rules.NO_BRAKES and _retries % 2 == 1 and _retry_gate == s._gates and target_speed < 14.0:
 		# Try a sharper lift on alternate attempts through a hairpin.
 		response = 0.4
@@ -189,12 +257,55 @@ func input_for(
 		# Commit briefly, then return to the racing line even on a miss.
 		var across: float = _opponent.near.offset - near.offset
 		var check := clampf(across * 0.32, -0.83, 0.83)
-		return Vector2(clampf(steer + check, -1.0, 1.0), 1.0)
+		return Vector2(clampf(steer + check, -1.0, 1.0), clampf(throttle + .32, 0.0, 1.0))
 	_stuck = _stuck + dt if speed < 1.4 or absf(error) > 1.6 else 0.0
 	if _stuck > 2.6:
 		Drive.reset_car(s, _track)
 		_stuck = 0.0
 		return Vector2.ZERO
+	return Vector2(steer, throttle)
+
+
+# A recovery places us beside a working pad. Take a short uphill run,
+# then turn downhill onto the shoulder. Only normal service can refuel us.
+func _recovery_stop(s: Dictionary, pos: Vector2, velocity: Vector2, front: Vector2) -> Vector2:
+	var path: PackedVector2Array = _track.path
+	var n := path.size()
+	var index := (int(s._gates) - 1) % 8 * (n / 8)
+	var tangent := (path[(index + 1) % n] - path[index]).normalized()
+	var delta := pos - path[index]
+	var along := delta.dot(tangent)
+	var speed := velocity.length()
+	# A sharp exit can throw us off the road from a standing start
+	# on the shoulder. Pass it if we still have a sector in reserve.
+	var exit_turn := tangent.angle_to(path[(index + 7) % n] - path[(index + 6) % n])
+	if s.fuel >= 26.0 and absf(exit_turn) > .35:
+		_parking = 0
+		return Vector2.INF
+	if absf(along) >= 7.5 or delta.length_squared() >= 100.0 or speed > 4.0:
+		# Another car knocked us out of the service area. Resume racing.
+		_parking = 0
+		return Vector2.INF
+	_parking -= 1
+	_opponent = {}
+	_stuck = 0.0
+	var gear := -1 if _track.road_accel[index] < -.002 else 1
+	var side := signf(_home_lane)
+	var future := posmod(index + gear * 3, n)
+	var turn := tangent.angle_to(path[(future + 1) % n] - path[future]) * gear
+	if absf(turn) > .01:
+		side = -signf(turn)
+	var rolling := velocity.dot(front)
+	if not _pull_in and along * gear > -4.8:
+		return Vector2(-side, clampf((-gear * 1.8 - rolling) * .75, -1.0, 1.0))
+	_pull_in = true
+	if absf(s.near.offset) >= _track.half_width - .2:
+		return Vector2(0.0, clampf(-rolling * .7, -1.0, 1.0))
+	# Limit the turn to one radian so there is room to straighten up.
+	var angle := tangent.angle_to(front)
+	var steer := clampf((side - angle * gear) * 4.0, -1.0, 1.0)
+	var signed_speed := -speed if rolling < 0.0 else speed
+	var throttle := clampf((gear * 1.6 - signed_speed) * .85, -1.0, 1.0)
 	return Vector2(steer, throttle)
 
 
@@ -205,15 +316,17 @@ func _choose_line(
 ) -> float:
 	_cooldown = maxf(0.0, _cooldown - dt)
 	_attack_time -= dt
+	var grounded: bool = s.air == 0.0 and s.stun == 0.0
 	if not _opponent.is_empty():
-		if _attack_time > 0 and s.protect == 0 and _opponent.protect == 0 and _opponent.finish_ms == 0:
+		if (_attack_time > 0 and grounded and bend < .028 and s.protect == 0
+				and _opponent.protect == 0 and _opponent.finish_ms == 0 and _opponent.fall == 0):
 			return INF
 		_opponent = {}
 	var pos := Vector2(s.x, s.z)
 	var along: Vector2 = s.near.tangent
 	var right := Vector2(-along.y, along.x)
 	var attack: bool = (
-		_retry_gate != s._gates and _level == WILD and _cooldown == 0 and s.protect == 0 and speed > 7.0
+		_retry_gate != s._gates and _level == WILD and _cooldown == 0 and grounded and s.protect == 0 and speed > 7.0
 		and bend < 0.016 and absf(s.near.offset) < 3.8 and Drive.forward(s.yaw).dot(along) > 0.88
 	)
 	var best := INF
@@ -246,7 +359,7 @@ func _choose_line(
 			_opponent = other
 			best = d2
 	if not _opponent.is_empty():
-		_attack_time = 0.76
+		_attack_time = 35.0 / 60.0
 		_cooldown = 3.0 + 0.19 * s.id
 		_lane = _opponent.near.offset
 		return INF

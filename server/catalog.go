@@ -43,6 +43,10 @@ type circuit struct {
 	Shortcuts     []shortcut
 	Hazards       []hazard
 	segments      []segment
+	incidentSpans []crossing
+	timeline      int    // five custom weather stages packed in SD8, or zero
+	workshop      bool   // authored obstacles stay on in a one-driver test
+	patches       []byte // surface zones, indexed by simulation segment
 	spacing       float64
 	limits        []float64
 	bidirectional bool
@@ -108,7 +112,8 @@ func circuits(paths []circuit) map[string]*circuit {
 	tracks := make(map[string]*circuit)
 	for i := range paths {
 		path := &paths[i]
-		if path.ID == "" || tracks[path.ID] != nil || path.HalfWidth < 4 ||
+		// Outermost grid slot (2.1) plus the largest radius (1.5) and .1 m clearance.
+		if path.ID == "" || tracks[path.ID] != nil || path.HalfWidth < 3.7 ||
 			len(path.Points) < gateCount || len(path.Points)%gateCount != 0 {
 			panic(fmt.Sprintf("invalid or duplicate track %q", path.ID))
 		}
@@ -162,6 +167,8 @@ func circuits(paths []circuit) map[string]*circuit {
 		}
 		path.spacing /= float64(len(path.Points))
 		path.checkFeatures()
+		path.preparePatches()
+		path.prepareCrossings()
 		path.limits = path.speedPlan()
 		tracks[path.ID] = path
 	}

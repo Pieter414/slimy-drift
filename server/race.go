@@ -14,6 +14,7 @@ const (
 // RaceFrame is embedded in an event only on race updates, so zero-valued
 // timer fields are still present on the exact start and finish ticks.
 type RaceFrame struct {
+	Director    *directorState  `json:"director,omitempty"`
 	Tick        int             `json:"tick"`
 	TimeMS      int             `json:"time_ms"`
 	RemainingMS int             `json:"remaining_ms"`
@@ -22,6 +23,7 @@ type RaceFrame struct {
 }
 
 type carState struct {
+	AutoDrive bool `json:"auto_drive,omitempty"`
 	VehicleState
 	EventState
 	ID         int     `json:"id"`
@@ -60,6 +62,9 @@ type carState struct {
 	Place      int     `json:"place"`
 	Recoveries int     `json:"recoveries"`
 	FinishMS   int     `json:"finish_ms"`
+	RemoteView int     `json:"view,omitempty"`
+	Cooling    int     `json:"cool,omitempty"`
+	Service    int     `json:"service,omitempty"`
 	SwapTick   int     `json:"swap_tick,omitempty"`
 	Dirt       int     `json:"dirt,omitempty"`
 	Draft      int     `json:"draft,omitempty"`
@@ -70,6 +75,8 @@ type carState struct {
 // Only the final results need these fields. Avoid adding six counters
 // per car to every 20 Hz frame.
 type AwardStats struct {
+	DistanceM   int                           `json:"distance_m"`
+	RaceMS      int                           `json:"race_ms"`
 	Impacts     [maxPlayers + maxBots + 1]int `json:"impacts"`
 	AirDistance int                           `json:"air_distance"`
 	LongestFall int                           `json:"longest_fall"`
@@ -82,10 +89,13 @@ type AwardStats struct {
 }
 
 type race struct {
+	director                   *directorState
 	court                      *incident
 	event                      string
 	other                      *circuit
 	cooldown                   int
+	stalled                    int
+	bossDelay                  int
 	practice                   bool
 	track                      *circuit
 	laps                       int
@@ -102,6 +112,13 @@ type race struct {
 }
 
 type racer struct {
+	standIn      *pilot
+	missingTicks int
+	crewState
+	// Event-only state. Secret assignments never enter a public car snapshot.
+	haunt                 *lapHistory
+	mission, claim        int
+	twin, scoreByMeter    bool
 	guided, relay, tandem bool
 	pin                   int
 	EventState
@@ -112,6 +129,8 @@ type racer struct {
 	bot                                           *pilot
 	slot, blastTick                               int
 	impacts                                       [maxPlayers + maxBots + 1]int
+	distanceM                                     float64
+	raceTicks                                     int
 	airDistance, fallPeak, longestFall            float64
 	crew                                          []*driver
 	input                                         controls
@@ -124,6 +143,7 @@ type racer struct {
 	previous, progress, points                    float64
 	recoveries, finishMS                          int
 	finishTick                                    float64 // exact crossing time in ticks since green
+	chainTick                                     float64 // exact last arrival of a completed chain
 }
 
 func (d *racer) model() *carSpec {
@@ -141,12 +161,46 @@ func (r *race) addCar(s *seat, position int) *racer {
 		d.spec = cars[r.draw[(position-1)%len(r.draw)]]
 		d.paint = d.spec.Paint
 	}
+	if s.id <= maxPlayers {
+		d.special, d.gear = r.mods&crewExtras, 1
+	}
 	d.tandem = r.event == tandem
+	d.scoreByMeter = r.event == crown || r.event == bounty || r.event == kiri
+	d.twin = r.event == double
 	d.relay = r.event == relay
 	r.placeGrid(d, position)
 	d.mass = d.spec.Mass
+	if r.mods&fuelStops != 0 {
+		d.Fuel = 100
+	}
 	r.cars[s.id-1] = d
 	return d
+}
+
+// A host can adjust the roster between rounds. Check every remaining event
+// before committing to this grid, without reimposing requirements from past legs.
+func (room *room) gridProblem(participants, cars int) string {
+	needsPairs := room.options.Event == double
+	needsRelay := room.options.Event == relay
+	needsOpponent := needsRivals(room.options.Event) || room.options.Mods&rivalModifiers != 0
+	for i, event := range room.playlist {
+		if i < room.cup.round {
+			continue // current leg is already in options.Event
+		}
+		needsPairs = needsPairs || event == double
+		needsRelay = needsRelay || event == relay
+		needsOpponent = needsOpponent || needsRivals(event)
+	}
+	if needsPairs && (room.mode != pairs || participants < 2 || participants%2 != 0 || room.options.Swap) {
+		return "pairs_needed"
+	}
+	if needsRelay && ((room.mode != pairs && room.mode != trios) || participants < 2) {
+		return "relay_needed"
+	}
+	if needsOpponent && cars < 2 {
+		return "rivals_needed"
+	}
+	return ""
 }
 
 func (room *room) start() string {
@@ -162,7 +216,10 @@ func (room *room) start() string {
 	if guided(room.mode) && participants < 2 {
 		return "guide_needed"
 	}
-	if participants < 2 && (room.options.Swap || room.options.Mods&blindDriver != 0) {
+	if room.options.Mods&brokenTelephone != 0 && (participants < 3 || participants%3 != 0 || room.mode != guidedTrios) {
+		return "trios_needed"
+	}
+	if participants < 2 && (room.options.Swap || room.options.Mods&(blindDriver|crewExtras) != 0) {
 		return "crew_needed"
 	}
 	if participants == 0 || participants+len(grid) < 2 {
@@ -173,6 +230,9 @@ func (room *room) start() string {
 	}
 	if !ready {
 		return "not_ready"
+	}
+	if why := room.gridProblem(participants, room.humanCars()+len(grid)); why != "" {
+		return why
 	}
 	r := &race{track: room.course(false), laps: room.laps, phase: "intro", adaptive: room.adaptive,
 		mods: room.options.Mods, swap: room.options.Swap && !guided(room.mode), grid: grid, deadlineMS: lapTimeMS * room.laps}
@@ -185,16 +245,19 @@ func (room *room) start() string {
 	if r.track == nil {
 		return "invalid_track"
 	}
+	if r.mods&raceDirector != 0 {
+		r.director = newDirector()
+	}
 	r.event = room.options.Event
 	r.adaptive = r.adaptive && !r.platform()
 	if !r.prepareEvent() {
 		return "invalid_track"
 	}
 	if r.event == relay {
-		if room.mode != pairs && room.mode != trios || participants < 2 {
-			return "relay_needed"
-		}
 		r.swap = false
+	}
+	if r.laps < room.minimumLaps() || (r.event == journey && (room.options.Rounds < 3 || r.mods&damageMask == 0)) {
+		return "invalid_options"
 	}
 	if r.mods&randomGarage != 0 {
 		r.draw = randomGrid()
@@ -226,12 +289,10 @@ func (room *room) start() string {
 			}
 		}
 	}
-	if len(r.order) < 2 && (needsRivals(r.event) || r.mods&rivalModifiers != 0) {
-		return "rivals_needed"
-	}
-	if r.event == tandem && len(r.order)%2 == 1 {
+	if (r.event == tandem || r.event == chained) && len(r.order)%2 == 1 {
 		r.order[len(r.order)-1].Job--
 	}
+	r.initChallenges(room)
 	room.clearVotes()
 	room.race = r
 	room.snapshot()
@@ -282,11 +343,11 @@ func (r *race) step() {
 	r.changedHands = false
 	for _, d := range r.cars {
 		if d != nil && d.bot == nil {
-			if d.swapTick != 0 && r.tick >= d.swapTick {
-				d.rotate(r.tick)
+			if d.prepareSwap(r.tick) {
 				r.changedHands = true
 			}
 			d.merge(r.tick)
+			r.updateStandIn(d)
 		}
 	}
 	if r.tick <= greenTick {
@@ -298,6 +359,8 @@ func (r *race) step() {
 		}
 		return
 	}
+	r.director.advance(r.tick)
+	effects := r.director.effects(r.tick, r.mods)
 	r.updateBalance()
 	if !r.platform() {
 		r.botInputs()
@@ -308,15 +371,20 @@ func (r *race) step() {
 		if d == nil || d.finishMS != 0 {
 			continue
 		}
-		if !d.online() {
+		if !d.active() {
 			d.vel = d.vel.mul(.94)
 		}
 		if d.air > 0 && d.fall == 0 {
 			d.airTicks++
 			d.airDistance += d.vel.length() * dt
 		}
-		d.mods, d.elapsed = r.mods, r.tick-greenTick
+		d.mods, d.elapsed = effects, r.tick-greenTick
 		d.hazards = len(r.order) > 1
+		d.timeline = r.track.timeline
+		d.raceTicks++
+		if d.fall == 0 {
+			d.distanceM += d.vel.length() * dt
+		}
 		d.drive(tunedCar(r.model(d), d.assist), d.input)
 		d.points += d.drifting * d.vel.length() * 10 * dt * d.combo()
 		if d.drifting > 0 {
@@ -327,11 +395,11 @@ func (r *race) step() {
 		}
 	}
 	for i, a := range r.cars {
-		if a == nil || a.finishMS != 0 || !a.online() {
+		if a == nil || a.finishMS != 0 || !a.active() {
 			continue
 		}
 		for _, b := range r.cars[i+1:] {
-			if b != nil && b.finishMS == 0 && b.online() {
+			if b != nil && b.finishMS == 0 && b.active() {
 				contacts := a.contacts
 				relative := a.vel.sub(b.vel)
 				collide(&a.body, &b.body)
@@ -343,6 +411,9 @@ func (r *race) step() {
 				}
 			}
 		}
+	}
+	if r.event == haunted {
+		r.hauntedLaps()
 	}
 	elapsed, allDone := r.timeMS(), true
 	for _, d := range r.cars {
@@ -379,8 +450,10 @@ func (r *race) step() {
 		}
 		if d.fall == 0 && r.cross(d, near) && !r.chaser(d) {
 			d.finish(max(1, int(math.Round(d.finishTick*(1000.0/60.0)))))
-			r.deadlineMS = min(r.deadlineMS, elapsed+30000)
-		} else if elapsed >= r.deadlineMS && r.event != infection && r.event != cops && r.event != tandem {
+			if r.event != chained && r.event != boss && r.event != journey {
+				r.deadlineMS = min(r.deadlineMS, elapsed+30000)
+			}
+		} else if elapsed >= r.deadlineMS && !r.contestDeadline() {
 			if r.mods&suddenDeath != 0 {
 				d.retiredTick = r.tick
 			}
@@ -486,6 +559,9 @@ func (r *race) cross(d *racer, near projection) bool {
 				r.recover(d)
 				return false
 			}
+			if r.event == kiri || r.event == sabotage {
+				r.eventGate(d)
+			}
 			d.gates++
 			if d.relay {
 				old := d.Job
@@ -525,7 +601,7 @@ func (d *racer) aheadOf(other *racer) bool {
 	if (d.finishMS < 0) != (other.finishMS < 0) {
 		return d.finishMS >= 0
 	}
-	if d.tandem && d.Meter != other.Meter {
+	if (d.tandem || d.scoreByMeter) && d.Meter != other.Meter {
 		return d.Meter > other.Meter
 	}
 	if d.finishMS < 0 && d.retiredTick != other.retiredTick {
@@ -534,6 +610,11 @@ func (d *racer) aheadOf(other *racer) bool {
 	if d.finishMS > 0 || other.finishMS > 0 {
 		if d.finishMS != other.finishMS {
 			return d.finishMS > 0 && (other.finishMS <= 0 || d.finishMS < other.finishMS)
+		}
+		// Resolve sub-millisecond team times first, then use each driver's
+		// own crossing to settle a duel between two members of the chain.
+		if a, b := max(d.chainTick, d.finishTick), max(other.chainTick, other.finishTick); a != b {
+			return a < b
 		}
 		if d.finishTick != other.finishTick {
 			return d.finishTick < other.finishTick
@@ -566,7 +647,7 @@ func (r *race) snapshot() event {
 	if r.phase == "results" {
 		remaining = 0
 	}
-	frame := &RaceFrame{Tick: r.tick, TimeMS: t, RemainingMS: remaining, Cars: make([]carState, 0, maxCars)}
+	frame := &RaceFrame{Director: r.director, Tick: r.tick, TimeMS: t, RemainingMS: remaining, Cars: make([]carState, 0, maxCars)}
 	for i, p := range r.drivers {
 		frame.Acks[i] = p.seq
 	}
@@ -581,13 +662,15 @@ func (r *race) snapshot() event {
 		}
 		var stats *AwardStats
 		if r.phase == "results" {
-			stats = &AwardStats{Contacts: d.contacts, Victims: d.victims, Honks: d.honks,
+			stats = &AwardStats{DistanceM: int(math.Round(d.distanceM)), RaceMS: d.raceTicks * 1000 / 60,
+				Contacts: d.contacts, Victims: d.victims, Honks: d.honks,
 				Impacts: d.impacts, AirDistance: int(math.Round(d.airDistance)), LongestFall: int(math.Round(d.longestFall)),
 				AirtimeMS: d.airTicks * 1000 / 60, DriftMS: d.bestDrift * 1000 / 60, Comeback: max(0, d.worst-place)}
 		}
 		cleared := max(0, d.gates-1)
 		frame.Cars = append(frame.Cars, carState{
-			ID: d.seat.id, Seq: seq, X: rounded(d.pos.x), Z: rounded(d.pos.z),
+			AutoDrive: d.standIn != nil, ID: d.seat.id, Seq: seq, X: rounded(d.pos.x), Z: rounded(d.pos.z),
+			RemoteView: d.view, Cooling: max(0, d.nextCool-r.tick), Service: max(0, d.nextRepair-r.tick),
 			EventState: d.EventState, VehicleState: d.VehicleState, SwapTick: d.swapTick, AwardStats: stats, Dirt: d.dirt, Draft: d.draft, BlastTick: d.blastTick,
 			Throttle: rounded(d.input.throttle), Steering: rounded(d.input.steer),
 			Handbrake: d.input.handbrake, Held: d.held, Assist: rounded(d.assist),
@@ -620,6 +703,7 @@ func (l *lobby) advance() {
 		if r == nil || r.phase == "results" {
 			continue
 		}
+		room.chooseDirector()
 		prev := r.phase
 		r.step()
 		if r.phase != prev || r.changedHands {

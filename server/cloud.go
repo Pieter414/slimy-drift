@@ -24,7 +24,7 @@ import (
 const saveLimit = 128 * 1024
 const maxClub = 20
 const maxMemberships = 8
-const maxMemberTimes = 140 // 28 standard circuits, one to five laps.
+const maxMemberTimes = 200 // 40 standard circuits, one to five laps.
 
 type cloudStore struct {
 	dir   string
@@ -128,7 +128,7 @@ func validSave(data []byte) bool {
 // Each course and lap count has one slot. Only identical layout hashes
 // represent comparable times inside that slot.
 func clubSlot(key string, ms int) string {
-	id, tail, ok := strings.Cut(key, "_ice7_")
+	id, tail, ok := strings.Cut(key, "_ice8_")
 	if !ok || tracks[id] == nil || len(tail) != 10 || tail[8] != '_' || tail[9] < '1' || tail[9] > '5' ||
 		strings.Trim(tail[:8], "0123456789abcdef") != "" || ms <= 0 || ms > lapTimeMS*int(tail[9]-'0') {
 		return ""

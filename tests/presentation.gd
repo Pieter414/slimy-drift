@@ -194,7 +194,19 @@ func _instruments(hud: Node, driver: Dictionary, other: Dictionary) -> void:
 	other.finish_ms = 0
 	hud._process(0.0)
 	_check(map._dots[other.id] == dot and dot.visible, "reuse the same marker")
-	_check(map.get_child_count() == 3, "minimap only contains the next ring, arrow and rival marker")
+	_check(map.get_child_count() == 4 and not map._mark.visible and map.find_children("*", "Label", true, false).is_empty(),
+		"minimap only shows the next ring, arrow and rival marker outside a bounty")
+	driver._mission = other.id
+	driver._target_name = "Assigned rival"
+	hud._process(0.0)
+	_check(map._mark.visible and map._mark.position.is_equal_approx(dot.position), "private bounty reticle")
+	other._invisible = true
+	hud._process(0.0)
+	_check(not dot.visible and not map._mark.visible, "target never reveals an invisible rival")
+	driver.erase("_mission")
+	driver.erase("_target_name")
+	other.erase("_invisible")
+	hud._process(0.0)
 	_check(hud._order.visible and hud._order._order.size() == 2, "running order remains visible")
 	var compact: Node = load("res://client/ui/race_order.gd").new()
 	compact.layout(Rect2(0, 0, 320, 48), {1: "WatermelonWest", 2: "WatermelonEast"}, {})

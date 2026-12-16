@@ -7,6 +7,11 @@ import "math"
 // Positions are world metres, timers are integer ticks. Keep wire limits
 // and tuned gear ratios in sync with client/game/rules.gd.
 type VehicleState struct {
+	Fuel   float64 `json:"fuel,omitempty"`
+	Burst  int     `json:"burst,omitempty"`
+	Tow    int     `json:"tow,omitempty"`
+	Towing int     `json:"towing,omitempty"`
+
 	Tune   int        `json:"tune,omitempty"`
 	Temp   float64    `json:"temp,omitempty"`
 	Wear   float64    `json:"wear,omitempty"`
@@ -43,7 +48,7 @@ func (b *body) torque(speed, top float64) float64 {
 		}
 		factor *= (1 + .025*float64(5-gear)) * clamp((limit*1.04-speed)/(.04*limit), 0, 1)
 	}
-	if b.mods&damageMask != 0 {
+	if b.mods&(damageMask|fastBlowouts) != 0 {
 		if b.Lost != 0 {
 			factor *= .73
 		} else if b.Flat != 0 {
@@ -70,7 +75,7 @@ func (b *body) axleGrip(layout int, throttle, sideways, transfer float64) (front
 		front *= 1 - .035*load
 		rear *= 1 - .035*load
 	}
-	if b.mods&damageMask != 0 {
+	if b.mods&(damageMask|fastBlowouts) != 0 {
 		grip := 1 - .15*b.Wear/100 - .12*clamp((b.Temp-75)/25, 0, 1)
 		front, rear = front*grip, rear*grip
 		wheel, retention := b.Flat, .78
@@ -187,7 +192,11 @@ func (b *body) mechanics(car *carSpec, throttle float64) {
 		b.Streak, b.Pit = 0, 0
 		return
 	}
-	if b.mods&earthquake != 0 {
+	if b.mods&quakeForce != 0 {
+		t := float64(b.elapsed) * dt
+		b.vel = b.vel.add(vec{10 * math.Sin(t*5), 9 * math.Sin(t*11)}.mul(dt))
+		b.spin += .06 * math.Cos(t*7)
+	} else if b.mods&earthquake != 0 {
 		// Each shock lasts 2.5 s. A fixed race clock keeps every player
 		// and a freshly joined spectator in phase.
 		if offset := b.elapsed%1200 - 1050; offset >= 0 {
@@ -216,7 +225,7 @@ func (b *body) mechanics(car *carSpec, throttle float64) {
 // The two shoulders alongside every checkpoint are service pads. Test
 // distance in metres instead of segment count so workshop lengths work too.
 func (b *body) repair(track *circuit, near projection) {
-	if b.mods&damageMask == 0 || len(track.segments) < gateCount || b.air > 0 || b.vel.dot(b.vel) > 1.5*1.5 || near.shortcut ||
+	if b.mods&(damageMask|fastBlowouts|fuelStops) == 0 || len(track.segments) < gateCount || b.air > 0 || b.vel.dot(b.vel) > 1.5*1.5 || near.shortcut ||
 		math.Abs(near.offset) < track.HalfWidth-.2 || math.Abs(near.offset) > track.HalfWidth+shoulder {
 		b.Pit = 0
 		return
@@ -230,6 +239,10 @@ func (b *body) repair(track *circuit, near projection) {
 	}
 	b.Pit = min(pitTicks, b.Pit+1)
 	if b.Pit == pitTicks {
+		b.Burst = 0
+		if b.mods&fuelStops != 0 {
+			b.Fuel = 100
+		}
 		b.Heat, b.Temp, b.Wear, b.Pull = 0, 0, 0, 0
 		b.Lost, b.Flat, b.Slime, b.dirt = 0, 0, 0, 0
 	}
@@ -237,6 +250,7 @@ func (b *body) repair(track *circuit, near projection) {
 
 func (b *body) afterRecover() {
 	b.Roll, b.Pit, b.Slime, b.Streak = 0, 0, 0, 0
+	b.Tow, b.Towing = 0, 0
 }
 
 // Double Back crosses the same start plane in both directions. Preserve

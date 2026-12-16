@@ -41,10 +41,14 @@ func choose() -> void:
 
 func export_file(data: PackedByteArray, suggested: String) -> void:
 	if OS.has_feature("web"):
-		JavaScriptBridge.download_buffer(data, suggested, TYPE)
+		JavaScriptBridge.download_buffer(data, suggested, _media_type())
 		status.emit("Download requested. Check your browser’s downloads.")
 	else:
 		_native_dialog(data, suggested)
+
+
+func _media_type() -> String:
+	return "image/png" if extension == "png" else TYPE
 
 
 func _native_dialog(data := PackedByteArray(), suggested := "") -> void:
@@ -56,7 +60,7 @@ func _native_dialog(data := PackedByteArray(), suggested := "") -> void:
 	_dialog.use_native_dialog = true
 	_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
 	_dialog.title = ("Export " if save else "Import ") + description
-	_dialog.add_filter("*." + extension, "Slimmy Drift " + description, TYPE if OS.get_name() == "Android" else "")
+	_dialog.add_filter("*." + extension, "Slimmy Drift " + description, _media_type() if OS.get_name() == "Android" else "")
 	if OS.has_feature("pc"):
 		var downloads := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
 		if DirAccess.dir_exists_absolute(downloads):
@@ -86,6 +90,8 @@ func _picked(path: String, data: PackedByteArray) -> void:
 		return
 	var result := Library.write_file(path, data)
 	var msg := "Replay exported. Send the .sdr file to a friend." if extension == "sdr" else "Profile backup exported."
+	if extension == "png":
+		msg = "Friendship report saved."
 	status.emit(msg if result == OK else "Couldn’t export. Check storage and file access.")
 
 

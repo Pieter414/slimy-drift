@@ -3,6 +3,7 @@ extends SceneTree
 const Crew := preload("res://client/game/crew.gd")
 const Couch := preload("res://client/driving/couch.gd")
 const PadRumble := preload("res://client/driving/pad_rumble.gd")
+const Pad := preload("res://client/driving/pad_input.gd")
 const PAD := 8
 const SECOND := 9
 const UP := JOY_BUTTON_DPAD_UP
@@ -68,6 +69,7 @@ func _run() -> void:
 	_profile.persistent = false
 	_feedback()
 	_gear_lock()
+	_remapping()
 	_profile.tutorial_seen = true
 	_profile.touch = 1
 	_profile.rivals = 0
@@ -82,6 +84,8 @@ func _run() -> void:
 	await process_frame
 	_check(_focus() == "Solo", "home focus on connect")
 	await _menus()
+	await _tutorial_help()
+	await _private_entry()
 	await _lobby()
 	await _race()
 	if _errors.is_empty():
@@ -175,6 +179,45 @@ func _gear_lock() -> void:
 	_button(JOY_BUTTON_RIGHT_STICK, false)
 
 
+func _remapping() -> void:
+	var pad := Pad.new()
+	var controls := Couch.new([PAD, SECOND], false)
+	_check(pad.assign("gas", A) == "drift" and pad.label("drift") == "RT", "swap accelerator and drift")
+	pad.assign("horn", UP)
+	_check(pad.buttons.horn == LB, "voice button is reserved")
+	_button(A, true)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, .8, SECOND)
+	controls.poll(.1, 1., 0, 0, 0, 0, pad)
+	_check(controls.samples[0].axes.y == 1. and not controls.samples[0].drift
+		and controls.samples[1].axes.y == 0. and controls.samples[1].drift, "custom pedals for each local seat")
+	_button(A, false)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0., SECOND)
+	var calibration := Pad.Calibration.new()
+	for i in 100:
+		calibration.sample(.08, Vector3(.08, .07, .04) if i <= 15 else Vector3(.85 if i % 2 else -.81, .88, .84))
+	_check(calibration.failure.is_empty() and calibration.curve.size() == 7, "full travel scan")
+	_check(Pad.Calibration.stick(.08, .1, calibration.curve) == 0. and
+		is_equal_approx(Pad.Calibration.stick(.85, .1, calibration.curve), 1.), "recenter and rescale stick")
+	_check(Pad.Calibration.pedal(.07, false, .02, calibration.curve) == 0. and
+		is_equal_approx(Pad.Calibration.pedal(.84, true, .02, calibration.curve), 1.), "trigger travel")
+	var bad := Pad.Calibration.new()
+	for i in 100:
+		bad.sample(.08, Vector3.ZERO)
+	_check(bad.curve.is_empty() and not bad.failure.is_empty(), "incomplete calibration rejected")
+	var moving := Pad.Calibration.new()
+	for i in 100:
+		moving.sample(.08, Vector3(-.72 if i % 2 else .8, 0., .92))
+	_check(moving.curve.is_empty() and not moving.failure.is_empty(), "moving during rest rejected")
+	for code in [JOY_BUTTON_B, JOY_BUTTON_START, JOY_BUTTON_DPAD_UP, 1e26, INF, NAN, "A", null]:
+		var invalid := Pad.STOCK.duplicate()
+		invalid.gas = code
+		_check(Pad.clean_buttons(invalid).is_empty(), "reserved or malformed gamepad code")
+	for i in 10:
+		pad.set_curve("%016x" % i, calibration.curve)
+	pad.load_settings(pad.buttons, pad.calibration, pad.trigger_zone)
+	_check(pad.calibration.size() == Pad.MAX_MODELS and not pad.calibration.has("%016x" % 0), "bounded calibration records")
+
+
 func _menus() -> void:
 	var menu := _game.get_node("Menu")
 	_axis(JOY_AXIS_LEFT_Y, 0.92)
@@ -198,7 +241,24 @@ func _menus() -> void:
 	_check(_profile.deadzone == previous + 1 and _focus() == "rumble", "slider adjustment")
 	var intensity: int = _profile.rumble
 	await _press([LEFT, DOWN])
-	_check(_profile.rumble == intensity - 1 and _focus() == "gas", "vibration slider")
+	_check(_profile.rumble == intensity - 1 and _focus() == "ControllerSetup", "vibration slider")
+	await _press([A])
+	var editor = _game._options._setup
+	_check(editor and _focus() == "gas", "controller setup initial focus")
+	if not editor:
+		return
+	await _press([A, UP])
+	_check(editor._active == "gas" and editor.pad.buttons.gas == Pad.RT, "voice cannot be assigned")
+	await _press([A])
+	_check(editor._active == "" and editor.pad.buttons.gas == A and editor.pad.buttons.drift == Pad.RT,
+		"menu button captured as a race binding")
+	_check(_profile.pad.buttons.gas == Pad.RT, "draft not yet applied")
+	await _press([RB])
+	_check(editor._tuning.visible, "gamepad calibration tab")
+	await _press([B])
+	_check(not _game._options._setup and _focus() == "ControllerSetup", "return from controller setup")
+	await _press([DOWN])
+	_check(_focus() == "gas", "keyboard follows gamepad controls")
 	await _press([A])
 	var key := InputEventKey.new()
 	key.pressed = true
@@ -224,6 +284,37 @@ func _menus() -> void:
 	_check(paint >= 0 and paint == _profile.paint, "paint swatch")
 	await _press([B])
 	_check(menu._page == "home" and _focus() == "Solo", "garage back")
+
+
+func _tutorial_help() -> void:
+	_game._guide()
+	await process_frame
+	await process_frame
+	await _press([UP, A])
+	_check(has_group("field_guide"), "open field guide from first lesson")
+	await _press([B, RIGHT, A])
+	_check(not _game._tutorial and _focus() == "Solo", "skip tutorial after closing the guide")
+
+
+func _private_entry() -> void:
+	var field := LineEdit.new()
+	field.secret = true
+	field.max_length = 28
+	field.placeholder_text = "Private F- key"
+	field.text = "F-EXAMPLE"
+	_game.get_node("Menu").add_child(field)
+	field.grab_focus()
+	await _press([A])
+	var overlay = _game._gamepad._keyboard
+	_check(overlay and overlay._preview.text == "•".repeat(field.text.length()) + "|", "mask existing private key")
+	await _press([A])
+	_check(overlay._preview.text == "•".repeat(field.text.length() + 1) + "|", "mask new private key input")
+	await _press([B])
+	_check(field.text == "F-EXAMPLE" and field.has_focus(), "cancel private edit")
+	await _press([A, A, START])
+	_check(field.text == "F-EXAMPLEA" and field.secret, "confirm private edit")
+	field.free()
+	_game.get_node("Menu").find_child("Solo", true, false).grab_focus()
 
 
 func _lobby() -> void:
@@ -330,6 +421,20 @@ func _race() -> void:
 	key.echo = true
 	root.push_input(key, true)
 	_check(_horns == 4, "one horn per keyboard press")
+	_profile.pad.assign("horn", Pad.RT)
+	for value in [0., .62, .82, .51, .98, .45, .79]:
+		_axis(JOY_AXIS_TRIGGER_RIGHT, value)
+	_check(_horns == 5, "squeezing a trigger holds the horn edge")
+	_axis(JOY_AXIS_TRIGGER_RIGHT, .15)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, .92)
+	_check(_horns == 6, "releasing a trigger arms the horn")
+	controls.enable(false)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, .0)
+	controls.enable(true)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, .95)
+	_check(_horns == 7, "trigger released during pause")
+	_axis(JOY_AXIS_TRIGGER_RIGHT, .0)
+	_profile.pad.assign("horn", LB)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.85, SECOND)
 	_axis(JOY_AXIS_LEFT_X, 0.01)
 	controls.poll()

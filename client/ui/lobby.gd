@@ -4,11 +4,17 @@ signal back_requested
 signal garage_requested
 signal prepare_requested
 
+const Workshop := preload("res://client/ui/workshop.gd")
+const CupPlan := preload("res://client/game/cup_plan.gd")
+const Guide := preload("res://client/ui/field_guide.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 const ConnectionMeter := preload("res://client/ui/connection.gd")
+const SocialHub := preload("res://client/ui/social_hub.gd")
+const SocialClient := preload("res://client/network/club_client.gd")
+const Chat := preload("res://client/ui/room_chat.gd")
 const Browser := preload("res://client/ui/room_browser.gd")
 const Invites := preload("res://client/ui/room_invites.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
@@ -40,8 +46,10 @@ var _start_button: Button
 var _preparing := false
 var _last: Array[Dictionary] = []
 var _last_circuit := ""
+var report := {}
 var _history: Button
 var _done: Button
+var _report_button: Button
 var _page: Control
 var _page_source: Button
 var _page_revision := -1
@@ -51,10 +59,16 @@ var _vote: Button
 var _cup: Button
 var _garage: Button
 var _practice: Button
+var _edit_track: Button
+var _opening_sheet := false
 var _split: Button
 var _party: LocalParty
 var _browse: Button
 var _invite: Button
+var _friends: Button
+var _room_friends: Button
+var _chat: Button
+var _unread := 0
 
 
 func _ready() -> void:
@@ -96,7 +110,7 @@ func _ready() -> void:
 		add_child(_party)
 		_party.attach(GameSession)
 		_party.changed.connect(_refresh)
-		_party.notice.connect(_notice.bind(true))
+		_party.notice.connect(_local_notice)
 		_split = UI.button("Split screen", _show_party, "Quiet", 48)
 		_split.name = "LocalParty"
 		_split.tooltip_text = "Race online with up to four local drivers on this desktop."
@@ -109,14 +123,23 @@ func _ready() -> void:
 	_vote.name = "Vote"
 	actions.add_child(UI.expand(_rules))
 	actions.add_child(UI.expand(_vote))
+	actions.add_child(UI.button("Guide", func(): Guide.open(self, "join"), "Quiet", 48))
 	%Options.add_child(actions)
+	_connect_actions(actions)
 	_hint = UI.centered(UI.label("", 16, false, UI.SUBTLE))
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	%Options.add_child(_hint)
 	%CrewEditor.canceled.connect(_close_crews)
 	%CrewEditor.saved.connect(_save_crews)
 	_car_button = UI.button("Garage", garage_requested.emit, "Quiet", 49)
-	%Options.add_child(_car_button)
+	var commons := UI.row(8)
+	_room_friends = UI.button("Friends", _show_friends, "Quiet", 49)
+	_chat = UI.button("Chat", _show_chat, "Quiet", 49)
+	for button in [_car_button, _room_friends, _chat]:
+		button.add_theme_font_size_override("font_size", 18)
+		commons.add_child(UI.expand(button))
+	%Options.add_child(commons)
+	_connect_actions(commons)
 	_start_button = UI.button("Start race", GameSession.start_race, "Primary", 59)
 	_start_button.name = "StartRace"
 	%Options.add_child(_start_button)
@@ -124,6 +147,16 @@ func _ready() -> void:
 	%PlayerName.text_submitted.connect(_submit_name)
 	%InviteCode.text_changed.connect(_format_code)
 	%InviteCode.text_submitted.connect(func(_value): _join())
+	var banner := UI.row()
+	var heading: Label = %Entry.get_node("Heading")
+	%Entry.add_child(banner)
+	%Entry.move_child(banner, 0)
+	heading.reparent(banner, false)
+	heading.add_theme_font_size_override("font_size", 28)
+	UI.expand(heading)
+	_friends = UI.button("Friends & clubs", _show_friends, "Quiet", 46)
+	_friends.add_theme_font_size_override("font_size", 18)
+	banner.add_child(_friends)
 	var entry := UI.row()
 	%Entry.add_child(entry)
 	%Entry.move_child(entry, %Create.get_index())
@@ -154,10 +187,13 @@ func _ready() -> void:
 	_practice = UI.button("Practice", GameSession.practice.bind(true), "Quiet", 48)
 	_practice.name = "Practice"
 	_practice.tooltip_text = "Take your own car for a spin with other waiting drivers."
-	for button in [_garage, _practice, _cup]:
-		button.add_theme_font_size_override("font_size", 18)
+	_edit_track = UI.button("Workshop", _build_together, "Quiet", 48)
+	_edit_track.name = "BuildTogether"
+	for button in [_garage, _practice, _cup, _edit_track]:
+		button.add_theme_font_size_override("font_size", 16)
 	views.add_child(UI.expand(_practice))
 	views.add_child(UI.expand(_garage))
+	views.add_child(UI.expand(_edit_track))
 	views.add_child(UI.expand(_cup))
 	%Room.add_child(views)
 	%Room.move_child(views, %RosterScroll.get_index() + 1)
@@ -168,11 +204,16 @@ func _ready() -> void:
 	%Ready.get_parent().move_child(_history, %Ready.get_index())
 	_history.hide()
 	_done = UI.button("Back to room", _hide_history, "Primary")
-	%HistoryRows.get_parent().add_child(_done)
+	var history_actions := UI.row(10)
+	%HistoryRows.get_parent().add_child(history_actions)
+	_report_button = UI.button("Friendship report", _toggle_report, "Quiet")
+	history_actions.add_child(UI.expand(_report_button))
+	history_actions.add_child(UI.expand(_done))
 	%Copy.visible = DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
 	%Copy.pressed.connect(_copy_code)
 	%CopyTimer.timeout.connect(func(): %Copy.text = "Copy")
 
+	GameSession.chat_received.connect(_incoming_chat)
 	GameSession.state_changed.connect(_refresh)
 	GameSession.error_received.connect(_error)
 	GameSession.wave_received.connect(_wave_received)
@@ -193,6 +234,16 @@ func back() -> void:
 		GameSession.leave_room()
 	else:
 		back_requested.emit()
+
+
+# When Adaptive fills the whole row on phones, automatic left/right traversal
+# can jump back to it from Vote and leave Race rules and Garage out of reach.
+func _connect_actions(row: HBoxContainer) -> void:
+	for i in range(1, row.get_child_count()):
+		var previous := row.get_child(i - 1) as Button
+		var next := row.get_child(i) as Button
+		previous.focus_neighbor_right = previous.get_path_to(next)
+		next.focus_neighbor_left = next.get_path_to(previous)
 
 
 func gamepad_default() -> Control:
@@ -220,10 +271,13 @@ func gamepad_cycle(direction: int) -> void:
 		return
 	elif %CrewEditor.visible:
 		%CrewEditor.gamepad_cycle(direction)
-	elif %Room.visible and not _mode.get_node("Next").disabled:
-		_cycle_mode(direction)
 	elif %Room.visible:
-		%RosterScroll.scroll_vertical += direction * 230
+		# Inspect driver pings without changing the crew or resetting a cup.
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus and focus.get_parent() == _mode and not _mode.get_node("Next").disabled:
+			_cycle_mode(direction)
+		else:
+			%RosterScroll.scroll_vertical += direction * 230
 
 
 func _cycle_mode(direction: int) -> void:
@@ -245,6 +299,8 @@ func _show_history() -> void:
 	if _last.is_empty() or not _history.visible:
 		return
 	UI.clear(%HistoryRows)
+	_report_button.visible = not report.is_empty()
+	_report_button.text = "Friendship report"
 	%LastCircuit.text = "Final standings   ·   " + _last_circuit
 	var board := Board.new()
 	%HistoryRows.add_child(board)
@@ -252,6 +308,19 @@ func _show_history() -> void:
 	%Stage.hide()
 	%History.show()
 	_done.grab_focus()
+
+
+func _toggle_report() -> void:
+	if %HistoryRows.get_node_or_null("Friendship"):
+		_show_history()
+		_report_button.grab_focus()
+		return
+	UI.clear(%HistoryRows)
+	%LastCircuit.text = "Friendship report"
+	var sheet := preload("res://client/ui/friendship_report.gd").new()
+	sheet.populate(report)
+	%HistoryRows.add_child(sheet)
+	_report_button.text = "Final standings"
 
 
 func _hide_history() -> void:
@@ -269,10 +338,13 @@ func _pick_event() -> void:
 	var editor := EventPicker.new()
 	editor.current = GameSession.options.get("event", "")
 	editor.shared = GameSession.mode in ["pairs", "trios"]
+	editor.pairs = GameSession.mode == "pairs"
 	editor.couch = _party != null and not _party.guests.is_empty()
 	editor.editable = GameSession.is_host()
 	editor.selected.connect(func(id: String):
 		var options := GameSession.options.duplicate()
+		if options.get("event", "") != id:
+			options.erase("playlist")
 		Events.choose(options, id, GameSession.mode in ["pairs", "trios"])
 		_save_rules(options)
 	)
@@ -282,6 +354,7 @@ func _pick_event() -> void:
 func _edit_rules() -> void:
 	var editor := Picker.new()
 	editor.guided = Crew.guided(GameSession.mode)
+	editor.mode = GameSession.mode
 	editor.set_grid(Crew.cars(GameSession.players).size(), GameSession.players.size())
 	_open_page(editor, _rules)
 	editor.saved.connect(_save_rules)
@@ -289,6 +362,7 @@ func _edit_rules() -> void:
 
 
 func _save_rules(options: Dictionary) -> void:
+	CupPlan.normalize(options)
 	_dismiss_page()
 	if options != GameSession.options:
 		GameSession.set_options(options)
@@ -309,13 +383,28 @@ func _show_cup() -> void:
 func _plan_cup() -> void:
 	var planner := Planner.new()
 	_open_page(planner, _cup)
-	planner.open(GameSession.track_id, GameSession.cup.rounds, GameSession.cup.get("schedule", []), true)
+	planner.open(GameSession.track_id, GameSession.cup.rounds, GameSession.cup.get("schedule", []), true, GameSession.options, GameSession.mode, _party != null and not _party.guests.is_empty())
 	planner.applied.connect(func(order: Array):
 		var next := GameSession.options.duplicate()
-		next.schedule = order
-		next.rounds = planner.order.size()
+		planner.apply_to(next, order)
 		_save_rules(next)
 	)
+
+
+func _build_together() -> void:
+	if GameSession.sheet.is_empty():
+		if not GameSession.is_host() or _opening_sheet:
+			return
+		# Never send a private draft when opening a room. Start from the
+		# already shared track or a built-in loop until the host chooses.
+		_opening_sheet = true
+		_edit_track.disabled = true
+		var starter := GameSession.track_id if Data.Blueprint.custom(GameSession.track_id) else Data.Blueprint.new().code()
+		GameSession.edit_sheet("open", starter, 0)
+		return
+	var page := Workshop.new()
+	page.live = true
+	_open_page(page, _edit_track)
 
 
 func _show_garage() -> void:
@@ -346,6 +435,8 @@ func _open_page(page: Control, source: Button) -> void:
 func _dismiss_page() -> void:
 	if not _page:
 		return
+	if _page is SocialHub:
+		social_notice()
 	_page.hide()
 	_page.queue_free()
 	_page = null
@@ -382,7 +473,7 @@ func _open_crews() -> void:
 		return
 	%Stage.hide()
 	%CrewEditor.open(_seats, GameSession.mode, GameSession.revision, GameSession.is_host(),
-		GameSession.options.get("event", "") == "relay")
+		GameSession.options.get("event", "") == "relay", GameSession.options.get("event", "") == "double", GameSession.options.mods)
 	%CrewEditor.gamepad_default().grab_focus()
 
 
@@ -412,12 +503,13 @@ func _ping(ms: int) -> void:
 func _process(_delta: float) -> void:
 	var keyboard := DisplayServer.virtual_keyboard_get_height()
 	var focus := get_viewport().gui_get_focus_owner()
+	var stage: Control = _page if _page else %Stage
 	if keyboard <= 0 or focus is not LineEdit:
-		%Stage.position.y = 0.0
+		stage.position.y = 0.0
 		return
-	var bottom: float = focus.get_global_rect().end.y - %Stage.position.y
+	var bottom: float = focus.get_global_rect().end.y - stage.position.y
 	var available := size.y * (1.0 - float(keyboard) / get_window().size.y)
-	%Stage.position.y = minf(0, available - bottom - 12)
+	stage.position.y = minf(0, available - bottom - 12)
 
 
 func _format_code(text: String) -> void:
@@ -459,6 +551,51 @@ func preparing(active: bool) -> void:
 
 func is_preparing() -> bool:
 	return _preparing
+
+
+func _show_friends() -> void:
+	var entry := GameSession.state == "idle"
+	if entry and not _select_server():
+		return
+	var page := SocialHub.new()
+	page.suggested_name = %PlayerName.text
+	page.join_requested.connect(_join_friend)
+	_open_page(page, _friends if entry else _room_friends)
+
+
+func _join_friend(code: String) -> void:
+	if GameSession.state == "in_room":
+		if _party and not _party.guests.is_empty():
+			_page._status.text = "Remove local guests under Split screen before switching rooms."
+			return
+		_dismiss_page()
+		GameSession.leave_room()
+	if GameSession.state == "idle":
+		if %PlayerName.text.strip_edges().is_empty() and SocialClient.signed_in():
+			%PlayerName.text = SocialClient.profile.name
+		receive_invite(code, true)
+
+
+func _show_chat() -> void:
+	_unread = 0
+	_chat.text = "Chat"
+	_open_page(Chat.new(), _chat)
+
+
+func _incoming_chat() -> void:
+	if _page is not Chat:
+		_unread = mini(50, _unread + 1)
+		_chat.text = "Chat · %d" % _unread
+
+
+func social_notice() -> void:
+	var waiting := false
+	if SocialClient.signed_in():
+		var data := SocialClient.profile
+		waiting = not data.requests.is_empty() or data.friends.any(func(f):
+			return f.has("code") and f.code != GameSession.room_code)
+	_friends.text = "Friends  •" if waiting else "Friends & clubs"
+	_room_friends.text = "Friends  •" if waiting else "Friends"
 
 
 func _directory() -> void:
@@ -520,7 +657,22 @@ func _notice(message: String, is_error := false) -> void:
 		%Status.remove_theme_color_override("font_color")
 
 
+func _local_notice(message: String) -> void:
+	# A local guest can own host actions after P1 reconnects.
+	if _page is Workshop:
+		_page._notice(message)
+	elif _opening_sheet:
+		_error(message)
+	else:
+		_notice(message, true)
+
+
 func _error(message: String) -> void:
+	if _opening_sheet:
+		_opening_sheet = false
+		_refresh()
+	if _page is Workshop and GameSession.state == "in_room":
+		return # Live editor displays the rejection without losing the draft.
 	_dismiss_page()
 	_notice(message, true)
 
@@ -529,8 +681,10 @@ func _refresh() -> void:
 	var connecting := GameSession.state == "connecting"
 	var reconnecting := GameSession.state == "reconnecting"
 	if GameSession.state == "idle":
+		_opening_sheet = false
 		_last.clear()
 		_last_circuit = ""
+		report = {}
 	_history.visible = not _last.is_empty() and GameSession.phase == "lobby"
 	if %History.visible and not _history.visible:
 		_hide_history()
@@ -546,6 +700,13 @@ func _refresh() -> void:
 	%Create.disabled = connecting
 	%Join.disabled = connecting
 	_browse.disabled = connecting
+	_friends.disabled = connecting
+	_room_friends.disabled = reconnecting or _preparing
+	_chat.disabled = reconnecting or _preparing
+	if GameSession.state == "idle":
+		_unread = 0
+		_chat.text = "Chat"
+	social_notice()
 	_invite.disabled = reconnecting or _preparing
 	_invite.text = "Public" if GameSession.listed else "Invite"
 	_invite.tooltip_text = "Share a QR code, list this room or save your rules."
@@ -592,6 +753,12 @@ func _refresh() -> void:
 	if _preparing:
 		%Ready.text = "Loading…"
 	_refresh_page()
+	if _opening_sheet and not GameSession.is_host():
+		_opening_sheet = false
+	if _opening_sheet and GameSession.sheet:
+		_opening_sheet = false
+		if not _page and GameSession.phase == "lobby" and not _preparing:
+			_build_together()
 
 
 func _refresh_setup(reconnecting: bool, car_count: int) -> void:
@@ -625,6 +792,10 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	_vote.disabled = not editable
 	_garage.disabled = not editable
 	_practice.disabled = not editable or players.any(func(p): return p.id == GameSession.player_id and p.ready)
+	_edit_track.disabled = _practice.disabled or GameSession.spectating or (GameSession.sheet.is_empty() and (not host or _opening_sheet))
+	_edit_track.text = "Edit map" if GameSession.sheet else "Workshop"
+	_edit_track.theme_type_variation = "Primary" if GameSession.sheet else "Quiet"
+	_edit_track.tooltip_text = "Edit a shared circuit, then test it in Practice. The host opens the editor first."
 	_cup.visible = GameSession.cup.rounds > 1 or host
 	_cup.disabled = not editable
 	_cup.text = "Plan GP" if GameSession.cup.rounds == 1 else "GP   %d / %d" % [GameSession.cup.round, GameSession.cup.rounds]
@@ -650,8 +821,18 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 		_hint.text = "Race without catch-up assists."
 	if Crew.guided(GameSession.mode):
 		_hint.text = "Driver sees a sliver. Guides call turns." if players.size() > 1 else "Invite a navigator to start."
+	elif GameSession.options.mods & Rules.SUPPORT:
+		_hint.text = "Captain drives. Teammates control the camera." if GameSession.options.mods & Rules.BACKSEAT else "Captain drives. Teammates shift, cool and repair."
 	elif event_id == "relay":
 		_hint.text = "Pass the wheel every two rings."
+	elif event_id == "double":
+		_hint.text = "Captain steers the front. Partner steers the rear."
+	elif event_id == "journey":
+		_hint.text = "Vehicle damage carries through the series."
+	elif event_id == "kiri":
+		_hint.text = "The grid will switch to angkots for this race."
+	elif event_id == "convoy":
+		_hint.text = "Car 1 takes the truck. Even cars attack."
 	elif event_id == "seek":
 		_hint.text = "Tiny cars. Hide on separate screens."
 	elif event_id == "arena":
@@ -668,17 +849,29 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	_car_button.disabled = not editable
 	var ready := players.all(func(p): return p.ready and p.online)
 	var enough := players.size() >= 2 or (rivals > 0 and not Crew.guided(GameSession.mode))
+	var leg := int(GameSession.cup.round)
+	var needs_pairs := CupPlan.includes_event(GameSession.options, "double", leg)
+	var needs_relay := CupPlan.includes_event(GameSession.options, "relay", leg)
+	var rival_rule := CupPlan.needs_rival(GameSession.options, leg)
 	var missing_action := "Invite or add bots"
-	if Crew.guided(GameSession.mode) and players.size() < 2:
+	if GameSession.options.mods & Rules.TELEPHONE and (players.size() < 3 or players.size() % 3 != 0):
+		enough = false
+		missing_action = "Complete the trios"
+		_hint.text = "Broken Telephone needs three human players per car."
+	elif Crew.guided(GameSession.mode) and players.size() < 2:
 		missing_action = "Invite a navigator"
-	elif players.size() < 2 and (event_id == "relay" or Rules.needs_crew(GameSession.options)):
+	elif needs_pairs and (players.size() < 2 or players.size() % 2 != 0):
 		enough = false
 		missing_action = "Invite a teammate"
-		_hint.text = "Invite a teammate to share the car. Bots drive their own cars."
-	elif Events.needs_rivals(event_id, GameSession.options.mods) and entries < 2:
+		_hint.text = "Double Trouble needs two drivers per car. Invite one more."
+	elif players.size() < 2 and (needs_relay or Rules.needs_crew(GameSession.options)):
+		enough = false
+		missing_action = "Invite a teammate"
+		_hint.text = "Relay Race needs a teammate. Invite one more driver." if needs_relay else "Invite a teammate to share the car. Bots drive their own cars."
+	elif rival_rule != "" and entries < 2:
 		enough = false
 		missing_action = "Add a rival"
-		_hint.text = "%s needs two cars. Add a bot in Race rules." % Events.rival_requirement(event_id, GameSession.options.mods)
+		_hint.text = "%s needs two cars. Add a bot in Race rules." % rival_rule
 	_start_button.disabled = not editable or not host or not enough or not ready
 	if not host:
 		_start_button.text = "Waiting for host"

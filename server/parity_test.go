@@ -82,7 +82,7 @@ func TestGodotParity(t *testing.T) {
 			float64(b.contacts), float64(b.victims), float64(b.victimTicks) * dt,
 			float64(b.dirt), float64(b.draft), float64(b.Tune), b.Temp, b.Wear, b.Heat,
 			float64(b.Flat), float64(b.Lost), b.Pull, b.Roll, float64(b.Pit), float64(b.Slime),
-			float64(b.Streak), float64(b.Narrow)}
+			float64(b.Streak), float64(b.Narrow), b.Fuel, float64(b.Burst), float64(b.Tow), float64(b.Towing)}
 		want = append(want, b.Debris[:]...)
 		want = append(want, b.Trail[:]...)
 		if len(samples[id]) <= i || len(samples[id][i]) != len(want) {
@@ -289,7 +289,44 @@ func TestGodotParity(t *testing.T) {
 		}
 	}
 	verifyMechanics(check)
+	verifyConditions(check)
 	t.Logf("compared %d samples, largest absolute difference %.9f", checked, maxError)
+}
+
+func verifyConditions(check func(string, int, body)) {
+	index := 0
+	for _, id := range []string{"becak", "grt", "oleng"} {
+		for patch := dryPatch; patch <= sandPatch; patch++ {
+			b := body{mods: crosswinds | fuelStops | fastBlowouts, patch: patch, vel: vec{9, -31}, timeline: 4 << 3}
+			b.Fuel, b.Burst = .12, 116
+			if patch%2 == 1 {
+				b.vel.x = -9
+			}
+			for tick := range 120 {
+				if tick >= 60 {
+					b.mods |= stormForce
+				}
+				b.elapsed = 1020 + tick
+				b.drive(cars[id], controls{throttle: .85, steer: .37, handbrake: tick < 8})
+				switch tick {
+				case 3, 9, 35, 89, 119:
+					check("conditions", index, b)
+					index++
+				}
+			}
+		}
+	}
+	track := tracks[defaultTrack]
+	b := body{mods: fuelStops | fastBlowouts, pos: vec{track.HalfWidth + .75, 0}, vel: vec{0, -.19}}
+	b.Flat, b.Burst = 3, 120
+	for tick := range pitTicks {
+		b.drive(cars["grt"], controls{handbrake: true})
+		b.surface(track, track.nearest(b.pos))
+		if tick >= pitTicks-2 {
+			check("conditions", index, b)
+			index++
+		}
+	}
 }
 
 // Cover the full gearbox × countersteer × suspension matrix, then each

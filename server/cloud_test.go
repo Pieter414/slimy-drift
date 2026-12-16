@@ -70,7 +70,7 @@ func TestCloudClubs(t *testing.T) {
 	c := newCloud(t.TempDir(), 3)
 	one := c.apply(cloudCommand{Op: "create", Save: fakeSave("confidential save")})
 	two := c.apply(cloudCommand{Op: "create", Save: fakeSave("not on the scoreboard")})
-	times := map[string]int{"tide_ice7_1234cdef_2": 143550}
+	times := map[string]int{"tide_ice8_1234cdef_2": 143550}
 	club := c.apply(cloudCommand{Op: "new_board", Key: one.Key, Name: "Arc", Times: times})
 	if !club.Owner || len(club.Invite) != 28 || len(club.Members) != 1 || !club.Members[0].Self {
 		t.Fatal("club creation", club.Error)
@@ -93,11 +93,11 @@ func TestCloudClubs(t *testing.T) {
 	if len(c.apply(publish).Members) != 2 || len(c.apply(publish).Members) != 2 {
 		t.Fatal("duplicate posts")
 	}
-	publish.Times = map[string]int{"tide_ice7_1234cdef_2": 720001}
+	publish.Times = map[string]int{"tide_ice8_1234cdef_2": 720001}
 	if c.apply(publish).Error != "invalid" {
 		t.Fatal("unbounded record")
 	}
-	publish.Times = map[string]int{"tide_ice6_1234cdef_2": 160000}
+	publish.Times = map[string]int{"tide_ice7_1234cdef_2": 160000}
 	if c.apply(publish).Error != "invalid" {
 		t.Fatal("obsolete record")
 	}
@@ -134,10 +134,10 @@ func TestCloudPostsPreserveBestsUntilRemoval(t *testing.T) {
 		}
 		t.Fatal("posted driver missing")
 	}
-	const lap = "tide_ice7_01234567_1"
-	const longer = "tide_ice7_01234567_2"
-	const second = "bali_ice7_76543210_1"
-	const revised = "tide_ice7_cdef1234_1"
+	const lap = "tide_ice8_01234567_1"
+	const longer = "tide_ice8_01234567_2"
+	const second = "bali_ice8_76543210_1"
+	const revised = "tide_ice8_cdef1234_1"
 	first := map[string]int{lap: 90111, longer: 190000}
 	post("Guest", first, first)
 	post("New name", nil, first)
@@ -156,7 +156,7 @@ func TestCloudBoardRecordLimits(t *testing.T) {
 	full := make(map[string]int)
 	for id := range tracks {
 		for laps := 1; laps <= 5; laps++ {
-			full[fmt.Sprintf("%s_ice7_12345678_%d", id, laps)] = laps * lapTimeMS
+			full[fmt.Sprintf("%s_ice8_12345678_%d", id, laps)] = laps * lapTimeMS
 		}
 	}
 	if len(full) != maxMemberTimes {
@@ -179,12 +179,12 @@ func TestCloudBoardRecordLimits(t *testing.T) {
 	if err != nil || len(reply.Members) != maxClub || len(raw) > 256*1024 {
 		t.Fatal("full board exceeds disk or response limits")
 	}
-	cmd.Times = map[string]int{"tide_ice7_11111111_2": 124111, "tide_ice7_22222222_2": 151000}
+	cmd.Times = map[string]int{"tide_ice8_11111111_2": 124111, "tide_ice8_22222222_2": 151000}
 	if result := c.apply(cmd); result.Error != "invalid" {
 		t.Fatal("ambiguous layout accepted")
 	}
 	// A layout update in a full board still occupies just one slot.
-	cmd.Times = map[string]int{"tide_ice7_11111111_2": 124111}
+	cmd.Times = map[string]int{"tide_ice8_11111111_2": 124111}
 	if result := c.apply(cmd); result.Error != "" {
 		t.Fatal("slot replacement failed", result.Error)
 	}

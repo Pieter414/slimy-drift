@@ -1,5 +1,5 @@
 extends RefCounted
-## Protocol v7. Options travel with a race, never with the car catalog.
+## Protocol v8. Options travel with a race, never with the car catalog.
 const ICE := 1
 const GRAVITY := 2
 const BUMPER := 4
@@ -29,16 +29,42 @@ const DOUBLE_BACK := 1 << 25
 const ARCADE := 1 << 26
 const HARDCORE := 1 << 27
 const DAMAGE_MASK := ARCADE | HARDCORE
-const MODIFIER_MASK := ARCADE - 1
+const FLOOD := 1 << 28
+const MUD := 1 << 29
+const SAND := 1 << 30
+const WIND := 1 << 31
+const BREAKAWAY := 1 << 32
+const FUEL := 1 << 33
+const TOW := 1 << 34
+const BLOWOUT := 1 << 35
+const NIGHT := 1 << 36
+const TRUST := 1 << 37
+const TELEPHONE := 1 << 38
+const MECHANIC := 1 << 39
+const BACKSEAT := 1 << 40
+const DIRECTOR := 1 << 41
+const SUPPORT := MECHANIC | BACKSEAT
+# Internal transient forces, deliberately outside MODIFIER_MASK.
+const STORM_FORCE := 1 << 42
+const QUAKE_FORCE := 1 << 43
+const BRIDGE_FORCE := 1 << 44
+const HERD_FORCE := 1 << 45
+const TRAFFIC_FORCE := 1 << 46
+const FRIDGE_FORCE := 1 << 47
+const CREW_EXTRAS := TRUST | TELEPHONE | MECHANIC | BACKSEAT
+const SURFACES := FLOOD | MUD | SAND
+const MODIFIER_MASK := ((DIRECTOR << 1) - 1) & ~DAMAGE_MASK
 const MAX_MODS := HARDCORE | MODIFIER_MASK
 # Count vehicles after grouping shared seats. Keep in sync with server/options.go.
 const RIVAL_MODS := (BUMPER | DEATH | SHARED_FATE | GROWING | EXPLOSIVE_HORN |
-	MUSICAL_CARS | MAGNET | REPULSION | INVISIBLE | SLIME | CARGO)
+	MUSICAL_CARS | MAGNET | REPULSION | INVISIBLE | SLIME | CARGO | TOW)
+const PADS := DAMAGE_MASK | FUEL | BLOWOUT
 const DAMAGE_LEVELS := ["Cosmetic", "Arcade", "Hardcore"]
 const CAR_LIMITS := {
+	"burst": 120, "tow": 29, "towing": 240,
 	"tune": 53, "flat": 4, "lost": 4, "pit": 120, "slime": 150, "streak": 1 << 30, "narrow": 4,
 }
-const CAR_FLOATS := {"roll": TAU, "pull": 0.18, "temp": 100.0, "wear": 100.0, "heat": 100.0}
+const CAR_FLOATS := {"fuel": 100.0, "roll": TAU, "pull": 0.18, "temp": 100.0, "wear": 100.0, "heat": 100.0}
 const DIRT_TICKS := 150
 const DRAFT_TICKS := 90
 const BLAST_COOLDOWN := 300
@@ -54,7 +80,16 @@ const TITLES := [
 	"Earthquake", "Magnet Cars", "Repulsion", "Invisible Rivals",
 	"Slippery Slime", "Bouncy Suspension", "Shrinking Road", "Fog of War",
 	"Loose Cargo", "Double Back",
+	"Flooded Lanes", "Mud Bath", "Sand Trap", "Crosswinds",
+	"Breakaway Road", "Fuel Stops", "Tow Rescue", "Blowouts",
+	"Night Shift", "Trust Fall", "Broken Telephone", "Remote Mechanic",
+	"Backseat Camera", "Race Director",
 ]
+
+
+## Bits 26 and 27 belong to damage in earlier replays.
+static func flag(index: int) -> int:
+	return 1 << (index if index < 26 else index + 2)
 
 
 static func valid_mods(mods: int) -> bool:
@@ -62,11 +97,42 @@ static func valid_mods(mods: int) -> bool:
 
 
 static func minimum_laps(options: Dictionary) -> int:
+	var playlist: Array = options.get("playlist", [])
+	if options.get("event") in ["haunted", "sabotage"] or "haunted" in playlist or "sabotage" in playlist:
+		return 2
 	return 2 if options.get("swap", false) or (int(options.get("mods", 0)) & (MUSICAL_CARS | SHRINKING | DOUBLE_BACK)) else 1
 
 
+static func crew_block(mode: String) -> int:
+	match mode:
+		"pairs", "trios": return TELEPHONE
+		"guided3": return BLIND_DRIVER | (CREW_EXTRAS & ~TELEPHONE)
+	return BLIND_DRIVER | CREW_EXTRAS
+
+
+static func valid_roles(mods: int, swap: bool) -> bool:
+	var role := mods & CREW_EXTRAS
+	return not role or (not swap and not (role & (role - 1)) and not (mods & BLIND_DRIVER)
+		and (role != MECHANIC or (mods & DAMAGE_MASK)))
+
+
+static func support_role(mods: int, id: int, captain: int, members: Array) -> String:
+	if mods & SUPPORT:
+		if id == captain:
+			return "Driver"
+		return "Mechanic" if mods & MECHANIC else "Camera"
+	if mods & TELEPHONE:
+		if id == captain:
+			return "Blind driver"
+		var others := members.duplicate()
+		others.erase(captain)
+		others.sort()
+		return "Messenger" if not others.is_empty() and id == others[0] else "Navigator"
+	return ""
+
+
 static func needs_crew(options: Dictionary) -> bool:
-	return options.get("swap", false) or bool(int(options.get("mods", 0)) & BLIND_DRIVER)
+	return options.get("swap", false) or bool(int(options.get("mods", 0)) & (BLIND_DRIVER | CREW_EXTRAS))
 
 
 static func damage_level(mods: int) -> int:
@@ -107,7 +173,7 @@ static func gear_label(state: Dictionary, gear: int) -> String:
 static func names(mods: int) -> PackedStringArray:
 	var result := PackedStringArray()
 	for i in TITLES.size():
-		if mods & (1 << i):
+		if mods & flag(i):
 			result.append(TITLES[i])
 	if mods & DAMAGE_MASK:
 		result.append(DAMAGE_LEVELS[damage_level(mods)] + " damage")
@@ -121,6 +187,12 @@ static func valid_state(car: Dictionary, tick: int) -> bool:
 		var value: Variant = car.get(key, 0)
 		var limit := DIRT_TICKS if key == "dirt" else (DRAFT_TICKS if key == "draft" else tick)
 		if not (value is float or value is int) or not is_finite(value) or value < 0 or value > limit or value != int(value):
+			return false
+		car[key] = int(value)
+	for key in ["view", "cool", "service"]:
+		var value: Variant = car.get(key, 0)
+		var limit: int = {"view": 2, "cool": 480, "service": 1200}[key]
+		if not _number(value, -1 if key == "view" else 0, limit) or value != int(value):
 			return false
 		car[key] = int(value)
 	for key in CAR_LIMITS:
@@ -164,6 +236,8 @@ static func _valid_prop(item: Variant, solid: bool) -> bool:
 
 
 static func sync_vehicle(shown: Dictionary, car: Dictionary) -> void:
+	for key in ["view", "cool", "service"]:
+		shown[key] = int(car.get(key, 0))
 	for key in CAR_LIMITS:
 		shown[key] = int(car.get(key, 0))
 	for key in CAR_FLOATS:
@@ -200,7 +274,9 @@ static func status(state: Dictionary, tick: int, mods: int, platform := false) -
 	if state.get("finish_ms", 0) != 0 or tick < 540:
 		return ""
 	var elapsed := tick - 540
-	if mods & DAMAGE_MASK and state.get("pit", 0) > 0:
+	if mods & PADS and state.get("pit", 0) > 0:
+		if mods & FUEL:
+			return "Tank full!" if state.pit >= 120 else "Service  %.1fs" % ((120 - state.pit) / 60.0)
 		return "Repaired!" if state.pit >= 120 else "Repairing  %.1fs" % ((120 - state.pit) / 60.0)
 	if mods & RANDOM_STEERING:
 		var until := steering_clock(tick - 540)
@@ -215,7 +291,13 @@ static func status(state: Dictionary, tick: int, mods: int, platform := false) -
 		return "Listen for rivals!"
 	if state.get("slime", 0):
 		return "Slime  %.1fs" % (state.slime / 60.0)
-	if mods & DAMAGE_MASK:
+	if mods & FUEL and state.get("fuel", 100.0) <= 15.0 and elapsed % 240 < 110:
+		return "Reserve! Stop at a pad" if state.fuel <= 0.0 else "Fuel low! Stop at a pad"
+	if state.get("tow", 0):
+		return "Tow line  %.1fs" % (state.towing / 60.0)
+	if mods & BLOWOUT and 75 < state.get("burst", 0) and not state.get("flat", 0):
+		return "Blowout risk! Lift off"
+	if mods & (DAMAGE_MASK | BLOWOUT):
 		if float(state.get("heat", 0.0)) >= 85.0:
 			return "Too hot!  Lift off"
 		if state.get("lost", 0) or state.get("flat", 0):

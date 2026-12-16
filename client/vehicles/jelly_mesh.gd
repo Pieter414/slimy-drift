@@ -1,4 +1,4 @@
-extends "res://client/vehicles/mesh_builder.gd"
+extends "res://client/vehicles/jelly_hats.gd"
 ## Part IDs in the mesh drive the deforming jelly shader. The face and arms
 ## follow the same stretch and bend field as the soft body.
 
@@ -13,12 +13,6 @@ const HAND := Color(1, 1, 1, 5)
 const DROPLET := Color(1, 1, 1, 6)
 const SHINE := Color(1, 1, 0.91, 7)
 const SPARKLE := Color(1, 1, 0.95, 8)
-const IVORY := Color(1.0, 0.955, 0.785, 9)
-const NAVY := Color(.09, .122, .236, 9)
-const GOLD := Color(1., .671, .111, 9)
-const ORANGE := Color(1., .333, .149, 9)
-const CYAN := Color(.166, .95, 1., 9)
-const ROSE := Color(1., .14, .35, 9)
 
 
 func make(model: String, style := 0) -> ArrayMesh:
@@ -481,6 +475,8 @@ func _crown(model: String) -> void:
 				face([start, end, p + Vector3.UP * .282], Vector3.BACK * s, IVORY)
 				box(p + Vector3(0, -.014, s * .18), Vector3(.521, .019, .021), CYAN)
 		_:
+			if extra_hat(model):
+				return
 			oval(
 				Vector3(0.177, 0.797, -0.04),
 				Vector3(0.066, 0.086, 0.06),

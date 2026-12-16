@@ -42,7 +42,7 @@ func _run() -> void:
 
 
 func _mask_and_clock() -> void:
-	_check(Rules.names(65535).size() == 16 and Rules.names(Rules.MODIFIER_MASK).size() == 26
+	_check(Rules.names(65535).size() == 16 and Rules.names(Rules.MODIFIER_MASK).size() == 40
 		and Rules.valid_mods(Rules.MAX_MODS) and not Rules.valid_mods(Rules.DAMAGE_MASK), "modifier mask & damage")
 	for bad in [{"dirt": 151}, {"draft": -1}, {"blast_tick": 901}, {"dirt": 1.5}, {"blast_tick": true}]:
 		_check(not Rules.valid_state(bad, 900), "reject invalid charge or cooldown")
@@ -178,7 +178,7 @@ func _picker() -> void:
 	picker.open(Rules.DEFAULT, false)
 	picker._show_page(1)
 	await process_frame
-	_check(picker._cards.size() == 26 and picker._cards[13].disabled, "offline can't blind a shared screen")
+	_check(picker._cards.size() == 40 and picker._cards[13].disabled, "offline can't blind a shared screen")
 	for i in 20:
 		picker._shuffle()
 		_check((picker._draft.mods & Rules.BLIND_DRIVER) == 0, "offline roll excludes Blind Driver")
@@ -188,14 +188,15 @@ func _picker() -> void:
 	_check(picker._page == 1 and not picker._cards[13].disabled, "shared rooms can edit Blind Driver")
 	_check(picker.get_child(0).size.y <= 720 and picker.get_child(0).size.x <= 1152, "phone-sized rule editor")
 	_check(picker._cards.filter(func(card): return card.visible).size() == 8, "one page at a time")
-	picker._show_page(3)
+	picker._show_page(Picker.DAMAGE_PAGE)
 	picker._set_damage(2)
 	await process_frame
 	_check(picker.get_child(0).size.y <= 720 and picker.get_child(0).size.x <= 1152, "phone-sized damage editor")
 	_check(picker._draft.mods & Rules.HARDCORE and picker._damage.visible, "damage selectable")
 	picker._shuffle()
 	_check(Rules.damage_level(picker._draft.mods) == 2 and Rules.valid_mods(picker._draft.mods), "shuffle keeps damage")
-	picker._cards[25].grab_focus()
+	picker._show_page(4)
+	picker._cards[39].grab_focus()
 	picker.gamepad_cycle(1)
 	_check(picker._page == 0 and root.gui_get_focus_owner() == picker._cards[0], "gamepad wraps to first page")
 	picker.set_grid(1, 1)

@@ -32,6 +32,7 @@ func _run() -> void:
 	_scaling()
 	_mirror()
 	_fleet()
+	_memory_pressure()
 	await _background()
 	await _cancel_generation()
 	for error in _errors:
@@ -57,6 +58,29 @@ func _scaling() -> void:
 	for i in 120:
 		scaler.sample(1. / 60.)
 	_check(is_equal_approx(scaler.scale, .70), "Handheld resolution did not recover gradually")
+	scaler.reset(.8, 60, true)
+	for i in 72:
+		scaler.sample(1. / 30. if i % 3 == 0 else 1. / 120.)
+	_check(is_equal_approx(scaler.scale, .70), "Unsteady 60 fps average hid persistent missed frames")
+
+
+func _memory_pressure() -> void:
+	var cache := Cache.new()
+	cache.compact = true
+	root.add_child(cache)
+	_check(cache._models.size() <= 4, "Pocket garage loaded all stock meshes at idle")
+	var car := Vehicle.new()
+	root.add_child(car)
+	car.setup("grt", Color.BLUE)
+	Vehicle.prepare_meshes("bison")
+	Vehicle.release_except(["grt"])
+	_check(not Vehicle.mesh_ready("bison") and Vehicle.mesh_ready("grt"), "Unused car retained")
+	cache.notification(Node.NOTIFICATION_OS_MEMORY_WARNING)
+	_check(not Vehicle.mesh_ready("grt") and car._body.mesh != null, "Pressure lost active vehicle or did not trim cache")
+	_check(cache._pressure, "Idle requests continued after low-memory warning")
+	car.animate(1. / 60., 18., .1, 0., 0., false)
+	car.free()
+	cache.free()
 
 
 func _mirror() -> void:

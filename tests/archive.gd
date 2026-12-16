@@ -76,9 +76,20 @@ func _run() -> void:
 	p.share_license = true
 	p.voice_mode = 2
 	p.touch_layouts = {"1": {"stick": [0, 8.0, 1.0, 110]}}
+	p.pad.assign("gas", JOY_BUTTON_A)
+	p.pad.trigger_zone = 13
+	p.pad.set_curve("ab123defacabc123", [.1, -.9, .9, .1, .97, .04, .94])
 	p._saved.set_value("driver", "server", "private.example")
 	p._saved.set_value("private", "session", "private-secret")
 	p.circuits.append(Plan.new().code())
+	var custom := Plan.new()
+	custom.timeline = 0x88d1
+	custom.set_marker(0, 33) # A tunnel with blossoms.
+	var extended := custom.code()
+	p.circuits.append(extended)
+	p.draft = extended
+	p.certified = extended
+	p.record_result(extended, 1, 54321)
 	p.track = p.circuits[0]
 	var circuit: String = p.track
 	p.record_result(circuit, 1, 10000)
@@ -92,8 +103,18 @@ func _run() -> void:
 	var source := Archive.collect(p)
 	var bytes := Archive.pack(source)
 	var txt := bytes.get_string_from_utf8()
+	_check(not txt.contains("ab123defacabc123") and not txt.contains("calibration"), "hardware stays local")
 	_check(not txt.contains("voice_mode") and not txt.contains("share_license") and not txt.contains("private"), "privacy")
 	var got := Archive.read(p, bytes)
+	_check(got.pad.gas == JOY_BUTTON_A and got.trigger_zone == 13, "controller bindings")
+	var legacy := source.duplicate(true)
+	legacy.erase("pad")
+	legacy.erase("trigger_zone")
+	_check(Archive.read(p, Archive.pack(legacy)).pad == p.pad.buttons, "keep bindings on old backup")
+	for code in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_START, JOY_BUTTON_B, JOY_BUTTON_X, .1, "A", 255]:
+		var invalid := source.duplicate(true)
+		invalid.pad.gas = code
+		_check(Archive.read(p, Archive.pack(invalid)).is_empty(), "controller conflict or reserved input")
 	_check(not got.is_empty() and got.name == p.driver_name and got.totals.wins == 1, "round trip")
 	_check(Transfer.parse_code(Transfer.code(bytes)) == bytes, "clipboard encoding")
 	for key in [KEY_NONE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ESCAPE, KEY_UNKNOWN, KEY_MASK_CTRL | KEY_V]:
@@ -103,7 +124,7 @@ func _run() -> void:
 	for mutation in [{"settings": {"voice_mode": 2}}, {"keys": {}},
 			{"keys": source.keys.merged({"talk": source.keys.gas}, true)}, {"touch": {"k": []}},
 			{"history": [{}]}, {"circuits": ["bad"]}, {"times": {}}, {"name": "x\ny"},
-			{"totals": {"races": -1}}, {"styles": {"grt": 1 << 52}}]:
+			{"totals": {"races": -1}}, {"styles": {"grt": Archive.Style.MAX_STYLE + 1}}]:
 		_check(Archive.read(p, Archive.pack(source.merged(mutation, true))).is_empty(), "rejected malformed backup")
 	var bad := bytes.duplicate()
 	bad[-1] ^= 1
@@ -114,6 +135,8 @@ func _run() -> void:
 	p.share_license = false
 	p.career = Archive.Book.new()
 	p.circuits.clear()
+	p.draft = ""
+	p.certified = ""
 	p.track = "tide"
 	p.championships.clear()
 	for section in Archive.SECTIONS:
@@ -122,6 +145,8 @@ func _run() -> void:
 	_check(p.track.begins_with("SD6") and p.career.history.size() == 1 and p.style == 1, "workshop, career and style")
 	_check(p.best_time("tide", 3) == 254321 and p.championships.has(1) and p.touch_layouts.has("1"), "best time, cups and controls")
 	_check(not p.share_license and not p.voice_mode and p._saved.get_value("driver", "server") == "private.example", "device preferences")
+	_check(extended in p.circuits and p.draft == extended and p.certified == extended
+		and p.best_time(extended, 1) == 54321, "SD8 forecast, markers and shortened record keys")
 	_check(p.best_time(circuit, 1) == 10000 and p.best_time(circuit, 1, true) == 11000
 		and p.best_time(circuit, 1, false, true) == 12000, "transferred Workshop records")
 	if FileAccess.file_exists(path):

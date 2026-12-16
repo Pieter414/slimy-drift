@@ -369,7 +369,7 @@ func _share(exporting: bool) -> void:
 
 func _export_file() -> void:
 	if _mode == EXPORT and _tape:
-		var name := "slimmy-%s-%s.sdr" % [_tape.track.id, _entries[_index].stamp]
+		var name := "slimmy-%s-%s.sdr" % [Data.storage_key(_tape.track.id), _entries[_index].stamp]
 		_transfer.export_file(_tape.encode(), name)
 
 

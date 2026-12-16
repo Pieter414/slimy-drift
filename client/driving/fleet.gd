@@ -10,10 +10,20 @@ const Events := preload("res://client/driving/events.gd")
 const EventStage := preload("res://client/world/event_stage.gd")
 var _stage: EventStage
 var _platform := false
+var _twin := false
 const RuleFX := preload("res://client/driving/rule_fx.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Circuit := preload("res://client/world/circuit.gd")
 const RoadSurface := preload("res://client/driving/road_surface.gd")
+const Patches := preload("res://client/driving/surface.gd")
+const SurfaceEffects := preload("res://client/world/surface_effects.gd")
+const RoadLight := preload("res://client/vehicles/road_light.gd")
+var _lighting := RoadLight.new()
+const DisasterStage := preload("res://client/world/disaster_stage.gd")
+var _disasters: DisasterStage
+var _patches: SurfaceEffects
+var _tunnels := PackedByteArray()
+var _verge := 0.
 const CORNERS := [Vector2(-.86, -1.35), Vector2(.86, -1.35), Vector2(-.86, 1.35), Vector2(.86, 1.35)]
 const CENTER_HEIGHT := 0.72
 
@@ -40,12 +50,23 @@ var _detail_phase := 0
 func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit, mods := 0) -> void:
 	_circuit = circuit
 	surface = RoadSurface.new(track)
+	_tunnels = track.get("tunnels", PackedByteArray())
+	_verge = track.half_width
+	_lighting.setup(circuit)
+	if mods & Rules.SURFACES or track.id in Patches.NATIVE:
+		_patches = SurfaceEffects.new()
+		add_child(_patches)
+		_patches.build(track, mods)
 	_mods = mods
 	_sync_players(players)
-	if mods & (Rules.SHARED_FATE | Rules.EXPLOSIVE_HORN | Rules.DAMAGE_MASK | Rules.CARGO | Rules.SLIME | Rules.SHRINKING):
+	if mods & (Rules.SHARED_FATE | Rules.EXPLOSIVE_HORN | Rules.PADS | Rules.TOW | Rules.CARGO | Rules.SLIME | Rules.SHRINKING):
 		_fx = RuleFX.new()
 		add_child(_fx)
 		_fx.setup(mods, players, track, circuit, surface)
+	if mods & (Rules.BREAKAWAY | Rules.DIRECTOR):
+		_disasters = DisasterStage.new()
+		add_child(_disasters)
+		_disasters.setup(track, mods, circuit)
 	Profile.changed.connect(_effects)
 
 
@@ -53,6 +74,7 @@ func _sync_players(players: Array[Dictionary]) -> void:
 	_starting_models.clear()
 	_slots.clear()
 	for p in players:
+		Sound.warm_vehicle(p.car, p.get("style", 0))
 		_slots[p.id] = _starting_models.size()
 		_starting_models.append(p.car)
 		if vehicles.has(p.id):
@@ -94,7 +116,8 @@ func _install(player: Dictionary) -> void:
 
 func set_event(id: String, track: Dictionary) -> void:
 	_platform = Events.platform(id)
-	if id in ["", "wrong_way", "relay"]:
+	_twin = id == "double"
+	if id in ["", "wrong_way", "relay", "double", "journey"]:
 		return
 	_stage = EventStage.new()
 	add_child(_stage)
@@ -102,6 +125,9 @@ func set_event(id: String, track: Dictionary) -> void:
 
 
 func prepare_frame(frame: Dictionary, roster: Dictionary, focus_id: int) -> void:
+	if _disasters:
+		_disasters.sync(frame)
+	_lighting.sync(frame, _mods, focus_id, 1 if Profile.handheld else mini(3, Profile.quality + 1))
 	_save_detail = false
 	if Profile.handheld and Profile.auto_resolution and (Profile.quality == 0 or Profile.mobile_scale() < .9):
 		for state in frame.cars:
@@ -114,7 +140,14 @@ func prepare_frame(frame: Dictionary, roster: Dictionary, focus_id: int) -> void
 	if _mods & Rules.INVISIBLE:
 		for state in frame.cars:
 			state._invisible = invisible
-	surface.elapsed = maxi(0, int(frame.get("render_tick", frame.tick)) - 540) if frame.cars.size() > 1 else -1
+	# A custom drawbridge moves even with one test driver. Use the same
+	# clock as the painted deck, including a replay or a practice rewind.
+	var moving: bool = surface.authored_decks or frame.cars.size() > 1
+	surface.elapsed = maxi(0, int(frame.get("render_tick", frame.tick)) - 540) if moving else -1
+	if _patches:
+		_patches.tick(maxi(0, int(frame.get("render_tick", frame.tick)) - 540), frame.cars.size() > 1)
+		if _platform:
+			_patches.hide()
 	if not _mods & Rules.MUSICAL_CARS:
 		return
 	for state in frame.cars:
@@ -263,6 +296,10 @@ func _contacts(transform_on_road: Transform3D, near: Dictionary, factor: float) 
 func cut() -> void:
 	# A replay seek is a cut, never a high-speed physical displacement.
 	road.clear()
+	if _circuit and _circuit.props:
+		_circuit.props.reset()
+	if _patches:
+		_patches.cut()
 	_bounces.clear()
 	if _fx:
 		_fx.cut()
@@ -286,6 +323,15 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 	var bounced := _bounces.has(s.id)
 	var factor := size_factor * Rules.scale_for(_mods, int(s.get("hits", 0)))
 	var pose := _project(s.id, s, factor)
+	var near: Dictionary = road[s.id]
+	s._tunnel = not _platform and not _tunnels.is_empty() and _tunnels[near.segment] != 0 and not near.get("shortcut", false) and s.fall == 0.
+	s._surface = _patches.sample(near) if _patches and s.air == 0. else Patches.DRY
+	if _patches:
+		var speed := Vector2(s.vx, s.vz).length()
+		var marks := int(s._surface) if Profile.effects and not invisible and not first and s.recoveries == prev.recoveries else 0
+		_patches.trail(s.id, layers[s.id], marks, pose, speed, dt)
+		if s._surface:
+			pose.origin.y += _patches.displace(near, s._surface, Data.cars[_active[s.id]].mass, speed)
 	car.transform = pose.scaled_local(Vector3.ONE * factor)
 	# On phones keep every rival, tag, contact cue, root transform and
 	# camera at full rate. Far away we can skip four road queries and
@@ -305,8 +351,12 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 			car.repair()
 		car.reset_physics_interpolation()
 	var velocity := Vector3(s.vx, s.vy, s.vz)
-	if s.fall > 0 and Profile.effects:
-		_circuit.props.knock(car.position + car.basis.y * CENTER_HEIGHT, velocity)
+	if Profile.effects and _circuit and _circuit.props:
+		# Off the asphalt, a hard swipe can clip a verge marker before the
+		# center of the chassis has tipped over the edge. No collision wall.
+		var swipe := not _platform and absf(near.offset) >= _verge and velocity.length_squared() > 81.
+		if s.fall > 0 or swipe:
+			_circuit.props.knock(car.position + car.basis.y * CENTER_HEIGHT * factor, velocity, s.fall > 0.)
 	var local := pose.basis.inverse() * velocity
 	var change: Vector3 = pose.basis.inverse() * (velocity - prev.velocity)
 	var acceleration := clampf(-change.z / (dt * 18.0), -1, 1)
@@ -317,12 +367,15 @@ func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 		car.set_airborne(maxf(0.08, absf(s.y - road[s.id].height)))
 	else:
 		car.set_airborne(0.0)
-		car.set_wheel_heights(Vector4.ZERO if distant else _contacts(car.transform, road[s.id], factor))
+		car.set_wheel_heights(Vector4.ZERO if distant or s._surface else _contacts(car.transform, road[s.id], factor))
 		if prev.air > 0.05 and not reset:
 			var power := clampf((s.vy - prev.velocity.y) / 12.0, 0.25, 1.0)
 			car.landing(power)
 			landed.emit(s.id, power)
+	car.surroundings(_lighting, s, dt, not invisible)
 	car.set_condition(s, not reset)
+	if _twin:
+		car.rear_steering = (int(s.get("job", 10)) - 10) * .1
 	if distant and not reset and (int(s.id) & 1) == _detail_phase:
 		prev.detail_dt = dt
 	else:

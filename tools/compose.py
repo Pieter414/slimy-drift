@@ -10,9 +10,9 @@ import numpy as np
 from scipy.signal import butter, sosfilt
 
 if __package__:
-    from . import compose_routes7
+    from . import compose_routes7, compose_routes8
 else:
-    import compose_routes7
+    import compose_routes7, compose_routes8
 
 OUT = Path(__file__).resolve().parents[1] / "client/audio"
 SR = 32000
@@ -26,6 +26,7 @@ TITLES = {
     "swiss": "Fondue Rally", "jakarta": "Lampu Hijau", "dragon": "Cloud Pavilion",
     "kitchen": "Whisk Taker", "port": "Heavy Freight", "junction": "Unlimited Loops",
     **compose_routes7.TITLES,
+    **compose_routes8.TITLES,
 }
 
 
@@ -244,6 +245,7 @@ class Score:
 # The instrumental break and final chorus return to the opening harmony.
 SCORES = {
     **compose_routes7.scores(Score, Passage),
+    **compose_routes8.scores(Score, Passage),
     "aurora": Score(144, 64, "fiddle", .045,
         # A high string melody winds around a low open E and B drone.
         Passage(((0, 3, 5, 6, 8, 11, 12),), (
@@ -588,7 +590,9 @@ def circuit_melody(name, score, play, tick, bus, bar, onsets, pitches):
                               "toybox", "rivets", "drop", "orbit")
     volume = {"sakura": .58, "fuji": .412, "bali": .44, "kitchen": .53,
               "dragon": .33, "port": .34, "swiss": .45, "stone": .67, "build": .52,
-              "bath": .54, "wall": .54, "bedroom": .49, "airport": .43}.get(name, .36)
+              "bath": .54, "wall": .54, "bedroom": .49, "airport": .43,
+              "puncak": .42, "banjir": .54, "kelok": .48, "pasar": .58, "bolivia": .48,
+              "antarctic": .42, "venice": .44, "stomach": .47}.get(name, .36)
     for i, (start, pitch) in enumerate(zip(onsets, pitches, strict=True)):
         if bridge and i % 2:
             continue
@@ -743,6 +747,11 @@ def circuit_music(name, score):
         key = score.tonic + degree
         chord = [key, key + third, key + 7] if third else [key, key + 7, key + 12]
         bridge = 16 <= bar < 24
+        if name in compose_routes8.DUETS:
+            compose_routes8.duet(name, play, tick, (kick, snare, hat, open_hat), rhythm, bass,
+                                 lead, bar, chord, note, solo, drum_skin)
+            circuit_melody(name, score, play, tick, lead, bar, onsets, pitches)
+            continue
         landmark_part(name, play, tick, rhythm, bass, lead, bar, chord)
         if name == "aurora":
             for i, offset in enumerate((-12, -5)):
@@ -1045,15 +1054,16 @@ def horn(interval, bend, blasts):
 
 def vehicles():
     if __package__:
-        from . import compose_cars7
+        from . import compose_cars7, compose_cars8
     else:
-        import compose_cars7
+        import compose_cars7, compose_cars8
 
     (OUT / "vehicles").mkdir(parents=True, exist_ok=True)
     for model, spec in MOTORS.items():
         sample(f"vehicles/{model}_engine", engine(spec))
         sample(f"vehicles/{model}_horn", horn(*HORNS[model]))
     compose_cars7.render()
+    compose_cars8.render()
 
 
 if __name__ == "__main__":

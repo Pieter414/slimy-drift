@@ -7,6 +7,7 @@ const Fleet := preload("res://client/driving/fleet.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Disasters := preload("res://client/game/disasters.gd")
 const Events := preload("res://client/driving/events.gd")
 const HUD := preload("res://client/ui/race_hud.gd")
 const Minimap := preload("res://client/ui/minimap.gd")
@@ -16,6 +17,8 @@ const TAG_SCALE := 0.76
 const DARK := Color(0.09, 0.06, 0.20, 0.87)
 const ALERT := Color("ff9f82")
 var connection := ""
+var private_objective := ""
+var private_target := -1
 var _seat := 0
 var _laps := 1
 var _mods := 0
@@ -27,6 +30,7 @@ var _colors := {}
 var _names := {}
 var _tag_layer := Node2D.new()
 var _labels: Dictionary[int, HUD.NameTag] = {}
+var _timeline := 0
 var _path: PackedVector2Array
 var _jumps: Array[Dictionary] = []
 var _spacing := 0.0
@@ -65,6 +69,7 @@ func setup(index: int, track: Dictionary, players: Array[Dictionary], laps: int,
 	_laps = laps
 	_mods = mods
 	_path = track.path
+	_timeline = int(track.get("timeline", 0))
 	_spacing = track.distance / _path.size()
 	for i in track.ramps.size():
 		var lip := int(track.ramps[i])
@@ -113,7 +118,7 @@ func sync(driver: Dictionary, target: Dictionary, frame: Dictionary, road: Dicti
 	_view = target
 	_frame = frame
 	_map.visible = not Events.platform(frame.get("event", ""))
-	_map.sync(target, frame.cars, _colors)
+	_map.sync(target, frame.cars, _colors, private_target if target.id == driver.id else 0)
 	_camera_left = maxf(0, _camera_left - delta)
 	_leaders.fill(0)
 	for car in frame.cars:
@@ -168,7 +173,8 @@ func project_tags(camera: Camera3D, vehicles: Dictionary, target: int) -> void:
 			continue
 		var pose: Transform3D = car.get_global_transform_interpolated()
 		var pivot := pose * (Vector3.UP * Fleet.CENTER_HEIGHT)
-		var anchor: Vector3 = pivot + Vector3.UP * (car.tag_height() + 0.12 - Fleet.CENTER_HEIGHT) * pose.basis.y.length()
+		var lift := Events.tag_lift(_frame.get("event", ""))
+		var anchor: Vector3 = pivot + Vector3.UP * (car.tag_height() + lift - Fleet.CENTER_HEIGHT) * pose.basis.y.length()
 		var depth := lens.basis.z.dot(lens.origin - anchor)
 		if depth <= camera.near or depth > camera.far or (_mods & Rules.FOG and depth > 30.0):
 			tag.hide()
@@ -226,35 +232,67 @@ func _draw() -> void:
 		draw_style_box(_plate, Rect2(right - 121, bottom - 106, 121, 54))
 		_text(_jump, Vector2(right - 60, bottom - 91), 15)
 		_text("%d+ km/h" % _target_speed, Vector2(right - 60, bottom - 69), 17, UI.MINT if _jump_ok else UI.HONEY)
-	_status(center, y, bottom)
+	var lane := minf(center - left - width, right - center - 152.0) * 2.0 - 16.0
+	_status(center, y, bottom, lane)
 	if _frame.phase == "countdown":
 		_flag(str(maxi(1, ceili(-_frame.time_ms / 1000.0))), UI.HONEY)
 	elif _frame.phase == "racing" and _frame.time_ms < 690:
 		_flag("GO!", UI.MINT)
 
 
-func _status(center: float, top: float, bottom: float) -> void:
-	var event := PackedStringArray()
+func _objective() -> String:
+	var id: String = _frame.get("event", "")
+	if id in ["bounty", "sabotage"]:
+		if _view.id != _driver.id:
+			return ""
+		if not connection.is_empty():
+			return private_objective
+	return Events.status(id, _view, _frame.tick)
+
+
+func _incident() -> String:
+	return Disasters.warning(_frame)
+
+
+func _status(center: float, top: float, bottom: float, lane: float) -> void:
+	var event := _objective()
 	var cue := UI.PAPER
-	var objective := Events.status(_frame.get("event", ""), _view, _frame.tick)
-	if objective:
-		event.append(objective)
-	if _mods & Rules.WEATHER:
-		event.append(WEATHER[Drive.weather(maxi(0, _frame.tick - 540))])
+	var detail := ""
 	if _frame.phase == "racing":
 		if _mods & Rules.DEATH:
 			var left := 30 - floori(_frame.time_ms / 1000.0) % 30
-			event.append("Last out in %ds" % left)
+			detail = "Last out in %ds" % left
 			if left <= 5:
 				cue = ALERT
 		elif _frame.get("event", "") not in Events.DURATIONS and _frame.remaining_ms < 30_000:
-			event.append("Finish in %ds" % ceili(_frame.remaining_ms / 1000.0))
+			detail = "Finish in %ds" % ceili(_frame.remaining_ms / 1000.0)
 			cue = UI.HONEY
-	if event:
-		_badge("   ·   ".join(event), Vector2(center, top + 15), cue)
+	var countdown := not detail.is_empty()
+	if not countdown and (_timeline or _mods & Rules.WEATHER):
+		detail = WEATHER[Drive.weather(maxi(0, _frame.tick - 540), _timeline)]
+	# Four-up screens have a much shorter text lane. Let countdowns and
+	# emergency advice wrap into their own row instead of covering the rank.
+	var y := top + 15.
+	var warning := _incident()
 	var status := Rules.status(_view, _frame.tick, _mods, Events.platform(_frame.get("event", "")))
-	if not status.is_empty():
-		_badge(status, Vector2(center, top + (50 if event else 15)), UI.HONEY)
+	if event and detail:
+		var full := event + "   ·   " + detail
+		if _font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 26 <= lane:
+			event = full
+			detail = ""
+	if event:
+		_badge(event, Vector2(center, y), cue if not detail else UI.PAPER, lane)
+		y += 34
+	if detail and (not warning or countdown):
+		_badge(detail, Vector2(center, y), cue, lane)
+		y += 34
+	if warning:
+		var parts := warning.split("  ·  ") if lane < 420 else PackedStringArray([warning])
+		_badge(parts[0], Vector2(center, y), UI.HONEY, lane)
+		if parts.size() > 1 and y < top + 83:
+			_badge(parts[1], Vector2(center, y + 34), UI.PAPER, lane)
+	elif status:
+		_badge(status, Vector2(center, y), UI.HONEY, lane)
 	if _driver.id != _view.id:
 		_badge("Watching  " + _names[_view.id].left(12), Vector2(center, bottom - 17), UI.MINT)
 	elif _wrong_time > 0.42:
@@ -265,10 +303,14 @@ func _status(center: float, top: float, bottom: float) -> void:
 		_badge(Rules.drift_label(_view), Vector2(center, bottom - 17), UI.MINT)
 
 
-func _badge(value: String, center: Vector2, tint: Color) -> void:
-	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 26
+func _badge(value: String, center: Vector2, tint: Color, lane := INF) -> void:
+	var pixels := 15
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 26
+	while width > lane and pixels > 10:
+		pixels -= 1
+		width = _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 20
 	draw_style_box(_plate, Rect2(center.x - width * .5, center.y - 15, width, 30))
-	_text(value, center, 15, tint)
+	_text(value, center, pixels, tint)
 
 
 func _flag(value: String, color: Color) -> void:

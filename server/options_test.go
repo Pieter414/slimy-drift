@@ -23,27 +23,27 @@ func drainPeers(players ...*peer) {
 
 func TestOptionWire(t *testing.T) {
 	for _, raw := range []string{
-		`{"v":7,"type":"options","revision":2,"mods":255,"bots":9,"level":2,"swap":true,"rounds":10}`,
-		`{"v":7,"type":"vote","track":"random"}`,
-		`{"v":7,"type":"join","code":"ABCD23","name":"Watcher","watch":true,"style":0}`,
-		`{"v":7,"type":"call","cue":"brake"}`,
-		`{"v":7,"type":"roll","revision":2}`,
-		`{"v":7,"type":"restart","revision":1}`,
+		`{"v":8,"type":"options","revision":2,"mods":255,"bots":9,"level":2,"swap":true,"rounds":10}`,
+		`{"v":8,"type":"vote","track":"random"}`,
+		`{"v":8,"type":"join","code":"ABCD23","name":"Watcher","watch":true,"style":0}`,
+		`{"v":8,"type":"call","cue":"brake"}`,
+		`{"v":8,"type":"roll","revision":2}`,
+		`{"v":8,"type":"restart","revision":1}`,
 	} {
 		if _, code := decode([]byte(raw)); code != "" {
 			t.Errorf("%s returned %s", raw, code)
 		}
 	}
 	for _, raw := range []string{
-		`{"v":7,"type":"options","revision":2,"mods":255,"bots":9,"rounds":10}`,
-		`{"v":7,"type":"vote","laps":2}`,
-		`{"v":7,"type":"create","name":"Watcher","watch":true}`,
-		`{"v":7,"type":"wave","style":1}`,
-		`{"v":7,"type":"wave","cue":"go"}`,
-		`{"v":7,"type":"call","cue":"message"}`,
-		`{"v":7,"type":"roll","mods":1,"revision":2}`,
-		`{"v":7,"type":"tally"}`,
-		`{"v":7,"type":"restart","bots":5,"revision":1}`,
+		`{"v":8,"type":"options","revision":2,"mods":255,"bots":9,"rounds":10}`,
+		`{"v":8,"type":"vote","laps":2}`,
+		`{"v":8,"type":"create","name":"Watcher","watch":true}`,
+		`{"v":8,"type":"wave","style":1}`,
+		`{"v":8,"type":"wave","cue":"go"}`,
+		`{"v":8,"type":"call","cue":"message"}`,
+		`{"v":8,"type":"roll","mods":1,"revision":2}`,
+		`{"v":8,"type":"tally"}`,
+		`{"v":8,"type":"restart","bots":5,"revision":1}`,
 	} {
 		if _, code := decode([]byte(raw)); code != "invalid_message" {
 			t.Errorf("accepted %s", raw)
@@ -194,7 +194,7 @@ func TestRoomOptionsAndBallots(t *testing.T) {
 		}
 	}
 	readyAll(r)
-	setup := configure(r, Options{Bots: 9, Level: 2, Mods: allMods &^ blindDriver, Rounds: 5})
+	setup := configure(r, Options{Bots: 9, Level: 2, Mods: allMods &^ (blindDriver | crewExtras), Rounds: 5})
 	if r.action(c, setup) != "host_only" || r.action(a, setup) != "" || r.action(a, setup) != "settings_changed" {
 		t.Fatal("host or revision bypassed")
 	}

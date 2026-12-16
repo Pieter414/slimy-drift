@@ -12,12 +12,15 @@ signal snapshot_received(frame: Dictionary)
 signal ping_changed(ms: int)
 signal connections_changed
 signal voice_received(id: int, packet: PackedByteArray)
+signal chat_received
+signal sheet_updated(cue: String)
 signal voice_muted
 
 const Protocol := preload("res://client/network/lobby_protocol.gd")
 const Social := preload("res://client/network/social.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
 const CONNECT_TIMEOUT_MS := 8_000
 const SNAPSHOT_TIMEOUT_MS := 4_000
@@ -27,6 +30,8 @@ const PING_TIMEOUT_MS := 4_000
 
 var state := "idle" # idle, connecting, in_room, reconnecting
 var court := {}
+var sheet := {}
+var sheet_backup := "" # One recoverable local edit for this room only.
 var listed := false
 var _next_reaction_ms := 0
 var player_id := 0
@@ -72,11 +77,17 @@ var _next_ping_ms := 0
 var _next_call_ms := 0
 var voice_channel := 0
 var voice_labels := {}
+var chat_log: Array[Dictionary] = []
+var chat_after := 0
 var voice_mutes := 0
 # A desktop may open one independent connection per local driver. Guests
 # have their own token and ping and never advertise P1's private license.
 var local_party: Node
 var local_guest := false
+
+
+var mission_id := 0
+var prediction := {}
 
 
 func _ready() -> void:
@@ -149,13 +160,42 @@ func relay_driver() -> int:
 	return 0
 
 
+static func support_driver(roster: Array, captain: int) -> int:
+	var fallback := 0
+	for seat in roster:
+		if seat.get("team", seat.id) == captain and seat.online:
+			if seat.id == captain:
+				return captain
+			if not fallback or seat.id < fallback:
+				fallback = seat.id
+	return fallback
+
+
+func role() -> String:
+	if phase == "practice" or spectating:
+		return ""
+	var team := team_id()
+	var members := []
+	for seat in players:
+		if seat.get("team", seat.id) == team:
+			members.append(int(seat.id))
+	if int(options.get("mods", 0)) & Rules.SUPPORT:
+		team = support_driver(players, team)
+	return Rules.support_role(int(options.get("mods", 0)), player_id, team, members)
+
+
 func control_mask() -> int:
 	if state != "in_room" or player_id == 0:
 		return 0
 	if phase == "practice":
 		return Crew.ALL
+	if int(options.get("mods", 0)) & Rules.SUPPORT:
+		var pilot := support_driver(players, team_id())
+		return Crew.ALL if player_id == pilot else 0
 	if options.get("event", "") == "relay" and phase != "lobby":
 		return Crew.ALL if relay_driver() == player_id else 0
+	if options.get("event", "") == "double":
+		return Crew.axle_mask(players, player_id)
 	return Crew.effective(players, player_id)
 
 
@@ -212,6 +252,10 @@ func set_options(draft: Dictionary) -> void:
 		"mods": int(draft.mods), "swap": draft.swap, "level": int(draft.get("level", 1)),
 	}
 	packet.event = event_id
+	if draft.get("knockout", false):
+		packet.knockout = true
+	if draft.get("playlist", []):
+		packet.playlist = draft.playlist
 	if draft.has("schedule"):
 		packet.schedule = draft.schedule
 	_send(packet)
@@ -242,6 +286,14 @@ func set_crew(assignments: Array) -> void:
 	for a in assignments:
 		seats.append({"id": a.id, "team": a.team, "controls": a.controls})
 	_send({"type": "crew", "assignments": seats, "revision": revision})
+
+
+func edit_sheet(cue: String, track: String, expected: int) -> void:
+	if state != "in_room" or phase != "lobby" or spectating:
+		return
+	if cue != "change" and not is_host():
+		return
+	_send({"type": "workshop", "cue": cue, "track": track, "revision": expected})
 
 
 func practice(enabled: bool) -> void:
@@ -320,6 +372,18 @@ func use_preset(source: Dictionary) -> void:
 	_send(packet)
 
 
+func predict(id: int, points: int) -> void:
+	if state == "in_room" and phase == "racing" and spectating and prediction.is_empty():
+		if points in [10, 25, 50] and id >= 1 and id <= Protocol.MAX_GRID_ID:
+			_send({"type": "predict", "target": id, "stake": points})
+
+
+func direct(hazard: String) -> void:
+	if state == "in_room" and spectating and phase == "racing" and hazard in Disasters.IDS:
+		if snapshot.get("director", {}).get("id", 0) == player_id:
+			_send({"type": "direct", "cue": hazard})
+
+
 func judge(choice: String) -> void:
 	if state == "in_room" and phase == "results" and not court.is_empty() and not spectating:
 		if choice in ["left", "right", "neither"] and not (int(court.voted) & (1 << (player_id - 1))):
@@ -352,7 +416,7 @@ func callout(word: String) -> void:
 		or mode == "classic" or word not in Protocol.CALLOUTS or now < _next_call_ms
 	):
 		return
-	_next_call_ms = now + 1_000
+	_next_call_ms = now + (250 if role() in ["Camera", "Mechanic"] else 1_000)
 	_send({"type": "call", "cue": word})
 
 
@@ -373,6 +437,22 @@ func toggle_mute(id: int) -> void:
 		if voice_channel:
 			_send({"type": "voice", "channel": voice_channel, "mutes": voice_mutes})
 		voice_muted.emit()
+
+
+func chat(text: String) -> bool:
+	text = text.strip_edges()
+	if (state != "in_room" or phase != "lobby" or Time.get_ticks_msec() < chat_after
+			or text.is_empty() or text.length() > 140 or text.strip_escapes() != text
+			or players.any(func(p): return p.id == player_id and p.get("quiet", false))):
+		return false
+	chat_after = Time.get_ticks_msec() + 1_000
+	_send({"type": "chat", "text": text})
+	return true
+
+
+func quiet(id: int, value: bool) -> void:
+	if state == "in_room" and phase == "lobby" and is_host() and id != host_id and Protocol.valid_id(id):
+		_send({"type": "quiet", "target": id, "quiet": value})
 
 
 func send_voice(packet: PackedByteArray) -> void:
@@ -568,9 +648,12 @@ func _read_messages() -> void:
 func _send(message: Dictionary) -> void:
 	# If the server promoted a guest while P1 reconnected, submit room
 	# management only on the actual host's socket. Never redirect input.
-	if local_party and player_id != host_id and message.type in [
-		"listing", "preset", "start", "rematch", "settings", "rules", "crew",
-		"options", "roll", "tally", "restart",
+	# Ordinary drawing changes are authored by P1, even when a local guest
+	# is host. Retry replies must come back to the editor that sent the drag.
+	var drawing: bool = message.type == "workshop" and message.get("cue") == "change"
+	if local_party and player_id != host_id and not drawing and message.type in [
+		"quiet", "listing", "preset", "start", "rematch", "settings", "rules", "crew",
+		"options", "roll", "tally", "restart", "workshop",
 	]:
 		var host: Node = local_party.host_session(host_id)
 		if host:
@@ -611,6 +694,7 @@ func _receive(message: Variant) -> void:
 			):
 				_fail("invalid_message")
 				return
+			sheet = message.get("sheet", {})
 			room_code = message.code
 			capacity = int(message.capacity)
 			players.assign(message.players)
@@ -624,7 +708,13 @@ func _receive(message: Variant) -> void:
 				"bots": int(message.bots), "rounds": int(message.rounds),
 				"mods": int(message.mods), "swap": message.swap, "event": message.get("event", ""), "level": int(message.get("level", 1)),
 			}
+			if message.get("knockout", false):
+				options.knockout = true
+			if message.has("playlist"):
+				options.playlist = message.playlist
 			cup = {
+				"bracket": message.get("bracket", {}),
+				"playlist": message.get("playlist", []),
 				"round": int(message.round), "rounds": int(message.rounds),
 				"standings": message.get("standings", []), "played": message.get("played", []),
 				"team_scores": message.get("team_scores", []),
@@ -649,6 +739,8 @@ func _receive(message: Variant) -> void:
 					sequence = 0
 			if phase == "lobby":
 				snapshot = {}
+				mission_id = 0
+				prediction = {}
 				sequence = 0
 				_finished = false
 				_next_call_ms = 0
@@ -671,6 +763,15 @@ func _receive(message: Variant) -> void:
 					_send(_loading_grid.duplicate())
 			if state == "in_room":
 				state_changed.emit()
+		"sheet":
+			if (state != "in_room" or phase not in ["lobby", "practice"]
+				or message.get("cue") not in ["stale", "test", "busy", "change"]
+				or (not Protocol.valid_sheet(message.get("sheet")) and (message.cue != "stale" or message.has("sheet")))
+				or (message.cue == "test" and message.sheet.track != track_id)):
+				_fail("invalid_message")
+				return
+			sheet = message.get("sheet", {})
+			sheet_updated.emit(message.cue)
 		"practice", "race":
 			var expected := "racing" if phase == "practice" else phase
 			if (
@@ -693,6 +794,24 @@ func _receive(message: Variant) -> void:
 			_snapshot_deadline = 0 if phase == "results" else Time.get_ticks_msec() + SNAPSHOT_TIMEOUT_MS
 			_resume_deadline = 0
 			snapshot_received.emit(message)
+		"prediction":
+			var pick: Variant = message.get("pick")
+			if (state != "in_room" or not spectating or phase not in ["racing", "results"] or pick is not Dictionary
+				or not Protocol._whole(pick.get("car"), 1, Protocol.MAX_GRID_ID) or not Protocol._whole(pick.get("stake"), 10, 50) or int(pick.stake) not in [10, 25, 50]
+				or not Protocol._whole(pick.get("points"), 0, 1000000) or pick.get("settled") is not bool
+				or pick.settled != (phase == "results") or not cars().any(func(p): return p.id == pick.car)):
+				_fail("invalid_message")
+				return
+			prediction = pick
+		"mission":
+			var mission: Variant = message.get("id", 0)
+			var objective: String = options.get("event", "")
+			if (state != "in_room" or spectating or phase == "lobby"
+				or objective not in ["bounty", "sabotage"]
+				or not Protocol._whole(mission, 0, 14 if objective == "sabotage" else Protocol.MAX_GRID_ID)):
+				_fail("invalid_message")
+				return
+			mission_id = int(mission)
 		"notice":
 			if message.get("code") == "invalid_car":
 				_pending_car = {}
@@ -721,6 +840,19 @@ func _receive(message: Variant) -> void:
 				return
 			if not muted(int(message.id)):
 				reaction_received.emit(int(message.id), message.cue)
+		"chat":
+			if (state != "in_room" or phase not in ["lobby", "practice"]
+					or not Protocol.valid_id(message.get("id")) or message.get("text") is not String
+					or message.text.is_empty() or message.text.length() > 140
+					or message.text.strip_escapes() != message.text or not voice_labels.has(int(message.id))):
+				_fail("invalid_message")
+				return
+			var sender := int(message.id)
+			if not muted(sender):
+				chat_log.append({"id": sender, "name": voice_labels[sender], "text": message.text})
+				if chat_log.size() > 50:
+					chat_log.pop_front()
+				chat_received.emit()
 		"wave":
 			if state != "in_room" or not Protocol.valid_id(message.get("id")):
 				_fail("invalid_message")
@@ -802,12 +934,18 @@ func _fail(code: String) -> void:
 
 
 func _reset() -> void:
+	sheet = {}
+	sheet_backup = ""
+	prediction = {}
+	mission_id = 0
 	_loading_grid = {}
 	court = {}
 	listed = false
 	_next_reaction_ms = 0
 	voice_channel = 0
 	voice_mutes = 0
+	chat_log.clear()
+	chat_after = 0
 	if _socket:
 		_socket.close()
 		_connect_deadline = Time.get_ticks_msec() + 1_000

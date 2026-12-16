@@ -4,6 +4,10 @@ extends RefCounted
 signal sample(frame: Dictionary)
 const Drill := preload("res://client/driving/drill.gd")
 const Events := preload("res://client/driving/events.gd")
+const RoadEvents := preload("res://client/driving/road_events.gd")
+const Chain := preload("res://client/driving/chain.gd")
+const EchoLaps := preload("res://client/driving/echo_laps.gd")
+const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
@@ -34,6 +38,7 @@ var event := ""
 var drill: Drill
 var tune := 0
 var _event_rules := Events.new()
+var _echoes: Array[EchoLaps] = []
 var _other: Dictionary
 var _drift: Array[bool] = []
 var _swap := false
@@ -42,6 +47,17 @@ var _inputs: Array[Vector2] = []
 var _models: Array[Dictionary] = []
 var _path: PackedVector2Array
 var _frame_limit: int
+
+
+## The loader and offline simulation must agree on each track’s grid.
+static func rival_models(id: String, model: String, count: int) -> Array:
+	var pool := Data.cars.keys()
+	pool.erase(model)
+	var start := 3 * Data.tracks.keys().find(id)
+	var result := []
+	for i in count:
+		result.append(pool[posmod(start + i, pool.size())])
+	return result
 
 
 func _init(
@@ -64,15 +80,12 @@ func _init(
 	players.append(driver.duplicate())
 	for other in extra_drivers:
 		players.append(other.duplicate())
-	var models := Data.cars.keys()
-	models.erase(driver.car)
-	# Each circuit brings a different lineup, reproducible in headless tests.
-	var first := 3 * Data.tracks.keys().find(track.id)
+	var models := rival_models(track.id, driver.car, rivals)
 	var limits := Pilot.speed_plan(track) if rivals > 0 else PackedFloat32Array()
 	var reverse_limits := Pilot.speed_plan(_other) if not _other.is_empty() and rivals > 0 else PackedFloat32Array()
 	for i in rivals:
 		var id := players.size() + 1
-		var model_id: String = models[posmod(first + i, models.size())]
+		var model_id: String = models[i]
 		players.append({
 			"id": id, "name": NAMES[i], "car": model_id,
 			"paint": int(Data.cars[model_id].paint), "online": true,
@@ -88,7 +101,12 @@ func _init(
 			p.car = choices.pop_back()
 			p.paint = int(Data.cars[p.car].paint)
 	for p in players:
+		p.car = Events.grid_model(event, p.car, p.id == 1)
+		if event == "haunted":
+			_echoes.append(EchoLaps.new())
 		var s := Events.spawn(track, event, p.id, players.size())
+		if mods & Rules.FUEL:
+			s.fuel = 100.0
 		s._mods = mods # Pilots select their first input before Drive.step runs.
 		s.near = Drive.nearest(s, course_for(s).path)
 		# Match every solo rival's engine to the player's choice. Keep its
@@ -98,6 +116,8 @@ func _init(
 			model.speed = Data.cars[players[0].car].speed
 			model.accel = Data.cars[players[0].car].accel
 		s.worst = 1
+		s._distance = 0.0
+		s._race_ticks = 0
 		s.comeback = 0
 		s.swap_tick = 0
 		s.retired_tick = 0
@@ -107,7 +127,10 @@ func _init(
 		_inputs.append(Vector2.ZERO)
 		_models.append(model)
 		cars.append(s)
+	if mods & Rules.DIRECTOR:
+		frame.director = Disasters.start()
 	frame.cars = cars
+	RoadEvents.setup(self, options)
 	if options.get("drill") is Dictionary and players.size() == 1 and not mods and not event:
 		drill = Drill.new(options.drill, cars[0], _models[0])
 		drill.restart(self)
@@ -138,8 +161,17 @@ func reset_car(index := 0) -> void:
 
 
 func blast(id: int) -> void:
-	if mods & Rules.EXPLOSIVE_HORN and frame.phase == "racing" and id >= 1 and id <= cars.size():
-		Chaos.blast(cars[id - 1], cars, frame.tick)
+	if frame.phase != "racing" or id < 1 or id > cars.size():
+		return
+	var source := cars[id - 1]
+	if source.finish_ms != 0:
+		return
+	if event == "sabotage":
+		RoadEvents.select_trap(source)
+	if mods & Rules.TOW and Chaos.attach_tow(source, cars):
+		return
+	if mods & Rules.EXPLOSIVE_HORN:
+		Chaos.blast(source, cars, frame.tick)
 
 
 func _model(index: int) -> Dictionary:
@@ -185,6 +217,9 @@ func _tick_clock() -> void:
 
 
 func _advance(axes: Vector2, drift: bool) -> void:
+	if mods & Rules.DIRECTOR:
+		Disasters.auto_call(frame)
+	var effects := Disasters.physics(frame, mods, frame.tick)
 	if adaptive:
 		Balance.update(cars)
 	# Let all drivers choose their line before any car moves this tick.
@@ -192,12 +227,20 @@ func _advance(axes: Vector2, drift: bool) -> void:
 	cars[0].tune = tune
 	for i in range(human_count, cars.size()):
 		if cars[i].finish_ms == 0:
-			var planned := Vector2.ZERO if Events.platform(event) else _pilots[i - human_count].input_for(cars[i], _model(i), STEP, cars)
+			var planned := Vector2.ZERO if Events.platform(event) else _pilots[i - human_count].input_for(cars[i], _model(i), STEP, cars, laps)
 			_inputs[i] = Events.chase(event, frame.tick, cars[i], cars, planned)
-			if event == "tandem":
+			if mods & Rules.FUEL:
+				_drift[i] = cars[i].fuel < Pilot.FUEL_RESERVE and cars[i].pit > 0
+			if event == "tandem" and cars[i].pit == 0:
 				_drift[i] = absf(_inputs[i].x) > .46 and Vector2(cars[i].vx, cars[i].vz).length() > 9.
 			if mods & Rules.RANDOM_STEERING and Rules.inverted(frame.tick - COUNTDOWN - 12):
 				_inputs[i].x *= -1.0
+			if event in ["kiri", "crown", "bounty", "sabotage", "convoy"]:
+				_inputs[i] = RoadEvents.pilot(self, cars[i], _inputs[i])
+	if event == "chained":
+		Chain.inputs(self)
+		for i in range(human_count, cars.size()):
+			_inputs[i] = RoadEvents.pilot(self, cars[i], _inputs[i])
 	for i in cars.size():
 		if Events.frozen(event, frame.tick, cars[i]):
 			_inputs[i] = Vector2.ZERO
@@ -208,10 +251,13 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		var s := cars[i]
 		if s.finish_ms != 0:
 			continue
+		s._race_ticks += 1
+		if s.fall == 0.0:
+			s._distance += sqrt(s.vx * s.vx + s.vz * s.vz) * STEP
 		s.throttle = _inputs[i].y
 		s.handbrake = _drift[i]
 		Drive.step(s, Balance.tuned(_model(i), s.assist), _inputs[i].y, _inputs[i].x,
-			_drift[i], STEP, mods, frame.tick - COUNTDOWN)
+			_drift[i], STEP, effects, frame.tick - COUNTDOWN, int(track.get("timeline", 0)))
 	for i in cars.size():
 		if cars[i].finish_ms != 0:
 			continue
@@ -221,6 +267,8 @@ func _advance(axes: Vector2, drift: bool) -> void:
 					_event_rules.hit(event, frame.tick, cars[i], cars[j])
 					cars[i].impacts[cars[j].id] += 1
 					cars[j].impacts[cars[i].id] += 1
+	for i in _echoes.size():
+		_echoes[i].run(self, cars[i])
 	for s in cars:
 		if s.finish_ms != 0:
 			continue
@@ -241,7 +289,10 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		if s.fall >= Drive.FALL_TIME:
 			Drive.reset_car(s, route, true)
 		var lap: int = s.lap
+		var gates: int = s._gates
 		var crossed: bool = s.fall == 0.0 and Drive.update_progress(s, route, s.near, laps)
+		if gates != s._gates and event in ["kiri", "sabotage"]:
+			RoadEvents.gate(self, s, gates)
 		if drill:
 			drill.update(self, s.recoveries != previous)
 			return
@@ -266,7 +317,7 @@ func _advance(axes: Vector2, drift: bool) -> void:
 			# Preserve sub-millisecond order even if both clocks display the same time.
 			s._finish_tick = frame.tick - COUNTDOWN - 1 + s._crossing
 			_finish(s, maxi(1, roundi(s._finish_tick * (1000.0 / 60.0))))
-		elif frame.tick >= _frame_limit and event not in ["infection", "cops", "tandem"]:
+		elif frame.tick >= _frame_limit and event not in RoadEvents.TIMED:
 			s.retired_tick = frame.tick
 			_finish(s, -1)
 		elif _swap and s.id == 1 and s.lap > lap:
@@ -312,6 +363,8 @@ func _eliminate() -> void:
 
 static func _finish(s: Dictionary, time_ms: int) -> void:
 	s.finish_ms = time_ms
+	s.distance_m = roundi(s.get("_distance", 0.0))
+	s.race_ms = int(s.get("_race_ticks", 0)) * 1000 / 60
 	s.swap_tick = 0
 	s.braking = false
 	for key in ["vx", "vz", "vy", "steer", "yaw_rate", "throttle", "assist", "drifting", "spin", "stun", "crash", "protect"]:
@@ -321,14 +374,21 @@ static func _finish(s: Dictionary, time_ms: int) -> void:
 static func _ahead(a: Dictionary, b: Dictionary) -> bool:
 	if (a.finish_ms < 0) != (b.finish_ms < 0):
 		return a.finish_ms >= 0
-	if a.get("_tandem", false) and a.meter != b.meter:
+	if (a.get("_tandem", false) or a.get("_score_by_meter", false)) and a.meter != b.meter:
 		return a.meter > b.meter
 	if a.finish_ms < 0 and a.retired_tick != b.retired_tick:
 		return a.retired_tick > b.retired_tick
 	if a.finish_ms > 0 or b.finish_ms > 0:
 		if a.finish_ms == b.finish_ms:
+			# Compare exact team times before a same-chain driver's arrival.
+			var team_a: float = a.get("_chain_tick", a._finish_tick)
+			var team_b: float = b.get("_chain_tick", b._finish_tick)
+			if team_a != team_b:
+				return team_a < team_b
 			if a._finish_tick != b._finish_tick:
 				return a._finish_tick < b._finish_tick
+			if a.progress != b.progress:
+				return a.progress > b.progress
 			return a.id < b.id
 		if a.finish_ms > 0 and b.finish_ms > 0:
 			return a.finish_ms < b.finish_ms

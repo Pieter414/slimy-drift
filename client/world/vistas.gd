@@ -2,6 +2,66 @@ extends RefCounted
 ## Three two-second camera moves per circuit, framed at 65 degrees vertical.
 ## Each row is [camera from, camera to, target from, target to].
 const FLIGHTS := {
+	"puncak": [
+		[Vector3(255, 278, 206), Vector3(201, 248, 134), Vector3(17, 72, -71), Vector3(19, 82, -116)],
+		[Vector3(-18, 41, 23), Vector3(1, 15, -27), Vector3(18, 21, -83), Vector3(31, 19, -88)],
+		[Vector3(8, 24, 55), Vector3(1, 11, 36), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"banjir": [
+		[Vector3(-219, 310, 218), Vector3(-154, 242, 146), Vector3(41, 69, -43), Vector3(56, 83, -62)],
+		[Vector3(19, 41, 41), Vector3(-2, 18, -28), Vector3(-16, 25, -86), Vector3(-23, 20, -92)],
+		[Vector3(-8, 31, 53), Vector3(1, 11, 34), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"kelok": [
+		[Vector3(296, 246, 87), Vector3(211, 169, 41), Vector3(95, 71, -44), Vector3(121, 46, -63)],
+		[Vector3(14, 38, 44), Vector3(2, 14, -16), Vector3(-26, 20, -63), Vector3(-35, 14, -81)],
+		[Vector3(-5, 28, 49), Vector3(2, 11, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"pasar": [
+		[Vector3(-266, 327, 181), Vector3(-221, 243, 110), Vector3(46, 85, -99), Vector3(62, 93, -156)],
+		[Vector3(5, 42, 17), Vector3(0, 19, -36), Vector3(-9, 29, -118), Vector3(-7, 23, -93)],
+		[Vector3(8, 30, 57), Vector3(0, 11, 34), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"bromo": [
+		[Vector3(246, 304, 256), Vector3(151, 252, 171), Vector3(-22, 51, -28), Vector3(-33, 62, -39)],
+		[Vector3(-9, 53, 53), Vector3(3, 32, 10), Vector3(8, 24, -86), Vector3(21, 23, -73)],
+		[Vector3(5, 25, 53), Vector3(-1, 11, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"mudik": [
+		[Vector3(224, 287, 258), Vector3(156, 244, 144), Vector3(-80, 68, -28), Vector3(-62, 68, -78)],
+		[Vector3(16, 39, 43), Vector3(-3, 17, -21), Vector3(-19, 18, -69), Vector3(-27, 17, -72)],
+		[Vector3(7, 30, 51), Vector3(0, 11, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"bolivia": [
+		[Vector3(-235, 325, 171), Vector3(-174, 261, 122), Vector3(-28, 61, -72), Vector3(6, 83, -107)],
+		[Vector3(20, 69, 54), Vector3(-5, 33, 12), Vector3(-16, 24, -76), Vector3(-24, 22, -77)],
+		[Vector3(-8, 27, 55), Vector3(2, 10, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"venice": [
+		[Vector3(245, 272, 212), Vector3(139, 209, 142), Vector3(-49, 72, -47), Vector3(-69, 55, -72)],
+		[Vector3(-21, 43, 32), Vector3(2, 19, -19), Vector3(8, 22, -83), Vector3(19, 17, -103)],
+		[Vector3(7, 32, 52), Vector3(1, 11, 34), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"antarctic": [
+		[Vector3(-255, 318, 218), Vector3(-183, 239, 128), Vector3(63, 78, -78), Vector3(78, 83, -111)],
+		[Vector3(-20, 32, 25), Vector3(-1, 15, -27), Vector3(19, 14, -69), Vector3(24, 13, -76)],
+		[Vector3(-6, 26, 51), Vector3(-1, 11, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"volcano": [
+		[Vector3(-167, 214, 83), Vector3(-96, 186, 56), Vector3(75, 64, -73), Vector3(42, 81, -93)],
+		[Vector3(-6, 34, 33), Vector3(2, 14, -22), Vector3(22, 18, -89), Vector3(23, 14, -99)],
+		[Vector3(7, 27, 53), Vector3(1, 11, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"grocery": [
+		[Vector3(187, 265, 203), Vector3(113, 239, 143), Vector3(-71, 85, -69), Vector3(-112, 71, -94)],
+		[Vector3(4, 41, 23), Vector3(0, 24, -27), Vector3(-7, 9, -107), Vector3(7, 11, -112)],
+		[Vector3(-8, 26, 49), Vector3(0, 11, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
+	"stomach": [
+		[Vector3(-239, 314, 238), Vector3(-185, 255, 142), Vector3(36, 83, -53), Vector3(77, 64, -76)],
+		[Vector3(-19, 35, 39), Vector3(10, 14, -32), Vector3(2, 16, -81), Vector3(0, 14, -91)],
+		[Vector3(7, 27, 52), Vector3(-1, 11, 35), Vector3(-6, 6, -22), Vector3(0, 3, -10)],
+	],
 	"shibuya": [
 		[Vector3(268, 335, 261), Vector3(182, 270, 174), Vector3(3, 68, -95), Vector3(12, 79, -127)],
 		[Vector3(15, 59, 58), Vector3(14, 24, -6), Vector3(-51, 36, -98), Vector3(-43, 31, -116)],

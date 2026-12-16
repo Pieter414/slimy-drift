@@ -49,7 +49,7 @@ func (r *race) draftBehind(d *racer) bool {
 	}
 	for _, other := range r.order {
 		if other == d || other.finishMS != 0 || other.air > 0 || other.offroad ||
-			other.protect > .5 || math.Abs(other.y-d.y) > 5 || !other.online() {
+			other.protect > .5 || math.Abs(other.y-d.y) > 5 || !other.active() {
 			continue
 		}
 		diff := other.pos.sub(d.pos)
@@ -93,6 +93,11 @@ func tether(a, b *body) {
 
 // Take a simultaneous wake sample before applying any rope impulses.
 func (r *race) interactions() {
+	if r.mods&towAssist != 0 {
+		for _, d := range r.order {
+			r.tow(d)
+		}
+	}
 	if r.mods&shrinkingRoad != 0 {
 		// The leader shrinks the same road for everyone, including racers
 		// a lap behind, without ever changing the shared track asset.
@@ -112,7 +117,7 @@ func (r *race) interactions() {
 		return
 	}
 	for _, d := range r.order {
-		if d.finishMS == 0 && d.online() && r.draftBehind(d) {
+		if d.finishMS == 0 && d.active() && r.draftBehind(d) {
 			d.draft = min(draftTicks, d.draft+3)
 		} else {
 			d.draft = max(0, d.draft-1)
@@ -120,11 +125,11 @@ func (r *race) interactions() {
 	}
 	if r.mods&(slipperySlime|looseCargo|damageMask|magnetCars|repulsion) != 0 {
 		for i, a := range r.order {
-			if a.finishMS != 0 || !a.online() {
+			if a.finishMS != 0 || !a.active() {
 				continue
 			}
 			for _, c := range r.order[i+1:] {
-				if c.finishMS != 0 || !c.online() {
+				if c.finishMS != 0 || !c.active() {
 					continue
 				}
 				b := &c.body
@@ -144,7 +149,7 @@ func (r *race) interactions() {
 			continue
 		}
 		a := r.order[i]
-		if a.finishMS == 0 && b.finishMS == 0 && a.online() && b.online() {
+		if a.finishMS == 0 && b.finishMS == 0 && a.active() && b.active() {
 			tether(&a.body, &b.body)
 		}
 	}
@@ -217,7 +222,7 @@ func (r *race) blast(d *racer) {
 	}
 	d.blastTick = r.tick
 	for _, other := range r.order {
-		if other != d && other.finishMS == 0 && other.online() {
+		if other != d && other.finishMS == 0 && other.active() {
 			shockwave(&d.body, &other.body)
 		}
 	}

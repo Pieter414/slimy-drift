@@ -20,6 +20,18 @@ const TINT := {
 	"airport": Color("ffc097"), "wall": Color("ff9f87"), "build": Color("ffcb56"),
 	"bedroom": Color("bdaaff"), "orbit": Color("75e8ff"), "stone": Color("ffb46f"),
 	"dino": Color("abf777"),
+	"puncak": Color("abff81"),
+	"banjir": Color("58e6ff"),
+	"kelok": Color("ffc05d"),
+	"pasar": Color("ffb168"),
+	"bromo": Color("ffb36d"),
+	"mudik": Color("6af3f9"),
+	"bolivia": Color("d7f783"),
+	"venice": Color("70f9e7"),
+	"antarctic": Color("9efdfd"),
+	"volcano": Color("ff9467"),
+	"grocery": Color("ffe36c"),
+	"stomach": Color("b7ff73"),
 }
 
 var _lens: Camera3D

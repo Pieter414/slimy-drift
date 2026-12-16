@@ -1,14 +1,14 @@
 # Hosting a game night
 
 The game runs on one Go process with a WebSocket at `/ws`. A single HTTPS
-site serves the browser files and proxies that path and the optional `/api/sync` service. Native players type
+site serves the browser files and proxies that path and the `/api/sync` and `/api/social` APIs. Native players type
 the same hostname in **Play online**. No hostname is selected in this repo.
 The examples below are a runbook for a future deployment. GitHub Actions
 and the local test commands do not connect to a VPS.
 
-## Upgrade to 0.7.0
+## Upgrade to 0.8.0
 
-Use [**protocol 7**](protocol.md) on the server and every racing client. Mixed versions can
+Use [**protocol 8**](protocol.md) on the server and every racing client. Mixed versions can
 fail with `version_mismatch` or `invalid_message` if an older server receives
 new fields. Plan the switch between events. Restarting the server discards
 all rooms, reservations and Grand Prix standings. Keep the previous server
@@ -26,17 +26,17 @@ devices unless shared.
 ### Optional saves and friends' boards
 
 Compose mounts the named `slimmy-saves` volume at `/data`. The server
-stores a profile only when a player creates or updates a cloud save. To
-disable this feature, set `CLOUD_DIR=` in `.env` and recreate the server.
-A standalone binary starts with the service disabled. To enable it, set
+stores saves, time boards, social profiles, clubs and published courses here.
+To disable save sync and keep social data only in memory, set `CLOUD_DIR=` in `.env` and recreate the server.
+A standalone binary starts without persistence. To enable it, set
 `CLOUD_DIR` to a writable private directory outside the Web root. Use one
 writer per directory. The container runs as UID 65532.
 
 - Back up the volume separately from the game binaries. Stop writes during a
-  consistent backup of all saves and boards. Restore permissions for the
+  consistent backup of all saves, boards and the social directory. Restore permissions for the
   server user before restarting. Keep the volume on upgrade. Removing
   volumes with `down -v` erases these saves.
-- The operator can read the data. Serve `POST /api/sync` over HTTPS. Keep
+- The operator can read the data. Serve `POST /api/sync` and `POST /api/social` over HTTPS. Keep
   request bodies, key material, files and backups private. Friends see the
   name and chosen time trials a player publishes. Board times come from
   player devices and are suitable for friendly competition.
@@ -47,6 +47,27 @@ writer per directory. The container runs as UID 65532.
   of boards. The service limits profile payloads to 128 KiB and accepts
   at most four concurrent sync requests. Repeated guest requests share
   the per-address admission controls. Monitor storage and quota errors.
+
+### Friends, clubs and shared courses
+
+Use the [current proxy routes](../deploy/nginx/locations.conf) even if the
+older WebSocket route still connects. Serve the APIs on the same origin
+as the game and keep their responses out of caches. The social endpoint
+works without save sync. With an empty `CLOUD_DIR` it labels profiles
+temporary and the server loses the directory on restart.
+
+- The social directory holds up to the smaller of `CLOUD_LIMIT` and 1,024
+  profiles. It stores a hash of each sign-in key, the friend graph, club
+  memberships and up to 100 community entries. Authors publish their name
+  and course code to anyone browsing that server. Players can withdraw
+  their own courses. Copies other players saved remain on their devices.
+- The directory and sync share four request slots. One publication at a time
+  runs the test driver before adding a route. No extra database is needed.
+- Party follows, online status and invitations are temporary. Room invitations
+  expire in five minutes. The server keeps no transcript of room chat. Avoid
+  logging request bodies at the proxy. An F- key signs a person into Friends,
+  a C- invite grants club access and a D code is a public friend identifier.
+  None of these can restore a lost profile backup.
 
 ### What travels through the server
 
@@ -72,6 +93,7 @@ docker compose --profile web config --quiet
 docker compose --profile web up -d --build --wait
 docker compose --profile web ps
 curl -fsS http://127.0.0.1:8787/readyz
+curl -fsS -H 'Content-Type: application/json' -d '{"op":"courses"}' http://127.0.0.1:8080/api/social
 ```
 
 Open [the browser client](http://127.0.0.1:8080) in two windows. Create a
@@ -86,6 +108,8 @@ a temporary loopback service and checks shared controls, a bot opponent,
 championship scoring, late spectator admission, reconnect and rematch.
 Use `--group paddock` for practice, voice relay with generated samples,
 custom circuits, license sharing and a return to the lobby.
+Use `--group social` for friends, clubs, collaborative building, crew roles,
+late spectator predictions and Race Director controls.
 To exercise the proxy manually, start a Pairs lobby with two people and a
 bot. Have a third person use the same code during the race. Verify that the
 spectator can watch without taking the wheel, then enter setup when the
@@ -150,8 +174,8 @@ uses process environment variables. It does not parse `.env` itself.
 | `ALLOWED_ORIGINS` | empty | Same-origin browser handshake by default. Set exact comma-separated HTTP(S) origins, without a path, wildcard or trailing slash. |
 | `TRUST_PROXY` | false | Accept replacement headers only from an immediate private or loopback peer. |
 | `SERVER_REGION` | empty | Room browser label. Up to 24 printable ASCII characters. |
-| `CLOUD_DIR` | `/data` in Compose, empty for a direct run | Writable private save directory. Set empty to disable sync. |
-| `CLOUD_LIMIT` | 1024 | Maximum saves and maximum boards, each 1–32768. |
+| `CLOUD_DIR` | `/data` in Compose, empty for a direct run | Private storage directory. Empty disables save sync and keeps social data in memory. |
+| `CLOUD_LIMIT` | 1024 | Maximum saves and maximum boards, each 1–32768. Also bounds the social directory up to 1,024 profiles. |
 
 Native endpoint priority is `-- --server-url=wss://play.example.com/ws`,
 `SLIMMY_SERVER_URL`, saved server field, then `slimmy/network/server_url` in
@@ -203,7 +227,7 @@ exceed ten cars, even when a group joins between rounds.
 - Use `docker compose ps`, `docker compose logs --tail=100 server` and
   `docker compose exec server /slimmy-server healthcheck`. The Go listener
   serves liveness at `/healthz` and readiness at `/readyz`. The public site
-  forwards `/ws` and `/api/sync` to it.
+  forwards `/ws`, `/api/sync` and `/api/social` to it.
 - The service logs aggregate room, seat, connection and rejected upgrade
   counts every minute. Each interval reports WebSocket and voice bytes in
   both directions, simulation steps and catch-up resets. Monitor memory,

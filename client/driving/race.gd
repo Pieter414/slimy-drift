@@ -7,6 +7,7 @@ signal settings_requested
 signal results_started
 
 const Data := preload("res://client/game/catalog.gd")
+const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Crew := preload("res://client/game/crew.gd")
 const LocalRace := preload("res://client/driving/local_race.gd")
 const OnlineRace := preload("res://client/driving/online_race.gd")
@@ -14,8 +15,11 @@ const Ghost := preload("res://client/driving/ghost.gd")
 const Circuit := preload("res://client/world/circuit.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const FlightCard := preload("res://client/ui/flight_card.gd")
+const WatchActions := preload("res://client/ui/watch_actions.gd")
+var _actions: WatchActions
 const WatchBar := preload("res://client/ui/watch_bar.gd")
 const Events := preload("res://client/driving/events.gd")
+const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Series := preload("res://client/game/series.gd")
 const Awards := preload("res://client/game/awards.gd")
@@ -45,6 +49,7 @@ var _radio: CrewRadio
 var _split: SplitScreen
 var _weather: Weather
 var rivalries := {}
+var online_report := {}
 var practice := false
 var _director: Director
 var _drill_count := 0
@@ -78,6 +83,7 @@ var _fall := false
 var _count := 4
 var _wrong_time := 0.0
 var _next_horn_ms := 0
+var _objective := {}
 
 
 func watching_replay() -> bool:
@@ -86,7 +92,7 @@ func watching_replay() -> bool:
 
 func controller_screen() -> Control:
 	if watching_replay():
-		return _director
+		return null if _director.driving() else _director
 	return %Panel if %Panel.visible else null
 
 
@@ -117,6 +123,9 @@ func _ready() -> void:
 	if _id == 0:
 		# A spectator owns no grid position. Keep a distinct sentinel for
 		# results and always follow a real car for audio and presentation.
+		_actions = WatchActions.new()
+		$Canvas.add_child(_actions)
+		$Canvas.move_child(_actions, %Panel.get_index())
 		_driver = {"id": 0, "finish_ms": -1, "place": 0}
 		_finished = true
 		_view = _sim.frame.cars[0]
@@ -221,6 +230,9 @@ func _setup_local() -> void:
 	var config := series.config
 	if not config.devices.is_empty():
 		couch = Couch.new(config.devices, config.shared)
+		if config.get("event") == "double":
+			couch.twin = true
+			couch.masks.assign([Crew.FRONT_AXLE, Crew.REAR_AXLE])
 	var other: Array[Dictionary] = []
 	other.assign(config.drivers.slice(1))
 	_sim = LocalRace.new(series.course(), config.laps, config.drivers[0],
@@ -243,7 +255,7 @@ func _world(track: Dictionary, players: Array[Dictionary], mods: int) -> void:
 	$Fleet.set_event(_sim.event if _sim else replay.event, track)
 	$Fleet.hit.connect(_impact)
 	$Fleet.landed.connect(_landed)
-	if mods & (Rules.WEATHER | Rules.FOG):
+	if track.get("timeline", 0) or mods & (Rules.WEATHER | Rules.FOG | Rules.NIGHT | Rules.DIRECTOR):
 		_weather = Weather.new()
 		$Canvas.add_child(_weather)
 		_weather.setup(circuit, mods)
@@ -384,6 +396,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if _view.id == _id or _split:
 		return
+	if _actions and _actions.shortcut(event):
+		get_viewport().set_input_as_handled()
+		return
 	var direction := 0
 	if event is InputEventKey:
 		if event.keycode in [KEY_LEFT, Profile.keys.left]:
@@ -446,7 +461,7 @@ func _switch_target(direction := 0) -> void:
 	var targets: Array[int] = []
 	var next_car: Dictionary
 	for car in _sim.frame.cars:
-		if car.finish_ms != 0 or not _roster[car.id].online:
+		if car.finish_ms != 0 or (not _roster[car.id].online and not car.get("auto_drive", false)):
 			continue
 		targets.append(car.id)
 		if next_car.is_empty() or car.place < next_car.place:
@@ -505,7 +520,13 @@ func _quality() -> void:
 func _sync_crew() -> void:
 	if _results or is_queued_for_deletion():
 		return
+	# Disable input immediately, but keep the last authoritative role. A
+	# temporary zero mask must never lift the blindfold or reveal the map.
+	if GameSession.state == "reconnecting":
+		%Controls.set_actions(0)
+		return
 	var mask := GameSession.control_mask()
+	%HUD.special_role = GameSession.role()
 	if GameSession.state == "in_room" and GameSession.phase != "lobby" and %HUD.shared and _id != 0:
 		var previous: int = %HUD.actions
 		if _sim.event == "relay" and previous != mask and _sim.frame.phase == "racing":
@@ -513,7 +534,7 @@ func _sync_crew() -> void:
 		elif _sim.event != "relay" and previous != mask and previous != 0:
 			var message := "Taking over!" if (mask & ~previous) else "Crew back!"
 			if _pending_handoff or (mask & ~previous and previous & ~mask):
-				message = "Hot Swap!"
+				message = "Trust Fall!" if _sim.mods & Rules.TRUST else "Hot Swap!"
 			%HUD.notify(message, 1.5, UI.MINT)
 			_pending_handoff = false
 	%Controls.set_actions(mask & ~Crew.RECOVER if Events.platform(_sim.event) else mask)
@@ -562,6 +583,9 @@ func _sound_horn(id: int) -> void:
 
 
 func _cycle() -> void:
+	if $Chase.remote_enabled:
+		%HUD.notify("Your crew aims the camera", 1.1)
+		return
 	Profile.camera = (Profile.camera + 1) % 4
 	Profile.update()
 	%HUD.notify(["Chase", "Close", "Wide", "Cockpit"][Profile.camera], 0.72)
@@ -569,7 +593,9 @@ func _cycle() -> void:
 
 func pause_on_focus_loss() -> void:
 	if watching_replay():
-		if not _director.paused and not _director._highlight:
+		if _director.driving():
+			_director.end_drive()
+		elif not _director.paused and not _director._highlight:
 			_director.toggle()
 	elif not _paused and not _results and not online:
 		toggle_pause()
@@ -577,6 +603,9 @@ func pause_on_focus_loss() -> void:
 
 func toggle_pause() -> void:
 	if watching_replay():
+		if _director.driving():
+			_director.end_drive()
+			return
 		_close_replay()
 		return
 	if _results:
@@ -634,7 +663,7 @@ func _local_inputs() -> void:
 	if _hybrid:
 		disabled = _hybrid.blocked_seats(live)
 	couch.poll(Profile.deadzone * 0.01, Profile.sensitivity * 0.01, Profile.transmission,
-		Profile.countersteer, Profile.suspension, disabled)
+		Profile.countersteer, Profile.suspension, disabled, Profile.pad)
 	if _hybrid:
 		_hybrid.step(_split, live, _honk)
 		return
@@ -647,6 +676,9 @@ func _local_inputs() -> void:
 			else:
 				_cycle()
 		if car.finish_ms == 0:
+			if couch.twin:
+				car.job = 10 + roundi(10. * float(sample.get("back", 0.0)))
+				car._rear_turn = (car.job - 10) * .1
 			if sample.recover:
 				_sim.reset_car(i)
 			if sample.horn and _sim.frame.phase != "intro" and _sim.frame.tick >= _seat_horns.get(i, 0):
@@ -681,6 +713,8 @@ func _physics_process(dt: float) -> void:
 	_sync_radio()
 	if _finished:
 		_switch_target()
+	if _actions:
+		_actions.sync(_sim.frame, _watch, _view.id, %HUD.display_name(_view.id))
 	_visuals(dt)
 	_events()
 	if _sim.frame.phase == "results":
@@ -689,9 +723,10 @@ func _physics_process(dt: float) -> void:
 
 func _visuals(dt: float) -> void:
 	var visual_tick := int(_sim.frame.get("render_tick", _sim.frame.tick))
+	circuit.low_gravity = bool(Disasters.effects(_sim.frame, _sim.mods) & Rules.GRAVITY)
 	circuit.tick(maxi(0, visual_tick - LocalRace.COUNTDOWN), _sim.frame.cars.size() > 1)
 	if _weather:
-		_weather.tick(int(_sim.frame.tick) - LocalRace.COUNTDOWN, dt)
+		_weather.tick(int(_sim.frame.tick) - LocalRace.COUNTDOWN, dt, Disasters.active(_sim.frame))
 	$Fleet.prepare_frame(_sim.frame, _roster, _view.id)
 	for s in _sim.frame.cars:
 		$Fleet.move_car(s, dt, s.id == _view.id or (_split != null and _sim.frame.phase == "results"))
@@ -706,7 +741,7 @@ func _visuals(dt: float) -> void:
 		sync_input()
 	if _split:
 		_split.tick(_sim.frame, dt, couch.rear)
-	var local: Node3D = $Fleet.vehicles[_view.id]
+	var local: Vehicle = $Fleet.vehicles[_view.id]
 	var surface: Dictionary = $Fleet.road[_view.id]
 	var velocity := Vector2(_view.vx, _view.vz)
 	var speed := velocity.length()
@@ -718,6 +753,11 @@ func _visuals(dt: float) -> void:
 	if _view.fall > 0:
 		focus += local.global_basis.y * $Fleet.CENTER_HEIGHT
 	var rear: bool = couch.rear[0] if couch else %Controls.rear
+	$Chase.remote_enabled = online and not practice and not _finished and _id == _view.id and bool(_sim.mods & Rules.BACKSEAT)
+	if $Chase.remote_enabled:
+		var view := int(_view.get("view", 0))
+		$Chase.remote_angle = 0.66 * view if view != 2 else 0.0
+		rear = view == 2
 	$Chase.follow(_view, focus, surface.grade, dt, rear and not %HUD.blind(), _sim.frame.cars, $Fleet)
 	if not Events.platform(_sim.event):
 		$Chase.limit_to_road(_sim.track, surface.segment)
@@ -749,6 +789,11 @@ func _visuals(dt: float) -> void:
 		var pedal: float = %Controls.axes.y
 		if %HUD.shared or _finished or couch:
 			pedal = _view.get("throttle", 0.0)
+		var last: bool = (
+			_sim.frame.phase == "racing" and _sim.laps > 1 and _view.lap == _sim.laps
+			and not practice and not _sim.frame.has("drill") and _sim.event not in Events.DURATIONS
+		)
+		Sound.cabin(dt, $Chase._inside, local.driver_view.tunnel, last, local.driver_view.scraping)
 		Sound.driving(dt, speed, pedal, _view.drifting, gear)
 		Sound.rivals(dt, _view, _sim.frame.cars, _roster, $Chase.global_basis.x, -$Chase.global_basis.z)
 
@@ -798,10 +843,12 @@ func _impact(id: int, power: float) -> void:
 		return
 	_rumble.impact(id, power)
 	if id == _view.id:
-		$Chase.hit(power)
+		$Chase.hit(power, $Fleet.vehicles[id].impact_direction)
 		Sound.effect("crash", 0.35 + power * 0.64, 1.2 - power * 0.45)
 		if power >= 0.45:
 			Sound.effect("splat", 0.78, 1.05 + power * 0.35)
+		if power >= .61:
+			Sound.scream(power)
 	elif $Fleet.vehicles[_view.id].position.distance_squared_to($Fleet.vehicles[id].position) < 24.0 * 24.0:
 		Sound.effect("crash", power * 0.42, 0.93)
 
@@ -836,6 +883,7 @@ func _events() -> void:
 			Sound.effect("ring", 0.55, 1.0 + _gate * 0.052)
 	if _driver.fall > 0 and not _fall:
 		Sound.effect("drop", 0.73)
+		Sound.scream(.78)
 	elif _driver.air > 0 and not _air:
 		Sound.effect("spring", 0.59)
 	_fall = _driver.fall > 0
@@ -859,6 +907,8 @@ func _events() -> void:
 		_recoveries = _driver.recoveries
 		var note := "Back inside!" if _sim.event == "seek" else "Back to checkpoint"
 		%HUD.notify("Try again!" if frame.has("drill") else note, 1.0)
+	if _sim.event != "" and not _split and _driver.finish_ms == 0:
+		_objective_cues()
 	if _driver.finish_ms != 0 and not _finished:
 		_finished = true
 		circuit.set_next_gate(-1)
@@ -872,7 +922,64 @@ func _events() -> void:
 		_switch_target()
 
 
+func _objective_cues() -> void:
+	# Compare against the last public state. An unchanged snapshot, replay,
+	# or a reconnected car must not fire the same effect every frame.
+	var job := int(_driver.get("job", 0))
+	var meter := int(_driver.get("meter", 0))
+	var until := int(_driver.get("until", 0))
+	var lap := int(_driver.lap)
+	if not _objective.is_empty():
+		var cue := ""
+		var alert := false
+		match _sim.event:
+			"kiri":
+				if until > _objective.until:
+					if job == 1:
+						cue = "Passenger aboard!"
+					elif job == 3:
+						cue = "Fare paid!"
+					elif job == 2:
+						cue = "Missed stop!"
+						alert = true
+						Sound.effect("scream", .73)
+			"chained":
+				if until > _objective.until:
+					cue = "Chain pulled you back!"
+					alert = true
+			"haunted":
+				if lap > _objective.lap:
+					cue = "Ghosts on the road!"
+			"crown":
+				if job != _objective.job:
+					cue = "Crown stolen!" if not job else "Crown captured!"
+					alert = not job
+			"sabotage":
+				if lap > _objective.lap:
+					cue = "Trap armed at %d!" % job
+				elif until > _objective.until:
+					cue = "Trap sprung!"
+			"bounty":
+				if meter > _objective.meter:
+					cue = "Bounty claimed!"
+			"convoy":
+				if meter < _objective.meter:
+					cue = "Cargo hit!  -%d%%" % (_objective.meter - meter)
+					alert = job != 2
+			"boss":
+				if job < _objective.job:
+					cue = "Boss caught a driver!"
+					alert = true
+		if cue:
+			%HUD.notify(cue, 1.24, UI.HONEY if alert else UI.MINT)
+			if not alert:
+				Sound.effect("ring", .64, 1.663)
+	_objective = {"job": job, "meter": meter, "until": until, "lap": lap}
+
+
 func _show_results() -> void:
+	if _actions:
+		_actions.hide()
 	_results = true
 	_rumble.stop()
 	_watch.hide()
@@ -896,12 +1003,16 @@ func _show_results() -> void:
 	if not online:
 		unlocked = Profile.log_race(_sim.track.id, _sim.laps, _driver, _roster[_id],
 			_roster.size(), false, _mode_label(cup))
+	var report := online_report
+	if not online and not challenge and not series.config.get("trial", false) and (_roster.size() > 1 or couch):
+		series.recap.add(_sim.frame.cars, _roster, _sim.track.name)
+		report = series.recap.current
 	var reel := Reel.select(_tape)
 	var highlight := not reel.is_empty()
 	var extras := {
 		"event": _sim.event, "outcome": Events.outcome(_sim.event, _sim.frame.cars),
 		"awards": Awards.tally(_sim.frame.cars, _roster), "cup": cup,
-		"claims": Claims.compile(_sim.frame.cars, _roster, rivalries),
+		"claims": Claims.compile(_sim.frame.cars, _roster, rivalries), "report": report,
 		"trial": not online and series.config.get("trial", false),
 		"unlocked": unlocked, "next_course": next_course, "split": _split != null,
 		"replay": _tape.frames >= 2, "highlight": highlight, "partial": _tape.start_ms > 200,

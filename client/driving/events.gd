@@ -4,36 +4,73 @@ extends RefCounted
 const Rules := preload("res://client/game/rules.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
+const RoadEvents := preload("res://client/driving/road_events.gd")
+const Chain := preload("res://client/driving/chain.gd")
 const GREEN := 540
 const HIDE := 20 * 60
-const DURATIONS := {"seek": 110, "arena": 90, "tandem": 150, "infection": 120}
-const IDS := ["", "wrong_way", "potato", "cops", "arena", "infection", "delivery", "tandem", "relay", "lava", "seek", "teams"]
+const DURATIONS := {"seek": 110, "arena": 90, "tandem": 150, "infection": 120, "crown": 90, "bounty": 90}
+const IDS := [
+	"", "wrong_way", "potato", "cops", "arena", "infection", "delivery", "tandem", "relay", "lava", "seek", "teams",
+	"chained", "kiri", "haunted", "sabotage", "double", "crown", "convoy", "bounty", "boss", "journey",
+]
 const TITLES := [
 	"Circuit", "Wrong Way", "Hot Potato", "Cops & Robbers", "Last Car Standing",
 	"Infection", "Delivery Disaster", "Tandem Drift", "Relay Race",
 	"The Floor Is Lava", "Hide and Seek", "Team Racing",
+	"Chained Together", "Kiri Bang!", "Haunted Lap", "Road Sabotage", "Double Trouble",
+	"King of the Hill", "Truck Convoy", "Bounty Hunter", "Boss Race", "Impossible Journey",
 ]
 const HELP := [
-	"First across the final line wins.",
-	"Two directions. One road. Follow your rings.",
-	"Bump a rival to pass it on before the timer hits zero.",
-	"Escape or pin the getaway cars. Hard hits help you arrest them.",
-	"Keep your wheels inside the shrinking disc. Push everyone else off.",
-	"Infected cars spread slime on impact. Survive two minutes or finish.",
-	"Keep your cargo intact. A broken load costs time to replace.",
-	"Slide together within 16 m. Most points wins when time runs out or someone finishes.",
-	"One teammate drives at a time. Pass all controls every two rings.",
-	"Outrun the lava front. A recovery can drop you into it.",
-	"Tiny cars. Hide behind giant drums. After 20 seconds the seeker can tag you.",
-	"Mint vs Cherry. Your whole team's finishing positions count.",
+	"Pass every glowing ring in order and cross the final line first.",
+	"Alternate grid places race in opposite directions on the same road. Follow your rings to the finish.",
+	"A collision passes the potato. When the 18-second fuse burns out, the holder drops out. Finish first or survive alone.",
+	"Get a getaway car across the line or arrest every getaway driver. Hard hits and low-speed pins fill the arrest meter.",
+	"Shove rivals off a shrinking disc. Be the last car left, or the closest to the center after 90 seconds.",
+	"Infected cars spread slime on impact. Stay clean for two minutes or get a clean car across the finish.",
+	"Deliver your cargo first. Crashes and recoveries cost cargo health. A broken load stops the car for a replacement.",
+	"Drift together within 16 m to score. Lead on points when someone finishes or the 150-second clock runs out.",
+	"One teammate drives at a time. Pass all six controls every two rings. Get your team across the line first.",
+	"Stay ahead of the lava. The chase starts after 16 seconds. Cross the line first or be the last survivor.",
+	"Hide behind giant drums for a 20-second head start. The seeker then gets 90 seconds to tag every hider.",
+	"Mint against Cherry. Each finisher earns points for the team. The highest combined score wins.",
+	"Elastic links join pairs or a final trio. Race the whole chain to the finish. Your last car sets the team's time.",
+	"Run an angkot route. Pick up at rings 1 and 5. Drop off at 3 and 7. Finish with the most paid fares.",
+	"Past laps return as solid ghosts. Race at least two laps and dodge earlier versions of everyone on the road.",
+	"Honk to hide a trap at the next numbered ring on your side of the road. Avoid the traps next lap and finish first.",
+	"The captain steers the front and recovers. The partner steers the rear and drifts. Both drivers get gas and brake.",
+	"Take the crown and keep moving. The longest moving reign wins after 90 seconds or the first finish.",
+	"Deliver the truck's cargo before time runs out. Raiders win if they destroy the load or stop the delivery.",
+	"Hit your marked target off the road within four seconds of contact. Lead on claims at 90 seconds or the first finish.",
+	"Outrun a giant slime, dinosaur or train. Bring everyone home before your team runs out of shared lives.",
+	"Race a Grand Prix with Arcade or Hardcore damage. Heat, tire wear and damage follow you to the next circuit."
 ]
 const MINT := Color("5dffd3")
 const RED := Color("ff6576")
 var cooldown := 0
+var road := RoadEvents.new()
+
+
+static func boss_kind(track_id: String) -> String:
+	match track_id:
+		"dino", "stone", "mesa", "grove", "dragon", "bali", "bromo", "puncak", "kelok", "bolivia", "caldera", "volcano":
+			return "dino"
+		"swiss", "jakarta", "shibuya", "neon", "sakura", "fuji", "paris", "monaco", "amalfi", "mudik", "port", "junction", "wall":
+			return "train"
+	return "slime"
 
 
 static func title(id: String) -> String:
 	return TITLES[maxi(0, IDS.find(id))]
+
+
+## A stable margin for roof accessories, even during a crown handoff.
+static func tag_lift(id: String) -> float:
+	match id:
+		"crown":
+			return 1.275
+		"convoy":
+			return .943
+	return .12
 
 
 static func tip(id: String) -> String:
@@ -50,14 +87,43 @@ static func blocked(id: String, split_controls := false) -> int:
 	var mask := Rules.NO_BRAKES if split_controls and id != "relay" else 0
 	if platform(id):
 		return (mask | Rules.DEATH | Rules.DOUBLE_BACK | Rules.SHRINKING | Rules.MUSICAL_CARS |
-			Rules.SHARED_FATE | Rules.INVISIBLE | Rules.GRAVITY | Rules.BOUNCY | Rules.REVERSE)
+			Rules.SHARED_FATE | Rules.INVISIBLE | Rules.GRAVITY | Rules.BOUNCY | Rules.REVERSE |
+			Rules.SURFACES | Rules.FUEL | Rules.BREAKAWAY | Rules.DIRECTOR | Rules.BLOWOUT | Rules.TOW)
 	if id in ["cops", "infection", "potato", "lava", "tandem"]:
 		return mask | Rules.DEATH
-	return Rules.BLIND_DRIVER if id == "relay" else mask
+	match id:
+		"chained":
+			return mask | Rules.DEATH | Rules.DOUBLE_BACK | Rules.SHARED_FATE | Rules.INVISIBLE | Rules.TOW
+		"kiri":
+			return mask | Rules.DEATH | Rules.NO_BRAKES | Rules.GARAGE | Rules.MUSICAL_CARS
+		"haunted":
+			return mask | Rules.DOUBLE_BACK
+		"sabotage":
+			return mask | Rules.DOUBLE_BACK | Rules.EXPLOSIVE_HORN | Rules.TOW
+		"double":
+			return mask | Rules.BLIND_DRIVER | Rules.NO_BRAKES | Rules.CREW_EXTRAS
+		"crown", "bounty":
+			return mask | Rules.DEATH | Rules.DOUBLE_BACK | Rules.INVISIBLE
+		"convoy":
+			return mask | Rules.DEATH | Rules.DOUBLE_BACK | Rules.INVISIBLE | Rules.GARAGE | Rules.MUSICAL_CARS | Rules.TINY
+		"boss":
+			return mask | Rules.DEATH | Rules.DOUBLE_BACK
+		"journey":
+			return mask | Rules.DEATH | Rules.MUSICAL_CARS | Rules.GARAGE
+	return (Rules.BLIND_DRIVER | Rules.CREW_EXTRAS) if id == "relay" else mask
+
+
+## Keep the loading card and local grid in step with server/events.go.
+static func grid_model(event: String, choice: String, first: bool) -> String:
+	if event == "kiri":
+		return "angkot"
+	if event == "convoy" and first:
+		return "oleng"
+	return choice
 
 
 static func needs_rivals(id: String, mods := 0) -> bool:
-	return id not in ["", "delivery", "relay", "lava"] or bool(mods & Rules.RIVAL_MODS)
+	return id not in ["", "delivery", "relay", "lava", "kiri", "haunted", "sabotage", "double", "boss", "journey"] or bool(mods & Rules.RIVAL_MODS)
 
 
 static func rival_requirement(id: String, mods: int) -> String:
@@ -68,12 +134,16 @@ static func rival_requirement(id: String, mods: int) -> String:
 
 
 static func allows_swap(id: String) -> bool:
-	return id != "relay" and not platform(id)
+	return id not in ["relay", "double"] and not platform(id)
 
 
 static func choose(options: Dictionary, id: String, split_controls := false) -> void:
 	options.event = id
 	options.mods &= ~blocked(id, split_controls)
+	if id == "journey":
+		options.rounds = maxi(3, options.get("rounds", 1))
+		if not options.mods & Rules.DAMAGE_MASK:
+			options.mods |= Rules.ARCADE
 	if not allows_swap(id):
 		options.swap = false
 
@@ -94,7 +164,7 @@ static func route(id: String, event: String, mods: int, opposite := false) -> Di
 
 
 static func chaser(event: String, s: Dictionary) -> bool:
-	return (event == "cops" and s.job == 2) or (event == "infection" and s.job == 1)
+	return (event == "cops" and s.job == 2) or (event == "infection" and s.job == 1) or (event == "convoy" and s.job != 1)
 
 
 static func spawn(track: Dictionary, event: String, position: int, count: int) -> Dictionary:
@@ -123,9 +193,21 @@ static func spawn(track: Dictionary, event: String, position: int, count: int) -
 					s.until = GREEN + HIDE
 		"delivery":
 			s.meter = 100
-		"tandem":
+		"tandem", "chained":
 			s.job = mini(1 + (position - 1) / 2, maxi(1, count / 2))
-			s._tandem = true
+			s._tandem = event == "tandem"
+		"boss":
+			s.job = mini(5, 2 + count)
+			s.meter = RoadEvents.BOSS_ORIGIN
+		"convoy":
+			s.job = 1 if position == 1 else 2 + (position - 2) % 2
+			s.meter = 100
+		"double":
+			s.job = 10
+			s.meter = 100
+			s.until = 100
+	if event in RoadEvents.SCORE:
+		s._score_by_meter = true
 	if platform(event):
 		var angle := (position - 1) * PI / 5
 		s.x = sin(angle) * 17.
@@ -181,6 +263,8 @@ static func platform_surface(id: String, tick: int, s: Dictionary, track: Dictio
 
 func hit(id: String, tick: int, a: Dictionary, b: Dictionary) -> void:
 	match id:
+		"crown", "bounty", "convoy":
+			road.hit(id, tick, a, b)
 		"potato":
 			if tick >= cooldown and a.job != b.job:
 				var old := int(a.job)
@@ -284,6 +368,24 @@ static func _win(race: RefCounted, s: Dictionary) -> void:
 
 static func resolve(race: RefCounted) -> void:
 	var id: String = race.event
+	match id:
+		"chained":
+			Chain.results(race)
+			return
+		"convoy":
+			RoadEvents.truck_run(race)
+			return
+		"boss":
+			race._event_rules.road.slime_chase(race)
+			return
+		"sabotage":
+			RoadEvents.spring_traps(race)
+			return
+		"crown", "bounty":
+			race._event_rules.road.resolve_contest(race)
+			return
+		"double", "kiri", "haunted", "journey":
+			return
 	if id in ["", "wrong_way", "delivery", "teams", "relay"]:
 		return
 	var cars: Array = race.cars
@@ -393,7 +495,7 @@ static func status(id: String, s: Dictionary, tick: int) -> String:
 			return ("Search in %ds" % seconds if seconds else "Seeker  ·  Tag them") if job else "Hide behind drums"
 		"teams":
 			return "Mint team" if job == 1 else "Cherry team"
-	return ""
+	return RoadEvents.objective(id, s, tick, job, meter, seconds)
 
 
 static func outcome(id: String, cars: Array) -> String:
@@ -406,9 +508,23 @@ static func outcome(id: String, cars: Array) -> String:
 		return "%s   ·   Mint %d   /   Cherry %d" % [winner, points[0], points[1]]
 	var first := cars.find_custom(func(s): return s.place == 1 and s.finish_ms > 0)
 	if first < 0:
-		return ""
+		return "The boss caught your crew!" if id == "boss" else ""
 	var s: Dictionary = cars[first]
 	match id:
+		"chained":
+			return "Chain %d wins together" % s.job
+		"kiri":
+			return "Best route   ·   %d fare%s" % [s.meter, "" if s.meter == 1 else "s"]
+		"crown":
+			return "Longest reign   ·   %.2f s" % (s.meter / 60.)
+		"convoy":
+			return "Raiders win" if s.job == 2 else "Delivered with %d%% cargo" % s.meter
+		"bounty":
+			return "Top hunter   ·   %d claimed" % s.meter
+		"boss":
+			return "All escaped!   ·   %d heart%s left" % [s.job, "" if s.job == 1 else "s"]
+		"journey":
+			return "Journey   ·   Stage %d of %d" % [s.job, s.meter]
 		"tandem":
 			if cars.size() <= 3:
 				return "Tandem high score  ·  %d pts" % s.meter

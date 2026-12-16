@@ -2,6 +2,7 @@ extends Control
 ## Private directions stay on the crew channel. Reactions go to the room.
 ## The server announces the handoff before it changes action ownership.
 const UI := preload("res://client/ui/widgets.gd")
+const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Session := preload("res://client/network/game_session.gd")
 const Layout := preload("res://client/driving/touch_layout.gd")
@@ -20,6 +21,11 @@ const DARK := Color(0.11, 0.075, 0.23, 0.92)
 const TINTS := [UI.HONEY, UI.MINT, Color("ff907f"), UI.HONEY]
 var _keys: Array[int] = []
 var _switcher: Button
+const MECHANIC := ["Gear −", "Cool", "Fix", "Gear +"]
+const CAMERA := ["Left", "Front", "Rear", "Right"]
+var _role := ""
+var _cool := 0
+var _repair := 0
 var _reactions := false
 var _can_toggle := false
 var _names := {}
@@ -104,6 +110,7 @@ func setup(session: Session = null) -> void:
 
 func _roles() -> void:
 	_team.clear()
+	_role = _session.role()
 	var team := _session.team_id()
 	var seats := []
 	for member in _session.players:
@@ -177,10 +184,22 @@ func _layout() -> void:
 
 func _style_buttons() -> void:
 	_switcher.text = "Guide" if _reactions else "React"
+	if _reactions and _role in ["Mechanic", "Camera"]:
+		_switcher.text = "Pit" if _role == "Mechanic" else "View"
 	_switcher.tooltip_text = "Back on a pad or " + OS.get_keycode_string(_keys[4]) if _keys.size() >= 5 else "Back on a pad"
 	for i in _buttons.size():
 		var title_text: String = LABELS[i] if _reactions else TITLES[i]
+		if not _reactions:
+			if _role == "Mechanic":
+				title_text = MECHANIC[i]
+				if i == 1 and _cool > 0:
+					title_text = "%ds" % _cool
+				if i == 2 and _repair > 0:
+					title_text = "%ds" % _repair
+			if _role == "Camera":
+				title_text = CAMERA[i]
 		var button := _buttons[i]
+		button.accessibility_name = title_text
 		var active := _called == i
 		var arrow: Sprite2D = button.get_node("Direction")
 		arrow.visible = _on_pad and not _touch
@@ -223,8 +242,18 @@ func update_driver(driver: Dictionary, frame: Dictionary, enabled: bool) -> void
 	if not live:
 		_clear_swap()
 		return
+	if _role == "Mechanic":
+		var cool := ceili(float(driver.get("cool", 0)) / 60.0)
+		var service := ceili(float(driver.get("service", 0)) / 60.0)
+		if _cool != cool or _repair != service:
+			_cool = cool
+			_repair = service
+			_style_buttons()
 	var count := _seconds(driver, frame)
 	if count > 0 and count != _swap_count:
+		if _session.options.mods & Rules.TRUST:
+			_announce(count, ["New controls"])
+			return
 		_announce(count, ["Take " + ("all controls" if _next_mask == Crew.ALL else Crew.label(_next_mask))])
 	elif not count and _swap.visible:
 		_clear_swap()
@@ -249,6 +278,8 @@ func _seconds(driver: Dictionary, frame: Dictionary) -> int:
 func _announce(count: int, labels: Array) -> void:
 	_swap_count = count
 	var heading := "Hot Swap  %ds" % count
+	if _session and _session.options.mods & Rules.TRUST:
+		heading = "Trust Fall  %ds" % count
 	var next := "\n".join(labels)
 	var line := heading + "   ·   " + next
 	var font := _swap.get_theme_font("font")
@@ -272,6 +303,11 @@ func _clear_swap() -> void:
 func _input(event: InputEvent) -> void:
 	if not _mic or not is_visible_in_tree():
 		return
+	if (event is InputEventJoypadButton or event is InputEventJoypadMotion) and _session.local_party:
+		# Reactions on this toolbar belong to P1's socket. A guest's right
+		# stick must never start or release P1's radio gesture.
+		if not _session.local_party.primary_pad(event.device):
+			return
 	var index := -1
 	if event is InputEventKey and event.pressed and not event.echo:
 		_use_pad(false)
@@ -336,6 +372,8 @@ func _send(index: int) -> void:
 		if _can_toggle:
 			_toggle()
 	else:
+		if _role == "Mechanic" and ((index == 1 and _cool) or (index == 2 and _repair)):
+			return
 		_session.callout(WORDS[index])
 
 
@@ -349,7 +387,14 @@ func _reaction(id: int, cue: String) -> void:
 func _receive(id: int, word: String) -> void:
 	if not _mic or not _team.has(id) or word not in WORDS:
 		return
-	_pop(id, _team, WORDS.find(word), TITLES[WORDS.find(word)].to_upper(), false)
+	var index := WORDS.find(word)
+	var label: String = TITLES[index]
+	if id != Session.support_driver(_session.players, _session.team_id()):
+		if _session.options.mods & Rules.MECHANIC:
+			label = MECHANIC[index]
+		if _session.options.mods & Rules.BACKSEAT:
+			label = CAMERA[index]
+	_pop(id, _team, index, label.to_upper(), false)
 
 
 func _pop(id: int, names: Dictionary, slot: int, text: String, public: bool) -> void:

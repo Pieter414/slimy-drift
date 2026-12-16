@@ -67,7 +67,7 @@ func (l *lobby) relay(p *peer, packet []byte) string {
 			continue
 		}
 		to := seat.voiceCar()
-		if to == nil {
+		if to == nil || (from == to && !from.hears(s.id, seat.id)) {
 			continue
 		}
 		d, dy := from.pos.sub(to.pos), from.y-to.y

@@ -9,8 +9,12 @@ const VEHICLE_BITS := ((1 << 10) - 1) << 1
 ## else's view or writing the shared single-player preference.
 var mode_override := -1
 var _surface: RoadSurface
+var remote_angle := 0.0
+var remote_enabled := false
 var _yaw := 0.0
 var _shake := 0.0
+var _impulse := Vector3.UP
+var _elapsed := 0.
 var _started := false
 var _target_id := -1
 var _rear := false
@@ -31,8 +35,27 @@ func _ready() -> void:
 	_rng.seed = 924
 
 
-func hit(power: float) -> void:
-	_shake = maxf(power, _shake)
+func hit(power: float, direction := Vector3.UP) -> void:
+	if not Profile.shake or power < _shake:
+		return
+	_shake = clampf(power, 0., 1.)
+	_impulse = direction.normalized()
+	_elapsed = 0.
+	if _inside and _instruments and _instruments.visible:
+		_instruments.hit(_shake, _impulse.x)
+
+
+func _jolt(yaw: float, dt: float) -> Vector3:
+	if not Profile.shake or _shake <= 0.:
+		_shake = 0.
+		return Vector3.ZERO
+	# Recoil against the local impulse first, then rebound along that same
+	# line. The car can be sideways relative to the road or chase camera.
+	_elapsed += dt
+	_shake = move_toward(_shake, 0., dt * 2.8)
+	var pulse := -.28 * cos(39. * _elapsed)
+	var buzz := Vector3(_rng.randf_range(-.043, .043), _rng.randf_range(-.053, .053), 0.)
+	return (_impulse * pulse + buzz).rotated(Vector3.UP, yaw) * _shake
 
 
 func reset_follow() -> void:
@@ -48,7 +71,7 @@ func follow(
 	s: Dictionary, car: Vector3, grade: float, delta: float, rear: bool, cars: Array, fleet: Node = null
 ) -> void:
 	var mode: int = mode_override if mode_override >= 0 else Profile.camera
-	var cockpit: bool = mode == COCKPIT and s.fall <= 0. and fleet != null
+	var cockpit: bool = not remote_enabled and mode == COCKPIT and s.fall <= 0. and fleet != null
 	if fleet:
 		cull_mask = fleet.camera_mask(cull_mask, s.id, cockpit)
 	if cockpit:
@@ -66,6 +89,7 @@ func follow(
 		_started = false
 		_shake = 0.0
 	if s.fall > 0.0 and _started:
+		_shake = 0.
 		# Glide to the spot where the wheels left the ground. A stationary
 		# chase camera can lose the entire tumble behind the verge.
 		if not _falling:
@@ -91,6 +115,8 @@ func follow(
 	var snap: bool = not _started or rear != _rear or _falling or _recoveries != s.recoveries
 	_falling = false
 	_recoveries = s.recoveries
+	if remote_enabled:
+		angle += remote_angle
 	_yaw = angle if snap else lerp_angle(_yaw, angle, 1.0 - exp(-8.8 * delta))
 	_rear = rear
 	_started = true
@@ -114,10 +140,9 @@ func follow(
 		aim.y -= minf(1.4, s.air * 2.0)
 	if not snap:
 		position_goal.y = lerpf(global_position.y, position_goal.y, 1 - exp(-14 * delta))
-	_shake = move_toward(_shake, 0, delta * 2.8)
-	if Profile.shake and _shake > 0:
-		position_goal.x += _rng.randf_range(-0.2, 0.2) * _shake
-		position_goal.y += _rng.randf_range(-0.13, 0.13) * _shake
+	if snap:
+		_shake = 0.
+	position_goal += _jolt(s.yaw, delta)
 	global_position = position_goal
 	look_at(aim)
 	_focus = car + Vector3.UP
@@ -133,6 +158,7 @@ func _leave_cockpit() -> void:
 
 
 func _dashboard(s: Dictionary, vehicle: Vehicle, grade: float, dt: float, rear: bool) -> void:
+	vehicle.driver_view.light_road()
 	if not _instruments:
 		var panel := CanvasLayer.new()
 		panel.layer = 1
@@ -146,12 +172,12 @@ func _dashboard(s: Dictionary, vehicle: Vehicle, grade: float, dt: float, rear: 
 	_rear = rear
 	_started = true
 	_falling = false
-	_shake = 0. if snap else move_toward(_shake, 0., dt * 3.2)
+	if snap:
+		_shake = 0.
 	var speed := Vector2(s.vx, s.vz).length()
 	var eye := vehicle.to_global(vehicle.eye())
 	eye.y = maxf(eye.y, vehicle.global_position.y + .35)
-	if Profile.shake and _shake > 0.:
-		eye += Vector3(_rng.randf_range(-.054,.054), _rng.randf_range(-.046,.046), 0.) * _shake
+	eye += _jolt(s.yaw, dt) * .238
 	# Body heading is essential here. Following velocity hides the slip
 	# angle and causes a second camera swing as the tyres regain grip.
 	_yaw = float(s.yaw) + (PI if rear else 0.)
@@ -167,6 +193,7 @@ func _dashboard(s: Dictionary, vehicle: Vehicle, grade: float, dt: float, rear: 
 	_instruments.visible = not rear
 	if not rear:
 		_instruments.update(s.steer, speed, s.get("heat", 0.), vehicle.color)
+		_instruments.feedback(s, vehicle, speed, dt, snap)
 	if snap:
 		reset_physics_interpolation()
 

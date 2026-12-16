@@ -4,6 +4,7 @@ extends ColorRect
 signal closed
 
 const UI := preload("res://client/ui/widgets.gd")
+const Guide := preload("res://client/ui/field_guide.gd")
 const Demo := preload("res://client/ui/tutorial_demo.gd")
 const DEVICES := ["Keyboard", "Gamepad", "Touch"]
 const TITLES := ["Take the wheel", "Catch the slide", "Read the race"]
@@ -38,6 +39,8 @@ func _ready() -> void:
 	_device_picker = UI.arrows("", _change_device.bind(-1), _change_device.bind(1), 18)
 	_device_picker.custom_minimum_size.x = 258
 	header.add_child(_device_picker)
+	var guide := UI.button("Field guide", func(): Guide.open(self), "Quiet", 46)
+	header.add_child(guide)
 	header.add_child(UI.button("Skip", close, "Quiet", 46))
 	layout.add_child(header)
 	var row := UI.row(31)
@@ -60,6 +63,8 @@ func _ready() -> void:
 	_next.name = "NextLesson"
 	footer.add_child(UI.expand(_next))
 	layout.add_child(footer)
+	# Left and right cycle the input selector. Up must reach the actions beside it.
+	_next.focus_neighbor_top = _next.get_path_to(guide)
 	_show_lesson()
 
 
@@ -68,11 +73,11 @@ func _change_device(direction: int) -> void:
 	_show_lesson(false)
 
 
-func _binding(action: String, gamepad: String, touch: String) -> String:
+func _binding(action: String, touch: String) -> String:
 	if _device == 2:
 		return touch
 	if _device == 1:
-		return gamepad
+		return "Left stick" if action == "left" else Profile.pad.label(action)
 	return OS.get_keycode_string(Profile.keys[action])
 
 
@@ -85,21 +90,21 @@ func _show_lesson(focus_next := true) -> void:
 	_demo.lesson = _page
 	_back.disabled = _page == 0
 	_next.text = "Let’s race!" if _page == 2 else "Next   ›"
-	var steer := _binding("left", "Left stick", ["Arrows", "Joystick", "Wheel", "Slider", "Tilt"][Profile.mobile_control])
+	var steer := _binding("left", ["Arrows", "Joystick", "Wheel", "Slider", "Tilt"][Profile.mobile_control])
 	if _device == 0:
-		steer += " / " + _binding("right", "", "")
+		steer += " / " + _binding("right", "")
 	match _page:
 		0:
-			_step(_binding("gas", "RT", "Gas"), "Hold to accelerate. Brake before a bend, while you’re still pointing straight.")
-			_step(_binding("brake", "LT", "Brake"), "Slow down, then keep holding to reverse.")
+			_step(_binding("gas", "Gas"), "Hold to accelerate. Brake before a bend, while you’re still pointing straight.")
+			_step(_binding("brake", "Brake"), "Slow down, then keep holding to reverse.")
 			_step(steer, "Turn gently. The tires will keep sliding when you let go.")
 			_hint(["Arrow keys work too. Change bindings in Settings.",
-				"Use the D-pad to steer or navigate the menus.",
+				"Steer with the stick or %s and %s. The D-pad navigates menus." % [Profile.pad.label("left"), Profile.pad.label("right")],
 				"Try five steering styles in Settings under Mobile."][_device])
 		1:
-			_step(_binding("drift", "A", "Drift"), "Tap as you turn. Release and steer into the slide to straighten up.")
+			_step(_binding("drift", "Drift"), "Tap as you turn. Release and steer into the slide to straighten up.")
 			_step("Jump", "Line up straight. When the speed cue turns green, keep the gas down to clear the gap.")
-			_step(_binding("reset", "Y", "Recover"), "Return to your last ring. The clock keeps running during a wipeout.")
+			_step(_binding("reset", "Recover"), "Return to your last ring. The clock keeps running during a wipeout.")
 			_hint("Cars can bump each other off the road. Leave room at the ramp!")
 		2:
 			_step("Rings", "Drive through the lit rings in order. First across the final line wins.")

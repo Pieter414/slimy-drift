@@ -8,7 +8,7 @@ const SLIDE_TRAVEL := 0.71
 const WHEEL_LOCK := PI * 0.5
 # Leave the top instruments, five rows of standings and the minimap
 # above the thumb zones even with a tall landscape home indicator.
-const LEFT_HUD := 254.0
+const LEFT_HUD := 280.0 # 84 px minimap below the FPS and conditions rows.
 const RIGHT_HUD := 323.0
 const MIN_SIZE := 70
 const MAX_SIZE := 140
@@ -173,6 +173,63 @@ static func place(
 				best = distance
 				result = candidate
 	return result
+
+
+## Swap both thumbs' controls as a group. The right dashboard can leave
+## less room than the left for a steering wheel. Move the group first and
+## reduce it only if all the targets cannot fit at their original size.
+static func swap_sides(
+	bounds: Array[Rect2], regions: Array[Rect2], mode: int, buttons: Dictionary
+) -> Dictionary:
+	var factor := bounds[0].size.x / WIDTH
+	if factor <= 0:
+		return {}
+	var stock := areas(bounds, mode)
+	var axis := (regions[0].end.x + regions[1].position.x) * .5
+	var swapped := {}
+	for side in 2:
+		var wanted := {}
+		var group := Rect2()
+		for key in buttons:
+			var area: Rect2 = buttons[key]
+			if int(area.get_center().x < axis) != side:
+				continue
+			area.position.x = 2 * axis - area.end.x
+			group = area if wanted.is_empty() else group.merge(area)
+			wanted[key] = area
+		if wanted.is_empty():
+			continue
+		# The two arrows still read left to right on the other side.
+		if wanted.has("left") and wanted.has("right") and wanted.left.get_center().x > wanted.right.get_center().x:
+			var delta: Vector2 = wanted.right.get_center() - wanted.left.get_center()
+			wanted.left.position += delta
+			wanted.right.position -= delta
+		var keys := wanted.keys()
+		keys.sort_custom(func(a: String, b: String): return wanted[a].size.y > wanted[b].size.y)
+		var result := {}
+		var zone := regions[side]
+		for percent in range(100, MIN_SIZE - 1, -5):
+			result.clear()
+			var ratio := percent * .01
+			var extent := group.size * ratio
+			var corner := group.get_center() - extent * .5
+			corner = corner.clamp(zone.position, zone.position.max(zone.end - extent))
+			for key in keys:
+				var original: Rect2 = stock[key]
+				var rect: Rect2 = wanted[key]
+				var scale := maxi(MIN_SIZE, roundi(percent * rect.size.x / original.size.x))
+				var center := corner + (rect.get_center() - group.position) * ratio
+				var dims := original.size * (scale * .01)
+				var placed := place(result, key, Rect2(center - dims * .5, dims), zone, factor)
+				if not placed.has_area():
+					break
+				result[key] = placed
+			if result.size() == keys.size():
+				break
+		if result.size() != keys.size():
+			return {}
+		swapped.merge(result)
+	return swapped
 
 
 static func customized(

@@ -2,11 +2,17 @@ package main
 
 import "math"
 
+// Keep enough in reserve to reach the next pad if traffic or a tight
+// switchback prevents this stop. Mirrors Pilot.FUEL_RESERVE.
+const pilotFuelReserve = 45
+
 // Like client/driving/pilot.gd, a rival chooses inputs only. It shares
 // the same tires, checkpoint rules, recovery cooldown and adaptive model.
 type pilot struct {
 	level, stuck, cooldown, attack int
 	gate, recoveries, retries      int
+	parking                        int
+	pullIn                         bool
 	lane, home                     float64
 	rival                          *racer
 }
@@ -56,9 +62,37 @@ func (c *circuit) speedPlan() []float64 {
 	return limits
 }
 
+// Only an empty, disconnected car needs a stand-in. Connected teammates
+// already receive the missing actions, and a blind crew must wait for its
+// driver. Keep the player's identity, car, timers and control mask intact.
+// A driver must return for the last leg. An AI cannot win on their behalf.
+func (r *race) updateStandIn(d *racer) {
+	if r.phase != "racing" || r.practice || r.platform() || d.guided || r.mods&blindDriver != 0 ||
+		d.finishMS != 0 || d.online() || d.gates >= r.laps*gateCount {
+		d.standIn, d.missingTicks = nil, 0
+		return
+	}
+	d.missingTicks++
+	if d.missingTicks >= 60 && d.standIn == nil {
+		d.standIn = newPilot(d.slot+1, 1)
+		d.protect = max(.65, d.protect)
+	}
+}
+
+func (d *racer) active() bool { return d.standIn != nil || d.online() }
+
 func (r *race) botInputs() {
 	if len(r.grid) == 0 {
-		return
+		needed := false
+		for _, d := range r.order {
+			if d.standIn != nil {
+				needed = true
+				break
+			}
+		}
+		if !needed {
+			return
+		}
 	}
 	// Read every pose before moving any car, so the choice of lane
 	// doesn't depend on who happens to have the lower ID.
@@ -68,27 +102,20 @@ func (r *race) botInputs() {
 			traffic[i] = r.courseFor(d).roadProject(d.pos, d.previous)
 		}
 	}
-	for _, entry := range r.grid {
-		d := r.cars[entry.ID-1]
-		if d.finishMS != 0 {
+	for _, d := range r.order {
+		ai := d.bot
+		if ai == nil {
+			ai = d.standIn
+		}
+		if d.finishMS != 0 || ai == nil {
 			continue
 		}
-		d.input = d.bot.inputFor(r, d, &traffic)
+		d.input = ai.inputFor(r, d, &traffic)
 		if r.mods&randomSteering != 0 && inverted(r.tick-greenTick-12) {
 			// A short reaction delay before the pilot catches an inversion.
 			d.input.steer *= -1
 		}
-		d.held = 0
-		if d.input.throttle > 0 {
-			d.held |= gas
-		} else if d.input.throttle < 0 {
-			d.held |= stop
-		}
-		if d.input.steer > 0 {
-			d.held |= right
-		} else if d.input.steer < 0 {
-			d.held |= left
-		}
+		d.held = d.input.pressed()
 	}
 }
 
@@ -155,7 +182,16 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 			}
 		}
 	}
+	needsFuel := r.mods&fuelStops != 0 && d.Fuel < pilotFuelReserve && d.air == 0 && d.gates > 0
+	if !needsFuel || p.gate != d.gates {
+		p.parking = 0
+	}
 	if p.recoveries != d.recoveries {
+		p.parking, p.pullIn = 0, false
+		if needsFuel && speed < .05 && d.protect > 1 {
+			// Bound the manoeuvre if traffic blocks the pad.
+			p.parking = 20 * 60
+		}
 		if d.gates != p.gate {
 			p.retries = 0
 		}
@@ -174,7 +210,69 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 		// following the exact same path from a standing start.
 		line = [...]float64{1.35, 0, -.6, .6, -1.35}[p.retries%5]
 	}
-	target = target.add(targetSegment.tangent.right().mul(line * (1 - 2*margin)))
+	line *= 1 - 2*margin
+	pitApproach := false
+	if needsFuel && (d.gates < r.laps*gateCount || p.parking > 0) {
+		if d.Pit > 0 {
+			p.stuck = 0
+			return controls{handbrake: true}
+		}
+		if p.parking > 0 {
+			if input, ok := p.recoveryStop(track, d, near, front, speed); ok {
+				return input
+			}
+		}
+		length := float64(n) * track.spacing
+		// Both halves of the pad count, including the six metres past
+		// the hoop. After recovery, aim for the pad at this gate first.
+		stage := d.gates
+		left := wrap(float64(stage%gateCount)/gateCount-near.progress+.5, 1)*length - .5*length
+		if stage > 1 && left > length/gateCount-6 {
+			left -= length / gateCount
+			stage--
+		}
+		if left > -6 && left < 52 && !(p.retries > 0 && d.gates == p.gate) {
+			p.rival = nil
+			goal = min(goal, math.Sqrt(3.3*max(0, left-8)))
+			index := stage % gateCount * (n / gateCount)
+			gate := track.segments[index]
+			// Let momentum carry us to the outer pad. On a descent,
+			// aim inside to leave room for the extra sideways slide.
+			side := math.Copysign(1, p.home)
+			turn := track.segments[(index+n-6)%n].tangent.angleTo(gate.tangent)
+			if math.Abs(turn) > .15 {
+				side = -math.Copysign(1, turn)
+				if track.segments[(index+n-4)%n].roadAccel > .05 {
+					side = -side
+				}
+			}
+			if left < 24 {
+				// Follow the road's curvature all the way onto the shoulder.
+				// Only brake to a stop inside the actual service rectangle.
+				pitApproach = true
+				wide := track.HalfWidth + .7 + clamp((5-left)*.25, 0, 1.6) - clamp((left-12)*.16, 0, 2)
+				line = wide * side
+				// The last seconds of outward slide can carry the car right
+				// over a narrow pad. Leave space for that lateral motion.
+				if left > 5 {
+					outward := d.vel.dot(near.tangent.right()) * side
+					line -= side * clamp(near.offset*side+outward*1.5-track.HalfWidth, 0, 2.4)
+				}
+				if grip < 1.4 && math.Abs(turn) > .15 && track.segments[(index+n-4)%n].roadAccel > .05 {
+					goal = min(goal, 3.2)
+				}
+				if left < 10 {
+					goal = 2.4
+					if math.Abs(d.pos.sub(gate.start).dot(gate.tangent)) < 5.9 && math.Abs(near.offset) >= track.HalfWidth-.2 {
+						goal = 0
+					}
+				}
+			} else {
+				line += side * 1.2
+			}
+		}
+	}
+	target = target.add(targetSegment.tangent.right().mul(line))
 
 	// Aim the velocity, not the nose. A sideways car can still use
 	// the engine to push through a bend, especially on the way uphill.
@@ -195,6 +293,16 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	rate := clamp(curve*speed, -1.1, 1.1)
 	push := max(0, lateral*math.Sin(slide)*.87) - moving.dot(near.tangent)*grade
 	response := .2
+	if pitApproach {
+		// Don't add power for a drift on the way into a stop.
+		response = .4
+		push = min(push, max(0, -grade))
+	}
+	if d.assist < 0 && grade > 0 && goal < speed && r.mods&(blackIce|unstableWeather) != 0 {
+		// The leading car has less front grip. Brake harder before
+		// committing to a long drift down an icy grade.
+		response += .15 * -d.assist * min(1, grade*2)
+	}
 	if r.mods&noBrakes != 0 && p.retries%2 == 1 && p.gate == d.gates && goal < 14 {
 		// Try a sharper lift on alternate attempts through a hairpin.
 		response = .4
@@ -210,7 +318,7 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	}
 	if p.rival != nil {
 		across := traffic[p.rival.seat.id-1].offset - near.offset
-		return controls{steer: clamp(steer+clamp(across*.32, -.83, .83), -1, 1), throttle: 1}
+		return controls{steer: clamp(steer+clamp(across*.32, -.83, .83), -1, 1), throttle: clamp(throttle+.32, 0, 1)}
 	}
 	if speed < 1.4 || math.Abs(errorAngle) > 1.6 {
 		p.stuck++
@@ -225,23 +333,73 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	return controls{steer: steer, throttle: throttle}
 }
 
+// A recovery places the car at the last gate, a few metres from a
+// working pad. A depleted tank cannot clear the next jump. Take a short
+// uphill run, then turn downhill onto the shoulder, using normal inputs.
+// Only the ordinary service check can start the two-second handbrake hold.
+func (p *pilot) recoveryStop(track *circuit, d *racer, near projection, front vec, speed float64) (controls, bool) {
+	n := len(track.segments)
+	index := (d.gates - 1) % gateCount * (n / gateCount)
+	gate := track.segments[index]
+	delta := d.pos.sub(gate.start)
+	along := delta.dot(gate.tangent)
+	// A sharp exit can throw us off the road from a standing start
+	// on the shoulder. Pass it if we still have a sector in reserve.
+	if d.Fuel >= 26 && math.Abs(gate.tangent.angleTo(track.segments[(index+6)%n].tangent)) > .35 {
+		p.parking = 0
+		return controls{}, false
+	}
+	if math.Abs(along) >= 7.5 || delta.dot(delta) >= 100 || speed > 4 {
+		// Another car knocked us out of the service area.
+		p.parking = 0
+		return controls{}, false
+	}
+
+	p.parking--
+	p.rival, p.stuck = nil, 0
+	gear := 1.
+	if gate.roadAccel < -.002 {
+		gear = -1
+	}
+	side := math.Copysign(1, p.home)
+	turn := gate.tangent.angleTo(track.segments[(index+n+int(gear)*3)%n].tangent) * gear
+	if math.Abs(turn) > .01 {
+		side = -math.Copysign(1, turn)
+	}
+	rolling := d.vel.dot(front)
+	if !p.pullIn && along*gear > -4.8 {
+		return controls{steer: -side, throttle: clamp((-gear*1.8-rolling)*.75, -1, 1)}, true
+	}
+	p.pullIn = true
+	if math.Abs(near.offset) >= track.HalfWidth-.2 {
+		return controls{throttle: clamp(-rolling*.7, -1, 1)}, true
+	}
+	// Limit the turn to one radian so there is room to straighten up.
+	angle := gate.tangent.angleTo(front)
+	steer := clamp((side-angle*gear)*4, -1, 1)
+	throttle := clamp((gear*1.6-math.Copysign(speed, rolling))*.85, -1, 1)
+	return controls{steer: steer, throttle: throttle}, true
+}
+
 func (p *pilot) laneSpeed(r *race, d *racer, traffic *[maxPlayers + maxBots]projection, speed, bend float64) float64 {
 	p.cooldown = max(0, p.cooldown-1)
 	p.attack--
 	near := traffic[d.seat.id-1]
+	grounded := d.air == 0 && d.stun == 0
 	if p.rival != nil {
-		if p.attack > 0 && d.protect == 0 && p.rival.protect == 0 && p.rival.finishMS == 0 && p.rival.online() && p.rival.fall == 0 {
+		// Break off on contact, at a jump, or on the way into a hairpin.
+		if p.attack > 0 && grounded && bend < .028 && d.protect == 0 && p.rival.protect == 0 && p.rival.finishMS == 0 && p.rival.active() && p.rival.fall == 0 {
 			return math.Inf(1)
 		}
 		p.rival = nil
 	}
 	attack := (d.gates != p.gate || p.retries == 0) &&
-		p.level == 2 && p.cooldown == 0 && d.protect == 0 && speed > 7 && bend < .016 &&
+		p.level == 2 && p.cooldown == 0 && grounded && d.protect == 0 && speed > 7 && bend < .016 &&
 		math.Abs(near.offset) < 3.8 && forward(d.yaw).dot(near.tangent) > .88
 	var obstacle *racer
 	best, gap := math.Inf(1), 18.0
 	for i, other := range r.cars {
-		if other == nil || other == d || other.finishMS != 0 || !other.online() || other.fall > 0 || math.Abs(other.y-d.y) > 1.55 {
+		if other == nil || other == d || other.finishMS != 0 || !other.active() || other.fall > 0 || math.Abs(other.y-d.y) > 1.55 {
 			continue
 		}
 		dist := other.pos.sub(d.pos)
@@ -265,7 +423,7 @@ func (p *pilot) laneSpeed(r *race, d *racer, traffic *[maxPlayers + maxBots]proj
 		}
 	}
 	if p.rival != nil {
-		p.attack = 46
+		p.attack = 35
 		p.cooldown = 180 + 11*(d.seat.id-maxPlayers)
 		p.lane = traffic[p.rival.seat.id-1].offset
 		return math.Inf(1)

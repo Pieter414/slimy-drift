@@ -12,8 +12,15 @@ func make(spec: Spec, style: int, plate_mount: Vector3, plate_joint: int) -> Arr
 	var kit := Style.read(style, "kit")
 	var wing := Style.read(style, "wing")
 	var text := Style.plate(style)
-	if not (kit or wing) and text.is_empty():
+	var embroidery := d.id == "carpet" and (Style.read(style, "number") or Style.read(style, "decal"))
+	if not (kit or wing or embroidery) and text.is_empty():
 		return null
+	if embroidery:
+		for s: float in [-1., 1.]:
+			joint = door_joint(s)
+			box(Vector3(.918 * s, .42, .07), Vector3(.054, .367, .821), PAINT)
+			box(Vector3(.921 * s, .596, .07), Vector3(.058, .04, .834), GOLD)
+		joint = Joint.FIXED
 	if kit:
 		_sills(kit)
 	if wing:
@@ -47,7 +54,7 @@ func _sills(kit: int) -> void:
 		else:
 			var start := rail + Vector3(0., .046, length * .25)
 			beam(start, rail + Vector3(side * .062, .189, length * .493), .068, .041, tint)
-	if d.id in ["bajaj", "peel", "chair", "fork", "skiff"]:
+	if d.id in ["bajaj", "peel", "chair", "fork", "skiff", "becak", "carpet", "digger", "desk", "coffin"]:
 		return
 	var width := d.at(d.nose).y * 2.12
 	var tip := Vector3(0., y + .018, d.nose - .032)
@@ -65,16 +72,27 @@ func _wing(wing: int) -> void:
 	var roof := d.cabin.w > d.tail - .233 or d.id in [
 		"fridge", "loo", "safari", "bajaj", "sundae", "bus", "medic", "banso",
 		"angkot", "trans", "metro", "sprint", "brick", "pip"]
-	if d.id in ["civic", "zed"]:
+	if d.id in ["civic", "zed", "cyber"]:
 		roof = false
 	var z := d.cabin.z - .037 if roof else d.tail - .104
 	if d.id in ["sundae", "peel"]:
 		z = d.tail - .213
 	var y := d.roof_y if roof else d.at(z).z
+	if d.id == "oleng":
+		y = 2.149
+		joint = Joint.ACCESSORY
+	elif d.id in ["avanzo", "panther", "paje", "rover"]:
+		y += .253
+	elif d.id == "becak":
+		y = .895
+	elif d.id == "digger":
+		y = 1.387
+	elif d.id == "carpet":
+		joint = Joint.CLOTH
 	var width := maxf(.665, d.at(z).y + .098)
 	var depth := .187 if wing == 1 else .299
 	var pos := Vector3(0., y + [.0, .067, .341, .507][wing], z + .117)
-	if d.id in ["grt", "rally", "evo", "firenza", "rsr", "derby"]:
+	if d.id in ["grt", "rally", "evo", "firenza", "rsr", "derby", "egg"]:
 		pos.y += .263
 	if d.id == "loo":
 		pos = Vector3(0., 1.807 + .134 * wing, .742)
@@ -83,7 +101,13 @@ func _wing(wing: int) -> void:
 	var tint := NEON if wing == 3 else PAINT
 	for side: float in [-1., 1.]:
 		var x := side * width * .434
-		beam(Vector3(x, y - .091, z), pos + Vector3.RIGHT * x, .06, .104, TRIM)
+		var anchor := y - .091
+		if d.id in ["avanzo", "panther", "paje", "rover"]:
+			anchor = d.roof_y - .032
+		elif d.id == "becak":
+			anchor = .851
+			x *= .607
+		beam(Vector3(x, anchor, z), pos + Vector3.RIGHT * x, .06, .104, TRIM)
 		if wing >= 2:
 			box(pos + Vector3(side * width, -.054, .0), Vector3(.047, .257, depth * 1.145), tint)
 			box(pos + Vector3(side * width, -.174, .0), Vector3(.061, .041, depth * 1.146), TRIM)
@@ -91,6 +115,7 @@ func _wing(wing: int) -> void:
 	box(pos + Vector3(.0, .021, depth * .49), Vector3(width * 2., .042, .033), tint)
 	if wing == 3:
 		box(pos + Vector3(.0, -.138, -.037), Vector3(width * 2., .046, depth * .86), BLACK)
+	joint = Joint.FIXED
 
 
 func _inscription(text: String, mount: Vector3) -> void:

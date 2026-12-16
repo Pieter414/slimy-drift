@@ -151,7 +151,9 @@ func _refresh() -> void:
 		if Couch.ARROWS in _devices:
 			lines.append("Arrows     Period  /  Slash  /  Comma  /  M  /  N")
 		if _devices.any(func(d): return d >= 0):
-			lines.append("Pad     A  /  Y  /  LB  /  X  /  RB")
+			var pad := Profile.pad
+			lines.append("Pad    %s / %s / %s / %s / %s" % [pad.label("drift"), pad.label("reset"),
+				pad.label("horn"), pad.label("camera"), pad.label("rear")])
 	_hint.text = "\n".join(lines)
 
 

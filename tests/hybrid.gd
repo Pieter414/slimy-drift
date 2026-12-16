@@ -50,6 +50,16 @@ func _run() -> void:
 		return
 	profile.handheld = false
 	lobby._refresh()
+	var single := _primary.options.duplicate()
+	_primary.set_options(single.merged({"rounds": 3, "playlist": ["", "seek", ""]}, true))
+	if not await _until("private screens in round two", func(): return _primary.cup.rounds == 3):
+		return
+	if lobby._split.visible or _party.configure([Couch.WASD, Couch.ARROWS], pair):
+		_fail("accepted a split guest who would have to leave mid-series")
+		return
+	_primary.set_options(single)
+	if not await _until("return to split play", func(): return _primary.cup.rounds == 1 and lobby._split.visible):
+		return
 	if _party.configure([Couch.WASD, Couch.WASD], pair):
 		_fail("one input assigned twice")
 		return
@@ -118,8 +128,9 @@ func _run() -> void:
 	_away.join_room("Across town", code, "pip", 2)
 	if not await _until("backfill middle slot", func(): return _away.player_id == 2 and _primary.players.size() == 3 and _party.pending().is_empty()):
 		return
-	_primary.set_options({"bots": 0, "rounds": 1, "level": 1, "mods": Rules.DEATH, "swap": false})
-	if not await _until("race setup", func(): return _away.options.mods == Rules.DEATH and _primary.options.mods == Rules.DEATH and _party.pending().is_empty()):
+	var mods := Rules.DEATH | Rules.DIRECTOR
+	_primary.set_options({"bots": 0, "rounds": 1, "level": 1, "mods": mods, "swap": false, "event": "sabotage"})
+	if not await _until("race setup", func(): return _away.options.mods == mods and _primary.options.mods == mods and _party.pending().is_empty()):
 		return
 	_primary.begin_loading()
 	if not await _until("two seats loading", func(): return _away.players.filter(func(p): return p.get("loading", false)).size() == 2):
@@ -148,6 +159,19 @@ func _run() -> void:
 		return
 	if not await _until("green", func(): return race._sim.frame.phase == "racing" and guest.phase == "racing"):
 		return
+	var guest_axis := InputEventJoypadMotion.new()
+	guest_axis.device = 2
+	guest_axis.axis = JOY_AXIS_RIGHT_Y
+	guest_axis.axis_value = 1.
+	race._radio._input(guest_axis)
+	if race._radio._latched or _primary._next_reaction_ms:
+		_fail("guest pad sent a public P1 reaction")
+		return
+	var voice := race.get_node("Canvas/Proximity")
+	for button in race._radio._buttons:
+		if voice._status.get_global_rect().intersects(button.get_global_rect()):
+			_fail("Classic reactions and push to talk share a control")
+			return
 	_press(KEY_UP, true)
 	if not await _until("guest throttle", func(): return guest.snapshot.cars[2].throttle > .9 and guest.snapshot.cars[2].vz < -.1):
 		return
@@ -158,6 +182,13 @@ func _run() -> void:
 	if not await _until("guest horn", func(): return not horn_seats.is_empty()):
 		return
 	_press(KEY_COMMA, false)
+	var p1: Control = race._split._views[0].dash
+	var p2: Control = race._split._views[1].dash
+	if not await _until("guest trap cue", func(): return guest.mission_id > 0 and p2._objective().begins_with("Next lap")):
+		return
+	if _primary.mission_id or p1._objective() != "Honk to set a trap" or race._hybrid.local_states[1].has("_mission"):
+		_fail("guest trap entered another tile or the public frame")
+		return
 	if _primary.snapshot.cars[0].throttle != 0 or _primary.snapshot.cars[1].throttle != 0 or (
 		horn_seats != [second] or race._split._views[1].dash.connection.is_empty()
 	):
@@ -175,6 +206,11 @@ func _run() -> void:
 		return
 	if guest.player_id != second or race != _game._race or race._split._views[1].target != second:
 		_fail("resume changed a local camera")
+		return
+	if not await _until("both director warnings", func(): return p1._incident().contains(" in ") and p1._incident() == p2._incident()):
+		return
+	if not p2._objective().begins_with("Next lap"):
+		_fail("rejoin or Director lost private trap")
 		return
 	if not await _until("sudden death", func(): return race._results and guest.phase == "results", 46000):
 		return

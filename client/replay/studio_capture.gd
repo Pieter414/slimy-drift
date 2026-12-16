@@ -8,11 +8,15 @@ signal movie_selected(path: String, reel: bool)
 
 const Writer := preload("res://client/replay/movie_writer.gd")
 const Transfer := preload("res://client/replay/transfer.gd")
+const Card := preload("res://client/replay/highlight_card.gd")
 var busy := false
 var portrait := false
+var compare: Camera3D
 var _source: Camera3D
 var _target: SubViewport
 var _lens: Camera3D
+var _other: SubViewport
+var _right: Camera3D
 var _writer: Writer
 var _dialog: FileDialog
 var _pending: Image
@@ -28,50 +32,90 @@ func setup(source: Camera3D) -> void:
 	_source = source
 
 
-func _make_target() -> void:
-	_target = SubViewport.new()
-	_target.size = Writer.PORTRAIT if portrait else Writer.LANDSCAPE
-	_target.world_3d = _source.get_world_3d()
-	_target.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_target.msaa_3d = _source.get_viewport().msaa_3d
-	add_child(_target)
-	_lens = Camera3D.new()
-	_lens.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	_target.add_child(_lens)
-	_lens.make_current()
+func _make_target(card := {}) -> void:
+	var split := is_instance_valid(compare) and card.is_empty()
+	var dimensions := Writer.PORTRAIT if portrait else Writer.LANDSCAPE
+	if split:
+		dimensions = dimensions / (Vector2i(1, 2) if portrait else Vector2i(2, 1))
+	_target = _make_port(dimensions)
+	_lens = _target.get_child(0)
+	if split:
+		_other = _make_port(dimensions)
+		_right = _other.get_child(0)
+	elif card:
+		var title := Card.new()
+		title.size = dimensions
+		title.info = card
+		_target.add_child(title)
+
+
+func _make_port(dimensions: Vector2i) -> SubViewport:
+	var port := SubViewport.new()
+	port.size = dimensions
+	port.world_3d = _source.get_world_3d()
+	port.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	port.msaa_3d = _source.get_viewport().msaa_3d
+	add_child(port)
+	var lens := Camera3D.new()
+	lens.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	port.add_child(lens)
+	lens.make_current()
+	return port
 
 
 func _request() -> void:
-	_lens.global_transform = _source.global_transform
-	_lens.near = _source.near
-	_lens.far = _source.far
-	_lens.cull_mask = _source.cull_mask
-	_lens.fov = _source.fov
+	_copy(_lens, _source)
 	_target.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if _other:
+		_copy(_right, compare)
+		_other.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-func _begin_capture() -> int:
+func _copy(lens: Camera3D, source: Camera3D) -> void:
+	lens.global_transform = source.global_transform
+	lens.near = source.near
+	lens.far = source.far
+	lens.cull_mask = source.cull_mask
+	lens.fov = source.fov
+
+
+func _picture() -> Image:
+	var image := _target.get_texture().get_image()
+	if not image or not _other:
+		return image
+	var right := _other.get_texture().get_image()
+	if not right or right.is_empty() or image.is_empty():
+		return null
+	var size := Writer.PORTRAIT if portrait else Writer.LANDSCAPE
+	var composite := Image.create(size.x, size.y, false, image.get_format())
+	var region := Rect2i(Vector2i.ZERO, image.get_size())
+	composite.blit_rect(image, region, Vector2i.ZERO)
+	composite.blit_rect(right, region, size - region.size)
+	return composite
+
+
+func _begin_capture(card := {}) -> int:
 	# A cancel followed by another save can occur before post-draw resumes.
 	# Never let a suspended photo consume the next clip's viewport or writer.
 	_generation += 1
 	var generation := _generation
 	busy = true
-	_make_target()
+	_make_target(card)
 	started.emit()
 	return generation
 
 
-func photo() -> void:
+func photo(card := {}) -> void:
 	if busy or _dialog:
 		return
-	var generation := _begin_capture()
+	var generation := _begin_capture(card)
 	if not busy or _generation != generation:
 		return
 	_request()
 	await RenderingServer.frame_post_draw
 	if not busy or _generation != generation:
 		return
-	_pending = _target.get_texture().get_image()
+	_pending = _picture()
 	_drop_target()
 	busy = false
 	if not _pending or _pending.is_empty():
@@ -101,7 +145,7 @@ func _pick(extension: String) -> void:
 	_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_dialog.use_native_dialog = true
 	_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
-	_dialog.title = "Save replay photo" if extension == "png" else "Save silent replay video"
+	_dialog.title = "Save replay photo" if extension == "png" else "Save replay video"
 	_dialog.add_filter("*." + extension, "PNG image" if extension == "png" else "Motion JPEG video",
 		"image/png" if OS.get_name() == "Android" else "")
 	if OS.has_feature("pc"):
@@ -140,11 +184,11 @@ func _selected(path: String, extension: String) -> void:
 		movie_selected.emit(path, _reel)
 
 
-func record(path: String, seconds: int, advance: Callable) -> void:
+func record(path: String, seconds: int, advance: Callable, audio := Callable()) -> void:
 	if busy or _dialog or not can_movie():
 		return
 	_writer = Writer.new()
-	if _writer.begin(path, portrait) != OK:
+	if _writer.begin(path, portrait, audio.is_valid()) != OK:
 		_writer.cancel()
 		_writer = null
 		ended.emit("Choose a writable .avi file.")
@@ -158,8 +202,9 @@ func record(path: String, seconds: int, advance: Callable) -> void:
 		await RenderingServer.frame_post_draw
 		if not busy or _generation != generation:
 			return
-		var image := _target.get_texture().get_image()
-		var err := _writer.append(image)
+		var image := _picture()
+		var pcm: PackedByteArray = audio.call() if audio.is_valid() else PackedByteArray()
+		var err := _writer.append(image, pcm)
 		if err != OK:
 			_writer.cancel()
 			_writer = null
@@ -187,6 +232,10 @@ func _drop_target() -> void:
 		_target.queue_free()
 		_target = null
 		_lens = null
+	if _other:
+		_other.queue_free()
+		_other = null
+		_right = null
 
 
 func _close_dialog() -> void:

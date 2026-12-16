@@ -108,6 +108,8 @@ func refresh() -> void:
 			role = "Blind driver" if person.id == person.team else "Navigator"
 		elif GameSession.options.get("event") == "relay":
 			role = "First driver" if person.id == person.team else "Relay driver"
+		elif GameSession.options.get("event") == "double":
+			role = "Front axle" if person.id == person.team else "Rear axle"
 		elif GameSession.mode != "classic":
 			role = "Captain" if person.id == person.team else "Co-driver"
 		if id == GameSession.player_id:

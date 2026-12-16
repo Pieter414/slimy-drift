@@ -101,8 +101,42 @@ func _initialize() -> void:
 		out.bumpers.append(_sample(b))
 	_chaos(out)
 	_mechanics(out)
+	_conditions(out)
 	print("PARITY ", JSON.stringify(out, "", true, true))
 	quit()
+
+
+func _conditions(out: Dictionary) -> void:
+	const DT := 1.0 / 60.0
+	out.conditions = []
+	# Enter reserve and burst a high-speed tire on each surface, including
+	# a gust, storm and the custom weather timeline boundary.
+	for id in ["becak", "grt", "oleng"]:
+		for patch in 4:
+			var state := Drive.spawn(Vector2.ZERO, 0.)
+			state.fuel = .12
+			state.burst = 116
+			state.vx = -9. if patch % 2 else 9.
+			state.vz = -31.
+			state._patch = patch
+			for tick in 120:
+				var mods := Rules.WIND | Rules.FUEL | Rules.BLOWOUT
+				if tick >= 60:
+					mods |= Rules.STORM_FORCE
+				Drive.step(state, Data.cars[id], .85, .37, tick < 8, DT, mods, 1020 + tick, 4 << 3)
+				if tick in [3, 9, 35, 89, 119]:
+					out.conditions.append(_sample(state))
+	var track: Dictionary = Data.tracks.tide
+	var parked := Drive.spawn(Vector2.ZERO, 0.)
+	parked.x = track.half_width + .75
+	parked.flat = 3
+	parked.burst = 120
+	parked.vz = -.19
+	for tick in 120:
+		Drive.step(parked, Data.cars.grt, 0., 0., true, DT, Rules.FUEL | Rules.BLOWOUT)
+		_surface(parked, track)
+		if tick >= 118:
+			out.conditions.append(_sample(parked))
 
 
 func _chaos(out: Dictionary) -> void:
@@ -253,6 +287,6 @@ func _sample(s: Dictionary) -> Array:
 		s.y, s.vy, s.air, s.fall, s.pitch, int(s.offroad),
 		s.contacts, s.victims, s._victim_left, s.dirt, s.draft, s.tune,
 		s.temp, s.wear, s.heat, s.flat, s.lost, s.pull, s.roll, s.pit, s.slime,
-		s.streak, s.narrow,
+		s.streak, s.narrow, s.fuel, s.burst, s.tow, s.towing,
 	] + ([0, 0, 0, 0, 0] if s.debris.is_empty() else s.debris) + (
 		[0, 0, 0, 0, 0, 0] if s.trail.is_empty() else s.trail)

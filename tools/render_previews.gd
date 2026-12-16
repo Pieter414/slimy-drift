@@ -7,6 +7,7 @@ extends SceneTree
 const Catalog := preload("res://client/game/catalog.gd")
 const Circuit := preload("res://client/world/circuit.gd")
 const Vistas := preload("res://client/world/vistas.gd")
+const Motion := preload("res://client/world/course_motion.gd")
 const SIZE := Vector2i(720, 360)
 const TIMING := {"paris": 0., "fuji": 1.}
 
@@ -52,6 +53,7 @@ func _render() -> void:
 	for id: String in ids:
 		var world := Circuit.generate(Catalog.tracks[id])
 		world.set_quality(2)
+		Motion.new(world).tick(183)
 		target.add_child(world)
 		var shot: Array = Vistas.shots(id)[1]
 		var t: float = TIMING.get(id, .5)

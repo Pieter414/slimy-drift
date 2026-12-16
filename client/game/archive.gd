@@ -3,9 +3,11 @@ extends RefCounted
 ## Neither ConfigFile text nor object/Variant deserialization crosses this boundary.
 const Data := preload("res://client/game/catalog.gd")
 const Legacy := preload("res://client/game/legacy_courses.gd")
+const CrewBook := preload("res://client/game/crew_book.gd")
 const Book := preload("res://client/game/career.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Layout := preload("res://client/driving/touch_layout.gd")
+const Pad := preload("res://client/driving/pad_input.gd")
 const MAX_BYTES := 128 * 1024
 const PREVIOUS := "user://before-restore.sdsave"
 const SECTIONS := ["records", "adaptive_records", "rivals_records"]
@@ -18,11 +20,11 @@ static func _courses(circuits: Array) -> Dictionary:
 	for id in Data.tracks.keys() + Array(circuits):
 		var route := Data.route(id)
 		if not route.is_empty():
-			var old := Legacy.record_id(route)
-			for laps in range(1, 6):
-				keys["%s_%d" % [route.record_id, laps]] = true
-				if not old.is_empty():
-					keys["%s_%d" % [old, laps]] = true
+			for key: String in [route.record_id, Legacy.record_id_7(route), Legacy.record_id(route)]:
+				if key.is_empty():
+					continue
+				for laps in range(1, 6):
+					keys["%s_%d" % [key, laps]] = true
 	return keys
 
 
@@ -39,16 +41,20 @@ static func collect(p: Node) -> Dictionary:
 			var ms: Variant = p._saved.get_value(section, key, 0)
 			if ms is int and ms > 0:
 				times[section][key] = ms
+	var plans := {}
 	var cups := {}
 	for slot in p.championships:
 		cups[str(slot)] = p.championships[slot]
+		if slot in p.cup_events:
+			plans[str(slot)] = p.cup_events[slot]
 	return {
 		"name": p.driver_name, "car": p.model, "track": p.track,
 		"settings": settings, "keys": p.keys, "touch": p.touch_layouts, "styles": p._styles,
-		"history": p.career.history, "totals": p.career.totals, "times": times,
+		"pad": p.pad.buttons, "trigger_zone": p.pad.trigger_zone,
+		"crews": p.crews.rows, "history": p.career.history, "totals": p.career.totals, "times": times,
 		"progress": p.career.progress.snapshot(),
 		"cars": p.career._models.keys(), "tracks": p.career._tracks.keys(),
-		"cups": cups, "circuits": p.circuits, "draft": p.draft, "certified": p.certified,
+		"cup_events": plans, "cups": cups, "circuits": p.circuits, "draft": p.draft, "certified": p.certified,
 	}
 
 
@@ -102,6 +108,14 @@ static func _settings(p: Node, value: Dictionary) -> bool:
 	if not value.touch.is_empty() and touch.is_empty():
 		return false
 	value.touch = touch
+	# Older profiles contain no pad layout. Keep the receiving driver's
+	# bindings and never transfer controller identities or calibration.
+	var mapping := Pad.clean_buttons(value.get("pad", p.pad.buttons))
+	var trigger: Variant = value.get("trigger_zone", p.pad.trigger_zone)
+	if mapping.is_empty() or not _int_between(trigger, 0, 35):
+		return false
+	value.pad = mapping
+	value.trigger_zone = int(trigger)
 	return true
 
 
@@ -110,7 +124,7 @@ static func _workshop(value: Dictionary) -> bool:
 		return false
 	var unique := {}
 	for id in value.circuits:
-		if id is not String or not id.begins_with("SD6") or id in unique or not Data.valid_route(id):
+		if id is not String or not Data.Blueprint.custom(id) or id in unique or not Data.valid_route(id):
 			return false
 		unique[id] = true
 	if value.get("track") not in Data.tracks and value.get("track") not in unique:
@@ -119,9 +133,16 @@ static func _workshop(value: Dictionary) -> bool:
 		var id: Variant = value.get(field)
 		if id is not String or (id != "" and not Data.Blueprint.new().read(id)):
 			return false
+	if value.get("cup_events", {}) is not Dictionary:
+		return false
+	for slot in value.get("cup_events", {}):
+		if slot not in value.cups:
+			return false
 	for slot in value.cups:
 		var order: Variant = value.cups[slot]
 		if slot not in ["0", "1", "2"] or order is not Array or order.size() not in [3, 5, 10]:
+			return false
+		if slot in value.get("cup_events", {}) and not preload("res://client/game/cup_plan.gd").valid_saved(value.cup_events[slot], order.size()):
 			return false
 		for id in order:
 			if id not in Data.tracks:
@@ -193,6 +214,11 @@ static func read(p: Node, bytes: PackedByteArray) -> Dictionary:
 	for key in ["cars", "tracks", "history", "circuits"]:
 		if value.get(key) is not Array:
 			return {}
+	if not CrewBook.valid(value.get("crews", [])):
+		return {}
+	for group in value.get("crews", []):
+		for counter in CrewBook.COUNTERS:
+			group[counter] = int(group[counter])
 	if not _settings(p, value) or not _workshop(value) or not _career(value):
 		return {}
 	return value
@@ -203,12 +229,17 @@ static func _replace(p: Node, data: Dictionary, rollback := false) -> bool:
 		p.set(key, data.settings[key])
 	p.set_bindings(data.keys, rollback)
 	p.touch_layouts = data.touch
+	p.pad.buttons = data.pad.duplicate()
+	p.pad.trigger_zone = data.trigger_zone
 	p.driver_name = data.name
 	p.model = data.car
 	p.track = data.track
 	p.circuits.assign(data.circuits)
 	p.draft = data.draft
 	p.certified = data.certified
+	p.cup_events.clear()
+	for key in data.get("cup_events", {}):
+		p.cup_events[int(key)] = data.cup_events[key]
 	p.championships.clear()
 	for key in data.cups:
 		p.championships[int(key)] = data.cups[key]
@@ -216,6 +247,7 @@ static func _replace(p: Node, data: Dictionary, rollback := false) -> bool:
 	for field in ["totals", "history", "tracks", "cars", "progress"]:
 		config.set_value("career", "models" if field == "cars" else field, data[field])
 	p.career.load_from(config)
+	p.crews.read(data.get("crews", []))
 	p._styles.clear()
 	if p._saved.has_section("styles"):
 		p._saved.erase_section("styles")

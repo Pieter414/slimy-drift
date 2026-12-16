@@ -77,6 +77,17 @@ func _storage() -> void:
 		"refuse oversized export before opening a file")
 	_check(Library.write_file(path, broken) == OK and _lib.read(name) == null, "changed file rechecked")
 	_check(_lib.erase(name) == OK and _lib.erase(name) != OK, "delete invalid replay once")
+	var long_track := "SD80304040404040404000000422a0c2000471c0c20004e120c2000560c0c20005e0b0c200067100c20006e1a0c200073280c200076380c200076480c200073580c20006e660c200067700c20005e750c200056740c20004e6e0c200047640c200042560c200094"
+	var workshop := _record(long_track).encode()
+	_check(long_track.length() == Data.Blueprint.MAX_CODE, "maximum-length SD8 fixture")
+	_check(_lib.import_bytes(workshop) == OK, "save full workshop replay")
+	var short_name := _lib.last_saved
+	_check(short_name.length() < 150 and Data.route(long_track).record_id.length() < 80,
+		"bounded ghost and replay filenames")
+	_check(_lib.list()[0].track == long_track and _lib.read(short_name).track.id == long_track,
+		"resolve full blueprint from bounded tape header")
+	_check(_lib.import_bytes(workshop) == OK and _lib.last_saved == short_name, "reuse workshop replay")
+	_check(_lib.erase(short_name) == OK, "erase workshop replay")
 	var code := Transfer.code(bytes)
 	_check(Transfer.parse_code(code) == bytes, "portable code round trip")
 	for invalid in ["", "unrelated", Transfer.PREFIX + "$bad", Transfer.PREFIX + "A=BC", code + "++"]:

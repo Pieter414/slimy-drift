@@ -3,6 +3,9 @@ extends "res://client/ui/replay_studio.gd"
 ## are read from the original tape for every seek, clip and export frame.
 const CameraRig := preload("res://client/replay/studio_camera.gd")
 const Capture := preload("res://client/replay/studio_capture.gd")
+const FilmAudio := preload("res://client/replay/film_audio.gd")
+const Impact := preload("res://client/replay/impact.gd")
+const Meter := preload("res://client/replay/impact_meter.gd")
 const Reel := preload("res://client/replay/reel.gd")
 const LENGTHS := [5, 10, 15, 30]
 const MOVES := {
@@ -17,15 +20,25 @@ var _lens: Camera3D
 var _saved := {}
 var _clip_end := 0.
 var _clips: Array[Dictionary] = []
+var _hits: Array[Dictionary] = []
 var _has_scanned := false
+var _meter := Meter.new()
+var _pin := false
+var _incident := {}
 var _drag := false
 var _finger := -1
 var _interpolation := {}
+var _audio := true
+var _mixer: FilmAudio
+var _vertical := false
 
 
 func bind(director: Control) -> void:
 	prepare(director)
 	_tape = director._tape
+	add_child(_meter)
+	_meter.hide()
+	_box.visibility_changed.connect(_show_meter)
 	_lens = director._lens
 	_lens.add_child(rig)
 	rig.setup(_lens, _tape.track.path)
@@ -136,6 +149,61 @@ func _jump_to(key: Dictionary) -> void:
 	_director.seek(key.ms)
 
 
+func _scan() -> void:
+	if not _has_scanned:
+		_hits = Reel.crashes(_tape)
+		_has_scanned = true
+
+
+func _closest_hit(direction := 0) -> Dictionary:
+	if _hits.is_empty():
+		return {}
+	var now := roundi(_director.time_ms)
+	if direction > 0:
+		for hit in _hits:
+			if hit.ms > now:
+				return hit
+		return _hits.front()
+	if direction < 0:
+		for i in range(_hits.size() - 1, -1, -1):
+			if _hits[i].ms < now:
+				return _hits[i]
+		return _hits.back()
+	var best := _hits.front() as Dictionary
+	for hit in _hits:
+		if absi(hit.ms - now) < absi(best.ms - now):
+			best = hit
+	return best
+
+
+func _show_meter() -> void:
+	_meter.visible = _pin and _tab == 4 and _box.visible and not _meter.data.is_empty()
+
+
+func show_impact(data: Dictionary) -> void:
+	_meter.data = data
+	_show_meter()
+
+
+func _inspect(hit: Dictionary) -> void:
+	if hit.is_empty():
+		return
+	_pause()
+	_director.stop_reel()
+	rig.mode = -1
+	_director._index = _tape.players.find_custom(func(s): return s.id == hit.id)
+	_director.seek(hit.ms)
+	_incident = Impact.inspect(_tape, hit)
+	show_impact(_incident)
+
+
+func _compare(on: bool) -> void:
+	_director.compare(on, int(_incident.get("other", 0)))
+	_split = is_instance_valid(_director._duel)
+	output.compare = _director._duel.secondary if _split else null
+	queue_redraw()
+
+
 func _act(id: String) -> void:
 	if id == "cancel":
 		output.cancel()
@@ -196,14 +264,22 @@ func _act(id: String) -> void:
 			output.portrait = _portrait
 			queue_redraw()
 		"length": _length = (_length + 1) % LENGTHS.size()
+		"sound": _audio = not _audio
+		"short":
+			_pause()
+			_vertical = true
+			output.portrait = true
+			output.compare = null
+			_clips = Reel.automatic(_tape, _director.focus_id())
+			output.choose_movie(true)
+			return
 		"snap", "png":
 			_pause()
 			output.photo()
 			return
 		"preview", "reel":
-			if not _has_scanned:
-				_clips = Reel.crashes(_tape)
-				_has_scanned = true
+			_scan()
+			_clips = _hits
 			if _clips.is_empty():
 				msg = "No big hits, rolls or falls in this recording."
 			elif id == "reel":
@@ -217,6 +293,43 @@ func _act(id: String) -> void:
 		"avi":
 			_pause()
 			output.choose_movie(false)
+		"prior_hit", "next_hit":
+			_pin = true
+			_inspect(_closest_hit(1 if id == "next_hit" else -1))
+		"data":
+			_pin = not _pin
+			if _pin:
+				_inspect(_closest_hit())
+			_show_meter()
+		"cut":
+			if _director.in_reel():
+				_pause()
+				_director.stop_reel()
+			else:
+				var hit := _closest_hit()
+				if hit:
+					_inspect(hit)
+					var single: Array[Dictionary] = [hit]
+					_director.play_reel(single)
+		"compare":
+			_compare(not _split)
+		"other":
+			if _split:
+				_director._duel.choose(_director._frame.cars, _director.focus_id(), true)
+				_director._cut = true
+				_director._render(_director.STEP, _director.time_ms)
+			else:
+				_compare(true)
+		"card":
+			_pause()
+			var moment := _closest_hit()
+			var info := Impact.inspect(_tape, moment) if moment else {}
+			output.photo(Capture.Card.describe(_director, info))
+			return
+		"what_if":
+			if _director.take_wheel():
+				return
+			msg = "No live frame for that car. Try a different driver."
 		_:
 			if MOVES.has(id):
 				_fly()
@@ -229,6 +342,7 @@ func _act(id: String) -> void:
 
 
 func _refresh() -> void:
+	_show_meter()
 	match _tab:
 		0:
 			_buttons.fly.text = "Follow car" if rig.mode == CameraRig.FREE else "Fly free"
@@ -251,14 +365,34 @@ func _refresh() -> void:
 			_buttons.format.text = "9:16" if _portrait else "16:9"
 			_buttons.length.text = "%d sec" % LENGTHS[_length]
 			_buttons.png.disabled = not Capture.Transfer.can_pick()
-			for key in ["avi", "length", "reel"]:
+			_buttons.sound.text = "Audio on" if _audio else "Muted"
+			for key in ["avi", "length", "reel", "sound", "short"]:
 				_buttons[key].disabled = not Capture.can_movie()
 			_buttons.preview.text = "Stop reel" if _director.in_reel() else "Crash reel"
-			_tip.text = "Silent AVI at 24 fps from here or from the first path key."
+			_tip.text = "24 fps AVI. Engines, skids, horns and impacts only. Auto picks the best moments in 9:16."
 			if not Capture.can_movie():
 				_tip.text = "Video export is available in desktop builds."
 			if not Capture.Transfer.can_pick():
 				_tip.text = "This device has no file picker. Use Hide UI for a clean screenshot."
+			elif _split:
+				_tip.text = "Split exports stack the cameras in 9:16. Auto vertical always uses one camera."
+		4:
+			_scan()
+			for key in ["prior_hit", "next_hit", "data", "cut"]:
+				_buttons[key].disabled = _hits.is_empty()
+			_buttons.data.text = "Hide data" if _pin else "Show data"
+			_buttons.cut.text = "Stop cut" if _director.in_reel() else "Watch cut"
+			_buttons.compare.disabled = _tape.players.size() < 2
+			_buttons.compare.text = "Single view" if _split else "Compare"
+			_buttons.other.disabled = _tape.players.size() < 3
+			_buttons.card.disabled = not Capture.Transfer.can_pick()
+			_tip.text = "Find a hit, then try What If? to drive from 5 seconds earlier. Your result stays saved."
+			if _hits.is_empty():
+				_tip.text = "No crashes found. Try What If? to take control five seconds before the current frame."
+			elif _split:
+				_tip.text = "Use the bottom car arrows for the left view. Other car changes the right. Exports hide names."
+			elif _pin and _incident:
+				_tip.text = Impact.line(_incident)
 
 
 func _count(frame: int, limit: int) -> void:
@@ -285,7 +419,14 @@ func _write(path: String, reel: bool) -> void:
 		_director.seek(rig.rail.keys.front().ms)
 	elif _director.time_ms >= _clip_end:
 		_director.seek(maxf(_tape.start_ms, _clip_end - seconds * 1000.))
-	output.record(path, seconds, _advance)
+	if _audio:
+		_mixer = FilmAudio.new(Sound)
+	output.record(path, seconds, _advance, _audio_block if _audio else Callable())
+
+
+func _audio_block() -> PackedByteArray:
+	return _mixer.block(_tape, _director._frame, _director._roster, _director.focus_id(),
+		_lens.global_basis.x, _director.time_ms)
 
 
 func _advance(dt: float) -> bool:
@@ -297,6 +438,11 @@ func _advance(dt: float) -> bool:
 
 
 func _finish(message: String) -> void:
+	_mixer = null
+	if _vertical:
+		_vertical = false
+		output.portrait = _portrait
+		output.compare = _director._duel.secondary if _split else null
 	if _saved:
 		_director.stop_reel()
 		_director._index = _saved.index

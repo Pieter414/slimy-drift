@@ -7,6 +7,8 @@ const RIGHT := 8
 const DRIFT := 16
 const RECOVER := 32
 const ALL := GAS | BRAKE | LEFT | RIGHT | DRIFT | RECOVER
+const FRONT_AXLE := ALL & ~DRIFT
+const REAR_AXLE := ALL & ~RECOVER
 const BITS := [GAS, BRAKE, LEFT, RIGHT, DRIFT, RECOVER]
 const LABELS := ["Gas", "Brake", "Left", "Right", "Drift", "Recover"]
 const MODES := ["classic", "pairs", "trios", "guided", "guided3"]
@@ -128,6 +130,29 @@ static func effective(players: Array, seat: int) -> int:
 				mask |= bit
 			index += 1
 	return mask
+
+
+static func axle_mask(players: Array, seat: int) -> int:
+	var team := team_id(players, seat)
+	var partner := false
+	var online := false
+	for person in players:
+		if person.team == team and person.online:
+			if person.id == seat:
+				online = true
+			else:
+				partner = true
+	if not online:
+		return 0
+	if not partner:
+		return ALL
+	return FRONT_AXLE if seat == team else REAR_AXLE
+
+
+static func axle_label(mask: int) -> String:
+	if mask == ALL:
+		return "All controls"
+	return "Front · pedals · recover" if mask == FRONT_AXLE else "Rear · pedals · drift"
 
 
 static func cars(players: Array) -> Array[Dictionary]:

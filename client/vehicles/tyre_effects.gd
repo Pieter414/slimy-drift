@@ -14,6 +14,7 @@ var _smoke: Array[CPUParticles3D] = []
 var _sparks: CPUParticles3D
 var _dust: CPUParticles3D
 var _clock := 0.0
+var _next_spark := 0.
 var _last_mark := -2.0
 var _cursor := 0
 var _tracing := false
@@ -167,6 +168,7 @@ func cut() -> void:
 		emitter.emitting = false
 	if _vent:
 		_vent.emitting = false
+	_next_spark = 0.
 
 
 func spec_vent() -> Vector3:
@@ -192,6 +194,20 @@ func crash(strength: float, impulse: Vector3) -> void:
 	_sparks.direction = Vector3(-impulse.x, 1.0, -impulse.z).normalized()
 	_sparks.initial_velocity_max = 3.07 + strength * 5.09
 	_sparks.restart()
+	_next_spark = _clock + .41
+
+
+## Metal dragging at an exposed hub throws short intermittent showers. Reuse
+## the impact emitter so scraping never increases the maximum particle load.
+func scrape(amount: float, wheel: Vector3, contact: Vector4) -> void:
+	if not _sparks or amount < .12 or _clock < _next_spark:
+		return
+	var side := (0 if wheel.z < 0. else 2) + int(wheel.x > 0.)
+	_sparks.position = Vector3(wheel.x, contact[side] + .067, wheel.z)
+	_sparks.direction = Vector3(signf(wheel.x) * .26, .66, 1.).normalized()
+	_sparks.initial_velocity_max = 2.8 + 3.6 * amount
+	_sparks.restart()
+	_next_spark = _clock + lerpf(.49, .19, amount)
 
 
 func landing(power: float) -> void:
@@ -209,7 +225,7 @@ func _rear(index: int) -> Vector3:
 
 
 func _driven(index: int) -> bool:
-	if _spec.id == "peel":
+	if _spec.id in ["peel", "becak"]:
 		return index == 0 and not missing_wheel and lost < 3
 	return lost != index + 3 and (index == 0 or not missing_wheel)
 

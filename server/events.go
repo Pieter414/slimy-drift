@@ -17,12 +17,23 @@ const (
 	lava      = "lava"
 	seek      = "seek"
 	teams     = "teams"
+	chained   = "chained"
+	kiri      = "kiri"
+	haunted   = "haunted"
+	sabotage  = "sabotage"
+	double    = "double"
+	crown     = "crown"
+	convoy    = "convoy"
+	bounty    = "bounty"
+	boss      = "boss"
+	journey   = "journey"
 	hideTicks = 20 * 60
 )
 
 func validEvent(name string) bool {
 	switch name {
-	case "", wrongWay, potato, cops, arena, infection, delivery, tandem, relay, lava, seek, teams:
+	case "", wrongWay, potato, cops, arena, infection, delivery, tandem, relay, lava, seek, teams,
+		chained, kiri, haunted, sabotage, double, crown, convoy, bounty, boss, journey:
 		return true
 	}
 	return false
@@ -32,11 +43,29 @@ func blockedMods(name string) int {
 	switch name {
 	case seek, arena:
 		return suddenDeath | doubleBack | shrinkingRoad | musicalCars | sharedFate | invisibleRivals |
-			lowGravity | bouncySuspension | reverseCircuit
+			lowGravity | bouncySuspension | reverseCircuit | surfaceMods | fuelStops | breakawayRoad | raceDirector | fastBlowouts | towAssist
 	case cops, infection, potato, lava, tandem:
 		return suddenDeath
 	case relay:
-		return blindDriver
+		return blindDriver | crewExtras
+	case chained:
+		return suddenDeath | doubleBack | sharedFate | invisibleRivals | towAssist
+	case kiri:
+		return suddenDeath | noBrakes | randomGarage | musicalCars
+	case haunted:
+		return doubleBack
+	case sabotage:
+		return doubleBack | explosiveHorn | towAssist
+	case double:
+		return blindDriver | noBrakes | crewExtras
+	case crown, bounty:
+		return suddenDeath | doubleBack | invisibleRivals
+	case convoy:
+		return suddenDeath | doubleBack | invisibleRivals | randomGarage | musicalCars | tinyTrouble
+	case boss:
+		return suddenDeath | doubleBack
+	case journey:
+		return suddenDeath | musicalCars | randomGarage
 	}
 	return 0
 }
@@ -46,10 +75,11 @@ func (r *race) platform() bool { return r.event == arena || r.event == seek }
 // This is a compact state shared by the HUD, spectators and replays. Job
 // denotes the active driver in Relay, or a role / squad in other events.
 type EventState struct {
-	Job      int  `json:"job,omitempty"`
-	Meter    int  `json:"meter,omitempty"`
-	Until    int  `json:"until,omitempty"`
-	Opposite bool `json:"opposite,omitempty"`
+	Job      int           `json:"job,omitempty"`
+	Meter    int           `json:"meter,omitempty"`
+	Until    int           `json:"until,omitempty"`
+	Opposite bool          `json:"opposite,omitempty"`
+	Echoes   *[][4]float64 `json:"echoes,omitempty"` // previous laps, x/y/z/yaw
 }
 
 func (r *race) courseFor(d *racer) *circuit {
@@ -72,6 +102,8 @@ func (r *race) prepareEvent() bool {
 		r.mods |= tinyTrouble
 		r.deadlineMS = 110000
 	case arena:
+		r.deadlineMS = 90000
+	case crown, bounty:
 		r.deadlineMS = 90000
 	case tandem:
 		r.deadlineMS = min(r.deadlineMS, 150000)
@@ -109,6 +141,21 @@ func (r *race) placeGrid(d *racer, position int) {
 		d.Meter = 100
 	case tandem:
 		d.Job = 1 + d.slot/2
+	case chained:
+		d.Job = 1 + d.slot/2
+	case kiri:
+		d.spec = cars["angkot"]
+	case convoy:
+		d.Meter = 100
+		if position == 1 {
+			d.Job, d.spec = 1, cars["oleng"]
+		} else {
+			d.Job = 2 + (position-2)%2
+		}
+	case haunted:
+		d.haunt = &lapHistory{}
+	case double:
+		d.Job, d.Meter, d.Until = 10, 100, 100
 	}
 	if r.platform() {
 		angle := float64(d.slot) * math.Pi / 5
@@ -172,6 +219,27 @@ func (r *race) win(d *racer) {
 
 func (r *race) eventHit(a, b *racer) {
 	switch r.event {
+	case convoy:
+		if a.Job == 1 && b.Job == 2 || a.Job == 2 && b.Job == 1 {
+			truck := r.order[0]
+			if r.tick >= truck.Until {
+				truck.Meter = max(0, truck.Meter-12-int(math.Round(10*truck.crash)))
+				truck.Until = r.tick + 75
+			}
+		}
+	case crown:
+		if a.Job != b.Job && r.tick >= r.cooldown {
+			a.Job, b.Job = b.Job, a.Job
+			r.cooldown = r.tick + 75
+			r.stalled = 0
+		}
+	case bounty:
+		if a.mission == b.seat.id && !b.offroad {
+			a.claim = r.tick + 4*60
+		}
+		if b.mission == a.seat.id && !a.offroad {
+			b.claim = r.tick + 4*60
+		}
 	case potato:
 		if r.tick >= r.cooldown && a.Job != b.Job {
 			a.Job, b.Job = b.Job, a.Job
@@ -207,6 +275,9 @@ func (r *race) eventInputs() {
 	if r.event == "" {
 		return
 	}
+	if r.event == chained {
+		r.linkedInputs()
+	}
 	elapsed := r.tick - greenTick
 	for _, d := range r.order {
 		if d.finishMS != 0 {
@@ -224,8 +295,12 @@ func (r *race) eventInputs() {
 				d.Meter = 100
 			}
 		}
-		if d.bot == nil {
+		if d.bot == nil && d.standIn == nil {
 			continue
+		}
+		switch r.event {
+		case kiri, crown, convoy, bounty, sabotage, chained:
+			r.eventPilot(d)
 		}
 		if r.platform() || r.event == cops || r.event == infection || r.event == potato {
 			r.chase(d)
@@ -308,6 +383,24 @@ func (r *race) chase(d *racer) {
 }
 
 func (r *race) eventStep() bool {
+	switch r.event {
+	case chained:
+		r.chainResults()
+		return false
+	case sabotage:
+		r.springTraps()
+		return false
+	case haunted:
+		return false
+	case convoy:
+		return r.truckRun()
+	case boss:
+		return r.slimeChase()
+	case bounty, crown:
+		return r.timedContest()
+	case double, kiri, journey:
+		return false
+	}
 	if r.event == "" || r.event == wrongWay || r.event == delivery || r.event == teams || r.event == relay {
 		return false
 	}
@@ -508,9 +601,14 @@ func (d *racer) handoff() {
 	d.Job = next
 }
 func needsRivals(name string) bool {
-	return name != "" && name != delivery && name != relay && name != lava
+	switch name {
+	case "", delivery, relay, lava, kiri, haunted, sabotage, double, boss, journey:
+		return false
+	}
+	return true
 }
 
 func (r *race) chaser(d *racer) bool {
-	return (r.event == cops && d.Job == 2) || (r.event == infection && d.Job == 1)
+	return (r.event == cops && d.Job == 2) || (r.event == infection && d.Job == 1) ||
+		(r.event == convoy && d.Job != 1)
 }

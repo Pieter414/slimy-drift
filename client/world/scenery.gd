@@ -3,6 +3,17 @@ extends RefCounted
 
 const Geometry := preload("res://client/world/geometry.gd")
 const Path := preload("res://client/world/circuit_path.gd")
+const BREAKABLES := {
+	"tree": ["Acacia", "Broadleaf", "Cedar", "CoconutTrees", "Crown", "Cypresses", "Fir",
+		"Fronds", "Frosted", "GardenTrees", "Grove", "LemonTrees", "Palms", "Pines",
+		"PinkBlossoms", "PlaneTrees", "Plum", "Saguaro", "SilverFirs", "SnowCedar", "Spruce",
+		"Spruces", "Trees", "WhiteBlossoms", "WinterPine"],
+	"sign": ["LeftTurn", "RightTurn", "RacePennants", "Windsocks", "MarinaFlags",
+		"LampPosts", "StreetLamp", "EastLamps", "WestLamps"],
+	"stall": ["Kiosk0", "Kiosk1", "Kiosk2", "Kiosk3", "Cabanas", "Parasol", "Sunshade"],
+	"stone": ["Boulders", "ShoreRocks", "Flint", "Cinders", "Basalt"],
+	"wood": ["Supplies", "Cargo", "Stock", "Mooring", "Moorings"],
+}
 
 var path: Path
 var root: Node3D
@@ -35,7 +46,19 @@ func model(key: StringName, shape: Geometry, small := false, unlit := false) -> 
 	_instances[key] = []
 	var parent := detail if small else root
 	parent.add_child(node)
+	for material: String in BREAKABLES:
+		if key in BREAKABLES[material]:
+			breakable(key, material)
+			break
 	return node
+
+
+## Mark a repeated model before finish(). The mesh stays shared, but each
+## loaded circuit needs its own instance transforms for impacts and repairs.
+func breakable(key: StringName, material := "wood") -> void:
+	var model_node := _models[key]
+	model_node.set_meta("fracture", material)
+	model_node.multimesh.resource_local_to_scene = true
 
 
 func place(key: StringName, position: Vector3, size := 1.0, yaw := 0.0) -> void:
@@ -78,6 +101,11 @@ func thin_on_low(keys: Array[StringName]) -> void:
 
 func finish() -> void:
 	for key: StringName in _models:
+		if _instances[key].is_empty():
+			# Custom and reverse layouts may leave no safe placement.
+			sparse.erase(_models[key].multimesh)
+			_models[key].free()
+			continue
 		fill_batch(_models[key].multimesh, _instances[key])
 
 

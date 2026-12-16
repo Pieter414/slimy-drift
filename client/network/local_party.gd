@@ -7,6 +7,7 @@ signal notice(text: String)
 const Session := preload("res://client/network/game_session.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Data := preload("res://client/game/catalog.gd")
+const CupPlan := preload("res://client/game/cup_plan.gd")
 const Couch := preload("res://client/driving/couch.gd")
 const MAX_LOCAL := 4
 
@@ -40,14 +41,17 @@ func _room() -> void:
 	elif primary.state == "in_room":
 		if not supported():
 			_clear()
-			notice.emit.call_deferred("Local drivers left. Hide and Seek needs private screens." if primary.options.get("event", "") == "seek" else "Local drivers left. Split screen needs a Classic room on desktop.")
+			notice.emit.call_deferred("Local drivers left. Hide and Seek needs private screens." if _private_screens() else "Local drivers left. Split screen needs a Classic room on desktop.")
 		elif primary.phase == "lobby":
 			_prune()
 
 
 func supported() -> bool:
-	return (not _mobile() and primary.mode == "classic" and not primary.spectating
-		and primary.options.get("event", "") != "seek")
+	return not _mobile() and primary.mode == "classic" and not primary.spectating and not _private_screens()
+
+
+func _private_screens() -> bool:
+	return CupPlan.includes_event(primary.options, "seek", primary.cup.round)
 
 
 func _mobile() -> bool:
@@ -108,6 +112,13 @@ func _devices_changed() -> void:
 	changed.emit()
 
 
+func _sheet_reply(cue: String, guest: Session) -> void:
+	# Accepted drawings and tests already reach every peer. A rejected
+	# host-only request is addressed only to the elected socket.
+	if cue == "stale" and guest in guests and guest.player_id == primary.host_id:
+		primary.sheet_updated.emit(cue)
+
+
 func host_session(id: int) -> Session:
 	# During P1's reconnect the normal election can promote P2. Keep the
 	# desktop's room-management controls attached to the elected socket.
@@ -138,11 +149,15 @@ func can_drive() -> bool:
 		return s.player_id > 0 and s.room_code == primary.room_code and not seat(s.player_id).is_empty())
 
 
+func primary_pad(device: int) -> bool:
+	return not active() or (not devices.is_empty() and device == devices[0])
+
+
 func mic_allowed(event: InputEvent) -> bool:
 	if not active():
 		return true
 	if event is InputEventJoypadButton:
-		return event.device == devices[0]
+		return primary_pad(event.device)
 	if event is InputEventKey:
 		# A custom talk binding can overlap either local keyboard layout.
 		for device in devices:
@@ -236,6 +251,7 @@ func configure(assignments: Array, drivers: Array) -> bool:
 		guests.append(guest)
 		primary.add_child(guest)
 		guest.state_changed.connect(_guest_changed)
+		guest.sheet_updated.connect(_sheet_reply.bind(guest))
 		guest.error_received.connect(func(text): notice.emit.call_deferred("P%d  ·  %s" % [i + 1, text]))
 		guest.join_room(driver.name, primary.room_code, driver.car, driver.paint)
 	_busy = false

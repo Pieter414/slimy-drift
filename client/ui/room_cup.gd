@@ -1,6 +1,9 @@
 extends "res://client/ui/room_page.gd"
 ## A point belongs to a seat, so switching captain does not erase results.
 signal plan
+const CupPlan := preload("res://client/game/cup_plan.gd")
+const EventNames := preload("res://client/driving/events.gd")
+var _note: Label
 var _edit: Button
 var _table := UI.column(5)
 var _schedule := UI.column(6)
@@ -26,12 +29,12 @@ func _build() -> void:
 	layout.add_child(UI.expand(right))
 	right.add_child(UI.label("Circuit order", 21, true))
 	right.add_child(_schedule)
-	var notes := UI.label(
+	_note = UI.label(
 		"Choose or vote for a course between rounds. Crew members score the same points.",
 		16, false, UI.SUBTLE
 	)
-	notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(notes)
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(_note)
 	var footer := UI.row(15)
 	var scores := PackedStringArray()
 	for n in Rules.POINTS:
@@ -53,6 +56,13 @@ func refresh() -> void:
 	detail.text = "Round %d of %d   ·   Most points wins. Race wins break ties." % [cup.round, rounds]
 	if cup.get("team_scores", []).size() == 2:
 		detail.text = "Round %d of %d    ·    Mint  %d     Cherry  %d" % [cup.round, rounds, cup.team_scores[0], cup.team_scores[1]]
+	if cup.get("bracket", {}):
+		heading.text = "Knockout  ·  %d / %d" % [cup.round, rounds]
+		detail.text = CupPlan.status(cup)
+		_note.text = "Winning your duel advances you. Everyone else stays on the grid as a wildcard."
+	else:
+		heading.text = "Grand Prix"
+		_note.text = "Vote for a circuit between rounds. Crew members score together."
 	_edit.visible = GameSession.is_host()
 	_restart.visible = GameSession.is_host() and cup.round > 1
 	if not _restart.visible:
@@ -68,7 +78,11 @@ func refresh() -> void:
 			label = Data.route(GameSession.track_id).name + "   ·   Up next"
 		elif i < cup.played.size():
 			label = Data.route(cup.played[i]).name
-		var line := UI.label("%02d     %s" % [i + 1, label], 18, current, UI.PURPLE if current else UI.INK)
+		if cup.get("playlist", []):
+			label = label.replace("   ·   Up next", "") + "  /  " + EventNames.title(cup.playlist[i])
+		var line := UI.label("%02d     %s" % [i + 1, label], 16 if cup.get("playlist", []) else 18, current, UI.PURPLE if current else UI.INK)
+		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		line.tooltip_text = label
 		if i >= cup.round:
 			line.modulate.a = 0.65
 		_schedule.add_child(line)

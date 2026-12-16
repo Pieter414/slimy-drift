@@ -18,13 +18,16 @@ func _initialize() -> void:
 func _run() -> void:
 	var bytes := _round_trip()
 	_validate(bytes)
+	_legacy()
+	_current()
 	_local()
 	_shortcuts()
+	_high_summits()
 	_wide_shoulder()
 	_finish_photo()
 	_late_join()
 	# The largest allowed race fits without relying on compression.
-	var metadata := Tape.HEADER + Tape.DIGEST + 510 + 10 * (12 + 64 * 4 + 255)
+	var metadata := Tape.HEADER + Tape.DIGEST + 510 + 10 * (Tape.PREFIX + 64 * 4 + 255)
 	_check(metadata + Tape.MAX_FRAMES * (Tape.ROW + 10 * Tape.CAR) <= Tape.MAX_BYTES, "size bound")
 	if _errors == 0:
 		print("Replay recording, seeking, highlights and safe imports passed")
@@ -35,6 +38,77 @@ func _check(ok: bool, what: String) -> void:
 	if not ok:
 		push_error("Replay test failed: " + what)
 		_errors += 1
+
+
+## Real recordings made by the v0.5.0 and v0.7.0 encoders. The latter
+## cover stock and Workshop fingerprints. Studio also checks SDR2.
+func _legacy() -> void:
+	var original := Marshalls.base64_to_raw(
+		"U0RSMdjZIWsCAAQSAAEBAP////90aWRldGlkZV9pY2U1XzA1NGMwZTc4AQEDAxIAAABTAAAAbwAAAGwAAABncnQAAAAAA"
+		+ "ACX/wAA+gAAAAAAAAAAAAAAAAAAAAAAAAABAAABAAAAAAAAAAAAAAAAAAAAAGQAAAAAAJf/AAD6AAAAAAAAAAAAAAAAAA"
+		+ "AAAAAAAAEAAAEAAAAAAAAAAAAAAAAAAAAABUqB6OWyzVtVXle0e4/DJSCu2n93G6M1E+DCiGDchtk=")
+	var stock := Marshalls.base64_to_raw(
+		"U0RSM7jZIWsCAAQSAAIBAP////8AAAAGdGlkZXRpZGVfaWNlN18xZmEyNGFhYwECAwUFAAAAAAAIAE0AAABpAAAAYQAAA"
+		+ "GZsaW50AAAAAAAAl/8AAPoAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAQIAAwAqAAAAWAIAAA"
+		+ "AAABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZAAAAAAAl/8AAPoAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAAA"
+		+ "AAAAAAAAAAAAAAAAAAQIAAwAqAAAAWAIAAAAAABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw2p6iI9XyeenADKf"
+		+ "uZx5t2kdRGdIlDLFGgBr2ggXswc=")
+	var workshop := Marshalls.base64_to_raw(
+		"U0RSM7jZIWsCADlHAAIBAP////8AAAAGU0Q2MDMwNDA0MDQwNDA0MDQwNDQ3MjIwZTYxMjIxMjZlMzA1ODZlNTgxNDU4N"
+		+ "jIwZjQ1NWEwYzAyU0Q2MDMwNDA0MDQwNDA0MDQwNDQ3MjIwZTYxMjIxMjZlMzA1ODZlNTgxNDU4NjIwZjQ1NWEwYzAyX2"
+		+ "ljZTdfZjhjMzg5MDIBAgMFBQAAAAAACABNAAAAaQAAAGEAAABmbGludAAAAAAAAJf/WAL6AAAAAAAAAAAAAAAAAAAAAAA"
+		+ "AAAEAAAEAAAAAAAAAAAAAAAAAAAAAAAECAAMAKgAAAFgCAAAAAAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQA"
+		+ "AAAAAJf/WAL6AAAAAAAAAAAAAAAAAAAAAAAAAAEAAAEAAAAAAAAAAAAAAAAAAAAAAAECAAMAKgAAAFgCAAAAAAAcAAAAA"
+		+ "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPUP63bOEiZcxPl4qs9Z+ctsxi8aIvN7ScyESMvkWrJb")
+	for data in [original, stock, workshop]:
+		var tape := Tape.new()
+		_check(tape.decode(data), "restore archived race")
+		if not tape.frames:
+			continue
+		var replay := Tape.new()
+		_check(replay.decode(tape.encode()), "re-export legacy race")
+		if data == original:
+			_check(tape.players[0].style == 18, "v5 style")
+			continue
+		var s: Dictionary = replay.at(0).cars[0]
+		_check(s.flat == 1 and s.lost == 2 and s.job == 3 and s.until == 600 and s.meter == 42, "v7 state")
+		_check(tape.event == "delivery" and tape.players[0].style == (1 << 51) + 5, "v7 style")
+		var altered: PackedByteArray = data.slice(0, data.size() - Tape.DIGEST)
+		var car_prefix: int = 24 + data[10] + data[11]
+		altered[car_prefix + 10] |= 16
+		altered.append_array(Tape._checksum(altered))
+		_check(not Tape.new().decode(altered), "v7 cannot carry a 53rd style bit")
+
+
+func _current() -> void:
+	var tape := Tape.new()
+	var track: Dictionary = Data.tracks.tide
+	var flags := Rules.DIRECTOR | Rules.FUEL | Rules.TOW
+	tape.begin(track, 2, flags, [{"id": 1, "name": "Taro", "car": "grt", "paint": 2, "style": (1 << 53) - 1}], "haunted")
+	var s := Drive.grid(track.path, 1, track)
+	var d := {"id": 19, "points": 52, "hazard": "herd", "start": 540, "end": 1140, "ready": 1740}
+	s.merge({"job": 19, "flat": 4, "narrow": 4, "lost": 4, "opposite": true,
+		"meter": 1111111, "until": 109600, "service": 1200, "cool": 480, "view": 2,
+		"burst": 120, "tow": 29, "towing": 240, "fuel": 73.5, "auto_drive": true,
+		"distance_m": 812, "_mission": 15}, true)
+	for i in 6:
+		s.lap = 1 if i < 3 else 2
+		s.z = 5. - i
+		tape.capture({"tick": 540 + i * 6, "time_ms": i * 100, "cars": [s],
+			"phase": "results" if i == 5 else "racing", "director": d})
+	var decoded := Tape.new()
+	_check(decoded.decode(tape.encode()), "SDR4")
+	if not decoded.frames:
+		return
+	var frame := decoded.at(500)
+	var car: Dictionary = frame.cars[0]
+	_check(decoded.mods == flags and frame.director == d and decoded.players[0].style == (1 << 53) - 1, "SDR4 header")
+	for key in ["job", "flat", "narrow", "lost", "opposite", "meter", "until", "service", "cool", "view", "burst",
+		"tow", "towing", "fuel", "auto_drive", "distance_m"]:
+		_check(s[key] == car[key], "SDR4 " + key)
+	_check(not car.has("_mission"), "private objective not recorded")
+	_check(decoded.at(90).cars[0].echoes.is_empty() and car.echoes.size() == 1 and car.echoes[0][2] == 3., "past lap reconstruction")
+	_check(is_equal_approx(decoded.at(350).cars[0].echoes[0][2], 4.5), "past lap interpolation")
 
 
 func _wide_shoulder() -> void:
@@ -52,6 +126,28 @@ func _wide_shoulder() -> void:
 	for i in 3:
 		tape.capture({"tick": 540 + i * 6, "time_ms": i * 100, "cars": [state]})
 	_check(Tape.new().decode(tape.encode()), "Grounded near edge of Wide Workshop road")
+
+
+func _high_summits() -> void:
+	# Real v0.8.0 recordings of Pasar Malam used to be rejected at 200 m.
+	# Exercise every layout and switch back to a low course between runs.
+	for track: Dictionary in Data.tracks.values() + Data.reversed.values() + [Data.tracks.tide]:
+		var index := 0
+		for i in track.heights.size():
+			if track.heights[i] > track.heights[index]:
+				index = i
+		var state := Drive.grid(track.path, 1, track)
+		state.x = track.path[index].x
+		state.z = track.path[index].y
+		for valid in [true, false]:
+			var tape := Tape.new()
+			tape.begin(track, 1, Rules.REVERSE if track.reverse else 0, [
+				{"id": 1, "car": "oleng", "name": "Sari", "paint": 0},
+			])
+			state.y = track.heights[index] if valid else (210.0 if track.id == "tide" else 400.0)
+			for i in 3:
+				tape.capture({"time_ms": i * 100, "tick": 540 + i * 6, "cars": [state]})
+			_check(Tape.new().decode(tape.encode()) == valid, "summit validation on " + track.id)
 
 
 func _shortcuts() -> void:
@@ -104,7 +200,7 @@ func _round_trip() -> PackedByteArray:
 	var course := Data.route("caldera", true)
 	tape.begin(course, 3, Rules.REVERSE | Rules.TINY | 0x8100, roster)
 	roster[0].name = "mutated"
-	_check(tape.players[0].size() == 5 and tape.players[0].name == "芽 + Léo", "roster whitelist")
+	_check(tape.players[0].size() == 6 and not tape.players[0].has("token") and tape.players[0].name == "芽 + Léo", "roster whitelist")
 	var a := Drive.grid(course.path, 1, course)
 	var b := Drive.grid(course.path, 2, course)
 	a.id = 3
@@ -187,18 +283,20 @@ func _validate(bytes: PackedByteArray) -> void:
 	# Recompute a valid digest on every malformed payload. A checksum alone
 	# should never allow arbitrary metadata, bogus ranks or out-of-range reads.
 	var first := Tape.HEADER + bytes[10] + bytes[11]
-	var second := first + 12 + 4 * bytes[first + 2] + bytes[first + 3]
+	var second := first + Tape.PREFIX + 4 * bytes[first + 2] + bytes[first + 3]
 	var stride := Tape.ROW + 2 * Tape.CAR
 	var row := bytes.size() - Tape.DIGEST - 3 * stride
 	var car := row + Tape.ROW
 	for pair in [
 		[8, 1], [8, 255], [10, 255], [11, 255], [12, 0], [13, 6], [14, 11], [15, 11],
 		[16, 55], [Tape.HEADER, 0], [first - 1, 0], [first, 30], [first + 1, 9],
-		[first + 2, 255], [first + 3, 255], [first + 10, 255], [first + 11, 255], [first + 15, 255], [23, 255],
+		[first + 2, 255], [first + 3, 255], [first + 10, 255], [first + 11, 255], [first + 15, 255],
+		[24, 255], [25, 255], [row + 6, 1], [row + 9, 1],
 		[second - 1, 63], [second, 3], [row + 4, 255], [row + stride, 0],
 		[car + 21, 128], [car + 23, 8], [car + 24, 0], [car + 25, 8], [car + 26, 8],
 		[car + 27, 2], [car + 42, 128],
-		[car + 44, 54], [car + 47, 2], [car + 48, 30], [car + 33, 1], [car + 41, 255], [car + 17, 255], [car + 19, 255],
+		[car + 44, 54], [car + 45, 255], [car + 47, 201], [car + 48, 121], [car + 49, 30],
+		[car + 53, 255], [car + 57, 255], [car + 79, 241], [car + 33, 1], [car + 41, 255], [car + 17, 255], [car + 19, 255],
 		[car + 1, 120], [car + 3, 127], [car + 7, 127], [car + 13, 127], [car + 29, 1],
 		[car + 35, 1], [car + 39, 255], [car + 43, 255], [car + stride * 2 + 28, 0],
 	]:

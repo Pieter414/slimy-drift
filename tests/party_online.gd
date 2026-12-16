@@ -4,7 +4,8 @@ const Session := preload("res://client/network/game_session.gd")
 const Race := preload("res://client/driving/online_race.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Rules := preload("res://client/game/rules.gd")
-const PAIR_MODS := Rules.MAX_MODS & ~Rules.NO_BRAKES
+# The stationary bot on the grid would intercept the blast via Tow Assist.
+const PAIR_MODS := Rules.MAX_MODS & ~(Rules.NO_BRAKES | Rules.CREW_EXTRAS | Rules.TOW)
 
 var _host := Session.new()
 var _mate := Session.new()
@@ -39,7 +40,7 @@ func _run() -> void:
 		return
 	var options := {"bots": 1, "rounds": 3, "mods": PAIR_MODS, "swap": true, "level": 2, "event": ""}
 	_host.set_options(options)
-	if not await _until("all compatible modifiers and rival", func(): return _host.options == options):
+	if not await _until("party modifiers and rival", func(): return _host.options == options):
 		return
 	if _host.cars().size() != 2 or _host.players.size() != 1 or _host.cars()[1].id != 21:
 		_fail("separate bot roster")

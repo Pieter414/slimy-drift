@@ -14,11 +14,18 @@ const UtilityMesh := preload("res://client/vehicles/utility_mesh.gd")
 const StreetMesh := preload("res://client/vehicles/street_mesh.gd")
 const CommuterMesh := preload("res://client/vehicles/commuter_mesh.gd")
 const MuseumMesh := preload("res://client/vehicles/museum_mesh.gd")
+const FamilyMesh := preload("res://client/vehicles/family_mesh.gd")
+const GrandTourMesh := preload("res://client/vehicles/grand_tour_mesh.gd")
+const FestivalMesh := preload("res://client/vehicles/festival_mesh.gd")
+const WorkshopMesh := preload("res://client/vehicles/workshop_mesh.gd")
+const FantasyMesh := preload("res://client/vehicles/fantasy_mesh.gd")
 const BodyKit := preload("res://client/vehicles/body_kit.gd")
 const WheelMesh := preload("res://client/vehicles/wheel_mesh.gd")
 const Jelly := preload("res://client/vehicles/jelly_driver.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Effects := preload("res://client/vehicles/tyre_effects.gd")
+const DriverView := preload("res://client/vehicles/driver_view.gd")
+const RoadLight := preload("res://client/vehicles/road_light.gd")
 const CrashPanels := preload("res://client/vehicles/crash_panels.gd")
 const PAINT := preload("res://client/vehicles/car_paint.gdshader")
 const SHADOW := preload("res://client/vehicles/contact_shadow.gdshader")
@@ -34,6 +41,10 @@ static var _plate_joints: Dictionary[String, int] = {}
 
 var _spec: Spec
 var color := Color.WHITE
+## Mirror the second driver's rear axle on Double Trouble cars.
+var rear_steering := 0.0
+var driver_view: DriverView
+var impact_direction := Vector3.ZERO
 var _style := 0
 var _assembly: Node3D
 var _body: MeshInstance3D
@@ -46,6 +57,8 @@ var _effects_enabled := true
 var _particle_level := 2
 var _effects: Effects
 var _spin := 0.0
+var _rear_spin := 0.0
+var _prop_clock := 0.0
 var _steering := 0.0
 var _travel := 0.0
 var _air_height := 0.0
@@ -70,6 +83,21 @@ var _door_open := 0.
 var _spring := 1.
 
 
+## Release cache ownership only. Live vehicles retain references to their
+## actual meshes, including custom wheels and passengers.
+static func release_except(keep: Array) -> void:
+	for model in _shells.keys():
+		if model not in keep:
+			_shells.erase(model)
+			_plate_joints.erase(model)
+			_plates.erase(model)
+			DriverView.Lenses.release(model)
+	for key in _rims.keys():
+		if key not in keep:
+			_rims.erase(key)
+	Jelly.release_except(keep)
+
+
 static func mesh_ready(model_id: String) -> bool:
 	return _shells.has(model_id)
 
@@ -87,6 +115,7 @@ static func prepare_meshes(model_id: String) -> void:
 	_plates[model_id] = stock.plate
 	_plate_joints[model_id] = stock.plate_joint
 	_rims[model_id] = stock.rim
+	DriverView.Lenses.prepare(model_id, stock.shell)
 	Jelly.prepare_mesh(model_id, stock.passenger)
 
 
@@ -94,6 +123,16 @@ static func generate_stock(model_id: String) -> Stock:
 	var spec := Spec.new(model_id)
 	var builder: CarMesh
 	match spec.id:
+		"avanzo", "xania", "innoy", "paje", "fort", "brio", "panther":
+			builder = FamilyMesh.new()
+		"cyber", "egg", "rice", "rover", "fit":
+			builder = GrandTourMesh.new()
+		"oleng", "odong", "becak":
+			builder = FestivalMesh.new()
+		"plow", "digger":
+			builder = WorkshopMesh.new()
+		"carpet", "coffin", "desk":
+			builder = FantasyMesh.new()
 		"civic", "rotary", "rally", "evo", "bug", "firenza", "banso", "safari":
 			builder = StreetMesh.new()
 		"bajaj", "trans", "metro", "angkot", "medic":
@@ -131,8 +170,13 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 	color = paint
 	_style = style
 	_preview = preview
+	impact_direction = Vector3.ZERO
+	driver_view = DriverView.new()
 	_spin = 0.0
+	_rear_spin = 0.
+	_prop_clock = 0.
 	_steering = 0.0
+	rear_steering = 0.0
 	_travel = 0.0
 	_air_height = 0.0
 	_braking = false
@@ -153,6 +197,7 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 	_paint = ShaderMaterial.new()
 	_paint.shader = PAINT
 	_paint.set_shader_parameter("paint", paint)
+	_paint.set_shader_parameter("prop_pose", Projection.IDENTITY)
 	_paint.set_shader_parameter("pivot", _spec.pivot)
 	_paint.set_shader_parameter("livery", Style.read(style, "livery"))
 	_paint.set_shader_parameter("sticker", Style.read(style, "decal"))
@@ -188,6 +233,24 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 		badge = Vector3(.025, .851, .356)
 	elif model_id == "loo":
 		badge = Vector3(.015, .699, .297)
+	elif model_id in ["paje", "brio", "fit"]:
+		badge = Vector3(-.217, .602, .4)
+	elif model_id == "oleng":
+		badge = Vector3(-.267, .665, .321)
+	elif model_id == "odong":
+		badge = Vector3(.166, .983, .337)
+	elif model_id == "becak":
+		badge = Vector3(-.16, .732, .309)
+	elif model_id == "plow":
+		badge = Vector3(.252, 1.318, .239)
+	elif model_id == "digger":
+		badge = Vector3(.037, .969, .211)
+	elif model_id == "carpet":
+		badge = Vector3(.055, .431, .299)
+	elif model_id == "coffin":
+		badge = Vector3(-.246, .548, .318)
+	elif model_id == "egg":
+		badge = Vector3(-.312, .511, .384)
 	_paint.set_shader_parameter("badge", badge)
 	_body = MeshInstance3D.new()
 	_body.name = "Chassis"
@@ -202,6 +265,8 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 		part.material_override = _paint
 		_body.add_child(part)
 	_damage = CrashPanels.new(_spec, _body, _paint)
+	if not preview:
+		driver_view.setup(_spec, _paint, _body)
 
 	_wheels = MultiMesh.new()
 	_wheels.transform_format = MultiMesh.TRANSFORM_3D
@@ -239,6 +304,10 @@ func tag_height() -> float:
 	return _tag_height
 
 
+func car_spec() -> Spec:
+	return _spec
+
+
 ## Local coordinates, before Tiny Trouble or Growing Cars scales the body.
 func eye() -> Vector3:
 	return Vector3(0., maxf(1.11, _spec.roof_y - .178), _spec.cabin.y + .189)
@@ -270,6 +339,11 @@ func _wheel_index(corner: int) -> int:
 	return mini(_spec.wheel_count, corner) - 1
 
 
+func surroundings(sky: RoadLight, state: Dictionary, dt: float, lit: bool) -> void:
+	if not _preview:
+		driver_view.apply(sky, state, dt, lit, _effects_enabled and _particle_level > 0, _missing_wheel)
+
+
 ## A replay seek can already be missing a wheel. Only launch it when a
 ## fresh transition is visible. Keep physical and modifier damage separate.
 func set_condition(state: Dictionary, live := true) -> void:
@@ -295,6 +369,9 @@ func set_condition(state: Dictionary, live := true) -> void:
 ## Recoveries, pit service and replay cuts start a new visual state. The
 ## next authoritative sample restores any damage that survives recovery.
 func repair() -> void:
+	impact_direction = Vector3.ZERO
+	if driver_view:
+		driver_view.clear()
 	_bent = Vector4.ZERO
 	_velocity = Vector3.ZERO
 	_contact = Vector4.ZERO
@@ -304,6 +381,7 @@ func repair() -> void:
 	_chassis_v = Vector4.ZERO
 	set_condition({}, false)
 	if _jelly:
+		_jelly.roof_drop = 0.
 		_jelly.reset_motion()
 	if _damage:
 		_damage.reset()
@@ -393,6 +471,9 @@ func animate(
 	var lateral := clampf(steer * speed - slip * 0.85, -1.0, 1.0)
 	var longitudinal := -speed if braking else acceleration
 	_spin = fposmod(_spin - speed_mps * dt / _spec.radius, TAU)
+	if _spec.id == "plow":
+		_rear_spin = fposmod(_rear_spin - speed_mps * dt / _spec.wheel(2).y, TAU)
+	_props(dt, speed, lateral, longitudinal)
 	_travel = fposmod(_travel + speed_mps * dt, 1024.0)
 	if _spec.id == "winch":
 		# A short, lightly damped pendulum trails each change of direction.
@@ -425,6 +506,53 @@ func animate(
 	_jelly.animate(dt, force, speed, slip, _air_height)
 	if is_instance_valid(_effects):
 		_effects.animate(dt, travel, slip, braking, _contact, _air_height > 0.0)
+		if driver_view.scraping > 0.:
+			_effects.scrape(driver_view.scraping, _spec.wheel(_wheel_index(driver_view.corner)), _contact)
+
+
+## One extra rigid joint per design. Its motion stays in the body surface,
+## with no extra draw call, physics body or network state.
+func _props(dt: float, speed: float, lateral: float, load: float) -> void:
+	var pivot := Vector3.ZERO
+	var offset := Vector3.ZERO
+	var turn := Basis.IDENTITY
+	_prop_clock = fposmod(_prop_clock + dt, TAU * 12.)
+	match _spec.id:
+		"egg":
+			# Extend into the airflow, then pitch up as an air brake.
+			pivot = Vector3(.0, 1.145, 1.955)
+			turn = Basis(Vector3.RIGHT, -.085 - .171 * speed - .424 * maxf(0., -load))
+		"oleng":
+			# The stacked cargo rolls against the straps as the chassis turns.
+			pivot = Vector3(0., 1.02, .838)
+			_swing_velocity += (-9. * lateral - 30. * _swing - 4. * _swing_velocity) * dt
+			_swing = clampf(_swing + _swing_velocity * dt, -.272, .272)
+			turn = Basis(Vector3.BACK, _swing + .024 * sin(_prop_clock * 3.))
+		"odong":
+			offset.y = sin(_prop_clock * 5. + _spin) * .12
+		"becak":
+			pivot = Vector3(.0, .421, .669)
+			turn = Basis(Vector3.RIGHT, _spin)
+		"plow":
+			pivot = Vector3(0., .881, -1.855)
+			turn = Basis(Vector3.BACK, _prop_clock * 7. - _spin)
+		"digger":
+			pivot = Vector3(.466, 1.044, -.273)
+			var sway := sin(_prop_clock * 2.) * .11 + .195 * lateral
+			turn = Basis(Vector3.UP, sway) * Basis(Vector3.RIGHT, load * .065)
+		"coffin":
+			pivot = Vector3(.0, .834, -.462)
+			turn = Basis(Vector3.RIGHT, .091 + .194 * maxf(speed, 0.) + .091 * sin(_prop_clock * 4.))
+		"desk":
+			pivot = Vector3(-.021, 1.128, -.822)
+			turn = Basis(Vector3.BACK, -.115 * lateral) * Basis(Vector3.RIGHT, load * .142)
+		"carpet":
+			_paint.set_shader_parameter("cloth_phase", _prop_clock * 4. - _spin)
+			return
+		_:
+			return
+	var pose := Transform3D(turn, pivot + offset - turn * pivot)
+	_paint.set_shader_parameter("prop_pose", Projection(pose))
 
 
 func _suspension(delta: float, speed: float, load_shift: Vector4) -> void:
@@ -480,9 +608,12 @@ func _pose() -> void:
 		if i == flat:
 			corner = _flat - 1
 		pos.y += _wheel_y[corner]
-		var steering := _steering - _pull if pos.z < 0. else 0.0
+		var steering := _steering - _pull if pos.z < 0. else -rear_steering * .518
 		var axle := Basis(Vector3.UP, steering) * Basis(Vector3.BACK, _bent[corner])
-		axle *= Basis(Vector3.RIGHT, _spin)
+		if _spec.id == "plow" and i >= 2:
+			axle *= Basis(Vector3.RIGHT, _rear_spin).scaled(Vector3(1.35, 1.69, 1.69))
+		else:
+			axle *= Basis(Vector3.RIGHT, _spin)
 		if pos.x < 0.:
 			axle *= Basis(Vector3.UP, PI)
 		if i == flat:
@@ -501,9 +632,12 @@ func crash(strength: float, direction := Vector3.ZERO) -> void:
 	if impulse.length_squared() < 0.001:
 		impulse = Vector3(0.585, 0, 0.811)
 	impulse = impulse.normalized()
+	impact_direction = impulse
 	if not _preview:
 		var pose := global_transform if is_inside_tree() else transform
 		_damage.hit(amount, impulse, pose, _velocity, _air_height == 0.)
+		driver_view.impact(amount, _damage.crumple, _damage.roof_drop)
+		_jelly.roof_drop = _damage.roof_drop
 		if amount >= .35:
 			var hit := (0 if impulse.z > 0 else 2) + int(impulse.x < 0.)
 			_bent[hit] = clampf(_bent[hit] + LEFT_RIGHT[hit] * amount * .41, -.59, .59)

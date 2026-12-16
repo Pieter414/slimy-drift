@@ -4,6 +4,9 @@ render_mode specular_disabled;
 
 // U is lateral distance from the racing line, V follows the lap. Painting
 // directly on the road avoids depth fighting over crests and bends.
+uniform bool breaking = false;
+// A positive V marks a missing deck. A negative V marks a warning.
+uniform float faults[8];
 uniform float half_width;
 uniform float lane_ratio = 1.0;
 uniform float lap_length;
@@ -136,6 +139,16 @@ void fragment() {
 		paint = mix(paint, white, 1. - smoothstep(.075 - pixel, .075 + pixel, abs(margin)));
 	}
 	paint += ((fine - .5) * .031 + (coarse - .5) * .012) * fade;
+	if (breaking) {
+		for (int i = 0; i < 8; i++) {
+			float span = faults[i];
+			if (span == 0. || abs(UV.y - abs(span)) >= 5.6) continue;
+			if (span > 0.) discard;
+			float fault = abs(fract(UV.x * .08 + sin(UV.y * 2.7) * .08 + UV.y * .22) - .5);
+			paint = mix(paint, vec3(.84, .087, .11), .63);
+			paint = mix(paint, vec3(.085, .045, .1), 1. - smoothstep(.028, .06, fault));
+		}
+	}
 	ALBEDO = paint;
 	EMISSION = (launch || landing) ? paint * .26 : vec3(0.);
 	if (expressway) EMISSION += paint * .16;

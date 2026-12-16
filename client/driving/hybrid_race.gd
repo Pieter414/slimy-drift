@@ -5,6 +5,7 @@ const Session := preload("res://client/network/game_session.gd")
 const Party := preload("res://client/network/local_party.gd")
 const Couch := preload("res://client/driving/couch.gd")
 const Race := preload("res://client/driving/online_race.gd")
+const Events := preload("res://client/driving/events.gd")
 const Split := preload("res://client/ui/split_screen.gd")
 
 var controls: Couch
@@ -100,6 +101,13 @@ func step(split: Split, enabled: bool, primary_horn: Callable) -> void:
 		if active:
 			race.tune = sample.tune
 		race.step(sample.axes if active else Vector2.ZERO, active and sample.drift, i == 0)
+		if main.event in ["bounty", "sabotage"]:
+			# Only the owning socket knows this target. Keep its private cue
+			# on that tile and out of the shared simulation and recording.
+			var id := int(local_states[i].id)
+			var cue := Events.status(main.event, race._visible[id], race.frame.tick) if driving else ""
+			var target := session.mission_id if main.event == "bounty" and driving else 0
+			split.set_objective(i, id, cue, target)
 		if i > 0 and driving:
 			_present_motion(i, race)
 	split.connection_labels(_links)

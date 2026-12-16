@@ -4,6 +4,7 @@ extends Node
 const Catalog := preload("res://client/game/catalog.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const SpatialVoice := preload("res://client/audio/spatial_voice.gd")
+const RaceMix := preload("res://client/audio/race_mix.gd")
 const EFFECTS := {
 	"select": preload("res://client/audio/select.wav"),
 	"tick": preload("res://client/audio/tick.wav"),
@@ -11,6 +12,8 @@ const EFFECTS := {
 	"spring": preload("res://client/audio/spring.wav"),
 	"landing": preload("res://client/audio/landing.wav"),
 	"crash": preload("res://client/audio/crash.wav"),
+	"scream": preload("res://client/audio/scream.wav"),
+	"scrape": preload("res://client/audio/scrape.wav"),
 	"splat": preload("res://client/audio/splat.wav"),
 	"drop": preload("res://client/audio/drop.wav"),
 	"ring": preload("res://client/audio/ring.wav"),
@@ -45,6 +48,7 @@ var _muted := false
 var _driving_gain := 1.0
 var _engine_gain := 0.0
 var _preview_time := 0.0
+var _mix := RaceMix.new()
 
 
 func _ready() -> void:
@@ -55,9 +59,8 @@ func _ready() -> void:
 	_motor = _voice()
 	_rubber = _voice()
 	_horn = _voice()
-	for model: String in Catalog.cars:
-		_engines[model] = load("res://client/audio/vehicles/%s_engine.wav" % model)
-		_horns[model] = load("res://client/audio/vehicles/%s_horn.wav" % model)
+	_mix.setup(_motor, _horn, _music)
+	warm_vehicle(Profile.model, Profile.style_for(Profile.model))
 	for i in RIVALS:
 		_traffic.append(SpatialVoice.new())
 		add_child(_traffic[i])
@@ -66,6 +69,31 @@ func _ready() -> void:
 		_levels.append(0)
 	Profile.changed.connect(_volume)
 	_volume()
+
+
+func _exit_tree() -> void:
+	_mix.dispose()
+
+
+## Warm only the garage selection and race roster. The full library is
+## 120 imports. Keep the same synchronous path for a late join or a
+## replay export, including on single-threaded Web.
+func warm_vehicle(model: String, style := 0) -> void:
+	if not _muted:
+		engine_clip(model)
+		horn_clip(Style.horn(model, style))
+
+
+func engine_clip(model: String) -> AudioStreamWAV:
+	if not _engines.has(model):
+		_engines[model] = load("res://client/audio/vehicles/%s_engine.wav" % model)
+	return _engines[model]
+
+
+func horn_clip(model: String) -> AudioStreamWAV:
+	if not _horns.has(model):
+		_horns[model] = load("res://client/audio/vehicles/%s_horn.wav" % model)
+	return _horns[model]
 
 
 func _voice() -> AudioStreamPlayer:
@@ -80,6 +108,7 @@ func _db(percent: int, gain: float = 1.0) -> float:
 
 
 func _volume() -> void:
+	_mix.quiet(_paused or Profile.master * Profile.sfx * Profile.engine == 0)
 	_music.volume_db = _db(Profile.music, 0.72 * _driving_gain)
 	_motor.volume_db = _db(Profile.engine, _engine_gain)
 	_horn.volume_db = _db(Profile.sfx, HORN_GAIN)
@@ -144,6 +173,7 @@ func follow_car(model: String) -> void:
 	if not _racing:
 		return
 	_clear_traffic()
+	_mix.clear()
 	_horn.stop()
 	_start_engine(model)
 	_rubber.volume_db = -80
@@ -166,7 +196,7 @@ func _start_engine(model: String) -> void:
 	_engine_gain = 0.0
 	_motor.pitch_scale = .48
 	_motor.volume_db = -80
-	_loop(_motor, _engines[model])
+	_loop(_motor, engine_clip(model))
 	if _paused:
 		_motor.stream_paused = true
 
@@ -177,6 +207,7 @@ func silence_car() -> void:
 	if not _racing or _model.is_empty():
 		return
 	_clear_traffic()
+	_mix.clear()
 	_model = ""
 	_engine_gain = 0.
 	_motor.stop()
@@ -194,9 +225,28 @@ func gear_for(speed: float, model: String) -> int:
 	return REDLINES.size()
 
 
-func _pitch(speed: float, model: String, gear: int, load_amount: float) -> float:
+func rev_fraction(speed: float, model: String, gear: int) -> float:
 	var redline: float = Catalog.cars[model].speed * REDLINES[clampi(gear, 1, 6) - 1]
-	return .48 + 1.28 * clampf(speed / redline, 0, 1.06) + .19 * load_amount
+	return clampf(speed / redline, 0, 1.06)
+
+
+func _pitch(speed: float, model: String, gear: int, load_amount: float) -> float:
+	return .48 + 1.28 * rev_fraction(speed, model, gear) + .19 * load_amount
+
+
+func cabin(dt: float, inside: bool, tunnel: bool, final_lap: bool, scraping: float) -> void:
+	if not _racing or _model.is_empty() or _paused:
+		return
+	if _mix.step(dt, inside, tunnel, final_lap, scraping):
+		effect("scrape", .34 * scraping, .86 + .35 * scraping)
+
+
+func scream(power: float) -> void:
+	# A pile-up gets one passenger reaction, even across repeated contacts.
+	if not _racing or _paused or _mix.yelp_delay:
+		return
+	_mix.yelp_delay = 2.35
+	effect("scream", .3 + .22 * power, 1.24 - .31 * power)
 
 
 func driving(dt: float, speed: float, gas: float, slip: float, gear: int) -> void:
@@ -251,6 +301,7 @@ func rivals(
 			voice = _source(id)
 			if not voice:
 				continue
+		voice.route(_mix.tunnel if car.get("_tunnel", false) else &"Master")
 		var closing := velocity - Vector3(car.vx, car.get("vy", 0.), car.vz)
 		voice.position_sound(offset, right, forward, closing, response if voice.playing else 1.)
 		voice.active = true
@@ -288,8 +339,9 @@ func _mix_rival(
 	var pitch := _pitch(speed, model, gear if gear else gear_for(speed, model), pedal) * voice.doppler
 	var level := (.14 + .115 * pace + .065 * pedal) / sqrt(1. + distance * distance / 144.)
 	level *= 1.0 - smoothstep(36., ENGINE_RANGE, distance)
-	if not voice.playing or voice.stream != _engines[model]:
-		voice.stream = _engines[model]
+	var clip := engine_clip(model)
+	if not voice.playing or voice.stream != clip:
+		voice.stream = clip
 		voice.volume_db = -80
 		voice.pitch_scale = pitch
 		# Desynchronize identical engines on the starting grid.
@@ -310,7 +362,7 @@ func horn(model: String, offset := Vector3.ZERO, right := Vector3.RIGHT, id := 0
 	if _muted or Profile.sfx * Profile.master == 0 or _paused or (_racing and _model.is_empty()):
 		return
 	if id == 0:
-		_horn.stream = _horns[model]
+		_horn.stream = horn_clip(model)
 		_horn.play()
 		return
 	var distance := offset.length()
@@ -322,7 +374,7 @@ func horn(model: String, offset := Vector3.ZERO, right := Vector3.RIGHT, id := 0
 	if not voice.playing:
 		voice.position_sound(offset, right, Vector3.UP.cross(right), Vector3.ZERO, 1.)
 	voice.horn_gain = _horn_level(distance)
-	voice.horn.stream = _horns[model]
+	voice.horn.stream = horn_clip(model)
 	voice.horn.volume_db = _db(Profile.sfx, voice.horn_gain)
 	voice.horn.play()
 
@@ -333,7 +385,7 @@ func preview_engine(model: String) -> void:
 	_preview_time = 0
 	_motor.pitch_scale = .48
 	_motor.volume_db = -80
-	_loop(_motor, _engines[model])
+	_loop(_motor, engine_clip(model))
 	set_process(true)
 
 
@@ -383,3 +435,6 @@ func _clear_traffic() -> void:
 	_pack_gain = 1.0
 	for voice in _traffic:
 		voice.release()
+	for effect_voice in _fx:
+		if effect_voice.stream == EFFECTS.scream or effect_voice.stream == EFFECTS.scrape:
+			effect_voice.stop()

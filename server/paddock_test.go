@@ -17,7 +17,7 @@ func TestLoadingIsVisibleButCannotStartARace(t *testing.T) {
 	service := &service{lobby: l}
 	readyAll(r)
 	drainPeers(peers...)
-	wire := fmt.Sprintf(`{"v":7,"type":"ready","ready":false,"track":%q,"laps":%d,"revision":%d}`, r.track, r.laps, r.revision)
+	wire := fmt.Sprintf(`{"v":8,"type":"ready","ready":false,"track":%q,"laps":%d,"revision":%d}`, r.track, r.laps, r.revision)
 	begin, code := decode([]byte(wire))
 	if code != "" || r.action(guest.seat, begin) != "" {
 		t.Fatal("loading announcement rejected", code)
@@ -116,7 +116,7 @@ func TestPaddockPracticeCapacityAndSeatIsolation(t *testing.T) {
 		}
 		peers = append(peers, p)
 	}
-	setup := Options{Rounds: 3, Bots: 9, Swap: true, Mods: allMods}
+	setup := Options{Rounds: 3, Bots: 9, Swap: true, Mods: allMods &^ crewExtras}
 	if err := r.action(host, configure(r, setup)); err != "invalid_options" {
 		t.Fatal("No Brakes was accepted for split controls", err)
 	}
@@ -252,23 +252,23 @@ func TestPaddockPracticeLoopsWithoutResults(t *testing.T) {
 func TestPaddockVoiceSocketTakeover(t *testing.T) {
 	url := testServer(t)
 	a, b := dial(t, url), dial(t, url)
-	a.send(`{"v":7,"type":"create","name":"Driver"}`)
+	a.send(`{"v":8,"type":"create","name":"Driver"}`)
 	welcome := a.receive("welcome")
 	room := a.receive("room")
-	b.send(fmt.Sprintf(`{"v":7,"type":"join","name":"Listener","code":"%s"}`, room.Code))
+	b.send(fmt.Sprintf(`{"v":8,"type":"join","name":"Listener","code":"%s"}`, room.Code))
 	b.receive("welcome")
 	clients := []client{a, b}
 	sharedEvent(t, clients, "room")
-	a.send(`{"v":7,"type":"practice"}`)
+	a.send(`{"v":8,"type":"practice"}`)
 	sharedEvent(t, clients, "room")
 	a.receive("practice")
-	b.send(`{"v":7,"type":"practice"}`)
+	b.send(`{"v":8,"type":"practice"}`)
 	sharedEvent(t, clients, "room")
 	sharedEvent(t, clients, "practice")
-	b.send(`{"v":7,"type":"voice","channel":1}`)
-	b.send(`{"v":7,"type":"ping","seq":13}`)
+	b.send(`{"v":8,"type":"voice","channel":1}`)
+	b.send(`{"v":8,"type":"ping","seq":13}`)
 	b.receive("pong")
-	a.send(`{"v":7,"type":"voice","channel":2}`)
+	a.send(`{"v":8,"type":"voice","channel":2}`)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	packet := bytes.Repeat([]byte{0x67}, voiceBytes)
@@ -283,7 +283,7 @@ func TestPaddockVoiceSocketTakeover(t *testing.T) {
 	}
 
 	back := dial(t, url)
-	back.send(fmt.Sprintf(`{"v":7,"type":"resume","token":"%s"}`, welcome.Token))
+	back.send(fmt.Sprintf(`{"v":8,"type":"resume","token":"%s"}`, welcome.Token))
 	back.receive("welcome")
 	state := sharedEvent(t, []client{back, b}, "room")
 	warm := b.receive("practice")
@@ -301,7 +301,7 @@ func TestPaddockLicenseBoundsAndWithdrawal(t *testing.T) {
 		`"title":-1`, `"title":8`, `"color":-1`, `"color":5`, `"wins":-1`, `"races":4,"wins":5`,
 		`"races":-1`, `"races":10000000`, `"rams":-1`, `"rams":10000000`, `"wins":0.25`, `"name":"other"`,
 	} {
-		raw := `{"v":7,"type":"create","name":"Pip","card":{` + fields + `}}`
+		raw := `{"v":8,"type":"create","name":"Pip","card":{` + fields + `}}`
 		if _, code := decode([]byte(raw)); code != "invalid_message" {
 			t.Errorf("accepted invalid card %s", fields)
 		}
@@ -314,7 +314,7 @@ func TestPaddockLicenseBoundsAndWithdrawal(t *testing.T) {
 	readyAll(r)
 	rev := r.revision
 	drainPeers(peers...)
-	cmd, code := decode([]byte(`{"v":7,"type":"car","car":"grt","card":{"title":7,"color":4,"wins":9999999,"races":9999999,"rams":9999999}}`))
+	cmd, code := decode([]byte(`{"v":8,"type":"car","car":"grt","card":{"title":7,"color":4,"wins":9999999,"races":9999999,"rams":9999999}}`))
 	if code != "" || cmd.Card == nil || r.action(host, cmd) != "" {
 		t.Fatal("valid card rejected")
 	}
@@ -364,7 +364,7 @@ func TestPaddockRepeatedSchedule(t *testing.T) {
 				t.Fatal("difficulty change restarted a planned series")
 			}
 		case 2:
-			override, why := decode([]byte(fmt.Sprintf(`{"v":7,"type":"settings","track":"%s","laps":1}`, demoWorkshop)))
+			override, why := decode([]byte(fmt.Sprintf(`{"v":8,"type":"settings","track":"%s","laps":1}`, demoWorkshop)))
 			if why != "" || r.action(host, override) != "" {
 				t.Fatal("host could not override one stop")
 			}
@@ -391,7 +391,7 @@ func TestPaddockRepeatedSchedule(t *testing.T) {
 	if r.cup.round != 1 || len(r.cup.played) != 0 || len(r.cup.scores) != 0 || r.track != plan[0] || !slices.Equal(r.schedule, plan) {
 		t.Fatal("final rematch failed to restart the same itinerary")
 	}
-	clear, why := decode([]byte(fmt.Sprintf(`{"v":7,"type":"options","revision":%d,"bots":0,"mods":0,"swap":false,"rounds":5,"schedule":[]}`, r.revision)))
+	clear, why := decode([]byte(fmt.Sprintf(`{"v":8,"type":"options","revision":%d,"bots":0,"mods":0,"swap":false,"rounds":5,"schedule":[]}`, r.revision)))
 	if why != "" || r.action(host, clear) != "" || len(r.schedule) != 0 || r.options.Level != 2 {
 		t.Fatal("explicit empty schedule did not return to random draws")
 	}

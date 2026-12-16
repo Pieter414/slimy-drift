@@ -61,6 +61,9 @@ static func _charge(s: Dictionary, cars: Array) -> void:
 
 
 static func interactions(cars: Array, mods: int) -> void:
+	if mods & Rules.TOW:
+		for state in cars:
+			_tow(state, cars)
 	if mods & Rules.SHRINKING:
 		var stage := 0
 		for state in cars:
@@ -98,6 +101,8 @@ static func interactions(cars: Array, mods: int) -> void:
 static func predict(s: Dictionary, cars: Array, slot: int, mods: int) -> void:
 	# Only replay the local side of an interaction against the latest
 	# immutable authority sample. Remote contacts never run on the client.
+	if mods & Rules.TOW:
+		_tow(s, cars)
 	_charge(s, cars)
 	if mods & (Rules.SLIME | Rules.CARGO | Rules.DAMAGE_MASK | Rules.MAGNET | Rules.REPULSION):
 		for other in cars:
@@ -197,3 +202,57 @@ static func _dodge(s: Dictionary, source: Dictionary, authoritative: bool) -> vo
 	s.streak = 0
 	if authoritative:
 		source.debris = []
+
+
+static func attach_tow(source: Dictionary, cars: Array) -> bool:
+	if source.finish_ms != 0 or source.air > 0.0 or source.protect > 0.0:
+		return false
+	if source.get("tow", 0):
+		source.tow = 0
+		source.towing = 0
+		return true
+	var target := {}
+	var best := 14.0
+	for d in cars:
+		if d.id == source.id or d.finish_ms != 0 or d.get("tow", 0) or d.air > 0.0 or d.protect > 0.0 or absf(source.y - d.y) > 3.5:
+			continue
+		if not d.offroad and d.stun == 0.0 and Vector2(d.vx, d.vz).length() > 3.0:
+			continue
+		var gap := Vector2(d.x - source.x, d.z - source.z).length()
+		if gap < best:
+			best = gap
+			target = d
+	if target.is_empty():
+		return false
+	target.tow = source.id
+	target.towing = 240
+	return true
+
+
+static func _tow(d: Dictionary, cars: Array) -> void:
+	if not d.get("tow", 0):
+		return
+	var a := {}
+	for state in cars:
+		if state.id == d.tow:
+			a = state
+			break
+	if (a.is_empty() or d.finish_ms != 0 or a.finish_ms != 0 or d.fall > 0.0 or a.fall > 0.0
+		or d.towing <= 1 or absf(a.y - d.y) > 5.0 or a.get("tow", 0)):
+		d.tow = 0
+		d.towing = 0
+		return
+	d.towing -= 1
+	var diff := Vector2(a.x - d.x, a.z - d.z)
+	var gap := diff.length()
+	if gap > 22.0:
+		d.tow = 0
+		d.towing = 0
+		return
+	if gap <= 3.8:
+		return
+	var direction := diff / gap
+	var force := clampf(5.0 * (gap - 3.8) + 1.8 * Vector2(a.vx - d.vx, a.vz - d.vz).dot(direction), 0.0, 20.0)
+	var impulse := direction * force / (60.0 * maxf(.7, d.mass))
+	d.vx += impulse.x
+	d.vz += impulse.y

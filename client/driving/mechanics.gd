@@ -21,7 +21,7 @@ static func torque(s: Dictionary, speed: float, top: float) -> float:
 		if gear > 1:
 			factor = clampf(0.42 + 0.58 * speed / maxf(1.0, low), 0.42, 1.0)
 		factor *= (1.0 + 0.025 * (5 - gear)) * clampf((limit * 1.04 - speed) / (0.04 * limit), 0.0, 1.0)
-	if s._mods & Rules.DAMAGE_MASK:
+	if s._mods & (Rules.DAMAGE_MASK | Rules.BLOWOUT):
 		if s.lost != 0:
 			factor *= 0.73
 		elif s.flat != 0:
@@ -42,7 +42,7 @@ static func axle_grip(s: Dictionary, layout: int, throttle: float, sideways: flo
 		_:
 			front *= 1.0 - 0.035 * load_factor
 			rear *= 1.0 - 0.035 * load_factor
-	if s._mods & Rules.DAMAGE_MASK:
+	if s._mods & (Rules.DAMAGE_MASK | Rules.BLOWOUT):
 		var grip: float = 1.0 - 0.15 * s.wear / 100.0 - 0.12 * clampf((s.temp - 75.0) / 25.0, 0.0, 1.0)
 		front *= grip
 		rear *= grip
@@ -125,7 +125,12 @@ static func tick(s: Dictionary, car: Dictionary, throttle: float) -> void:
 		s.streak = 0
 		s.pit = 0
 		return
-	if s._mods & Rules.EARTHQUAKE:
+	if s._mods & Rules.QUAKE_FORCE:
+		var t := float(s._elapsed) * DT
+		s.vx += 10.0 * sin(t * 5.0) * DT
+		s.vz += 9.0 * sin(t * 11.0) * DT
+		s.spin += .06 * cos(t * 7.0)
+	elif s._mods & Rules.EARTHQUAKE:
 		var offset := int(s._elapsed) % 1200 - 1050
 		if offset >= 0:
 			var t := offset * DT
@@ -153,7 +158,7 @@ static func _aged(item: Array) -> Array:
 
 
 static func repair(s: Dictionary, track: Dictionary, near: Dictionary, shoulder: float) -> void:
-	if not int(s.get("_mods", 0)) & Rules.DAMAGE_MASK:
+	if not int(s.get("_mods", 0)) & Rules.PADS:
 		return
 	var offset := absf(near.offset)
 	if (s.air > 0.0 or s.vx * s.vx + s.vz * s.vz > 2.25 or near.get("shortcut", false)
@@ -172,6 +177,9 @@ static func repair(s: Dictionary, track: Dictionary, near: Dictionary, shoulder:
 		return
 	s.pit = mini(PIT_TICKS, s.pit + 1)
 	if s.pit == PIT_TICKS:
+		s.burst = 0
+		if s._mods & Rules.FUEL:
+			s.fuel = 100.0
 		s.heat = 0.0
 		s.temp = 0.0
 		s.wear = 0.0

@@ -3,6 +3,7 @@ extends SceneTree
 ## different screen sizes, including a home indicator and camera cutout.
 const Layout := preload("res://client/driving/touch_layout.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Rules := preload("res://client/game/rules.gd")
 const VIEW := Vector2(1152, 720)
 const SAFE := Vector4(28, 22, 28, 22)
 var _profile: Node
@@ -36,7 +37,7 @@ func _run() -> void:
 	for error in _errors:
 		push_error(error)
 	if _errors.is_empty():
-		print("Touch editor, all five layouts, profile validation and safe dashboard spacing passed")
+		print("Touch editor, history, side swaps, live trials, five layouts and safe dashboard spacing passed")
 	quit(0 if _errors.is_empty() else 1)
 
 
@@ -85,10 +86,15 @@ func _edit(mode: int) -> void:
 	_check(editor._selected == "horn", "Second touch stole a drag")
 	_tap(2, Vector2.ZERO, false)
 	_tap(1, Vector2(30, 250), false, true)
-	_check(editor._buttons.horn == before, "Cancelled drag moved a control")
+	_check(editor._buttons.horn == before and editor._past.is_empty(), "Cancelled drag moved a control or saved history")
 	_tap(1, before.get_center())
+	_drag(1, Vector2(70, 180))
 	_drag(1, Vector2(40, 160))
 	_tap(1, Vector2(40, 160), false)
+	_check(editor._past.size() == 1 and not editor._undo_button.disabled, "One drag should have one undo")
+	editor._undo()
+	_check(editor._buttons.horn == before, "Undo did not restore a drag")
+	editor._redo()
 	_check(editor._buttons.horn != before and editor._zones[0].encloses(editor._buttons.horn),
 		"Drag escaped safe thumb area")
 	editor._reset_selected()
@@ -100,6 +106,12 @@ func _edit(mode: int) -> void:
 	_check(editor._size_percent() == 120 and editor._buttons.gas.size.is_equal_approx(gas.size * 1.2), "Scale missed input target")
 	_check(is_equal_approx(editor._display._pads.gas.scale.x, 1.2), "Pedal artwork did not scale")
 	var saved: Dictionary = editor._buttons.duplicate()
+	editor._undo()
+	editor._nudge(Vector2.UP)
+	_check(editor._future.is_empty() and editor._buttons.gas.position.y < gas.position.y, "Arrow step did not replace redo history")
+	editor._undo()
+	editor._resize(20)
+	await _test_drive(editor)
 	editor._save()
 	await process_frame
 	editor = _editor()
@@ -107,9 +119,51 @@ func _edit(mode: int) -> void:
 		_check(saved[key].is_equal_approx(editor._buttons[key]), "Stored change moved another button")
 	editor._reset_layout()
 	_check(editor._buttons.gas == gas, "Reset layout failed")
+	editor._undo()
+	_check(editor._buttons.gas.is_equal_approx(saved.gas), "Reset layout was not undoable")
+	for i in 80:
+		editor._nudge(Vector2.UP if i % 2 else Vector2.DOWN)
+	_check(editor._past.size() == editor.HISTORY_LIMIT, "Unbounded undo history")
 	editor.close()
 	await process_frame
 	_check(_profile.touch_layouts.has(str(mode)), "Cancel persisted pending changes")
+
+
+func _test_drive(editor: Control) -> void:
+	var confirmed: Dictionary = _profile.touch_layouts.duplicate(true)
+	var pending: Dictionary = editor._draft.duplicate(true)
+	var before: Rect2 = editor._buttons.gas
+	editor._swap_sides()
+	_check(editor._zones[0].encloses(editor._buttons.gas), "Swap did not move gas to the left")
+	_profile.touch = 2
+	_profile.transmission = 1
+	editor._trial()
+	await process_frame
+	var pad: Control = editor._test.pad
+	_check(pad._touch and pad._areas.gas.is_equal_approx(editor._buttons.gas), "Trial does not use draft while touch is off")
+	var gas: Vector2 = pad._areas.gas.get_center()
+	_tap(1, gas)
+	_tap(2, pad._areas.drift.get_center())
+	_drag(1, gas - Vector2(0, pad._areas.gas.size.y * .4))
+	pad.poll()
+	_check(pad.axes.y == 1. and pad.drifting and pad._gear == 2, "Trial lost simultaneous pedal, drift and shift")
+	_tap(1, gas, false)
+	_tap(2, Vector2.ZERO, false)
+	if _profile.mobile_control == Layout.Mode.GYRO:
+		var center: float = _profile.gyro_center
+		pad.gyro.state = "active"
+		pad.gyro.angle = .34
+		_tap(3, pad._areas.gyro.get_center())
+		_tap(3, Vector2.ZERO, false)
+		_check(pad._trial_center == .34 and center == _profile.gyro_center, "Trial leaked gyro center")
+	editor.back()
+	await process_frame
+	_check(not editor._test and editor._layer.visible and editor._inspector.visible, "Trial did not return to editor")
+	_check(confirmed == _profile.touch_layouts, "Trial leaked changes to saved layouts")
+	editor._undo()
+	_check(editor._buttons.gas.is_equal_approx(before) and pending == editor._draft, "Undo swap after trial")
+	_profile.touch = 1
+	_profile.transmission = 0
 
 
 func _identity() -> void:
@@ -122,6 +176,16 @@ func _identity() -> void:
 				for amount in [0, 50, 100]:
 					var bounds := Layout.touch_bounds(view, safe, mode, amount)
 					var zones := Layout.zones(view, safe, bounds)
+					var swapped := Layout.swap_sides(bounds, zones, mode, Layout.areas(bounds, mode))
+					_check(not swapped.is_empty(), "Could not swap mode %d at %s, safe %s and %d%% inset" % [mode, view, safe, amount])
+					if not swapped.is_empty():
+						_check(zones[0].grow(.01).encloses(swapped.gas) and zones[1].grow(.01).encloses(swapped.reset),
+							"Side swap escaped dashboard safe zones")
+						if mode == Layout.Mode.BUTTONS:
+							_check(swapped.left.get_center().x < swapped.right.get_center().x, "Side swap reversed steering arrows")
+						var restored := Layout.customized(bounds, zones, mode, {str(mode): Layout.pack(bounds, mode, swapped)})
+						for key in swapped:
+							_check(restored[key].is_equal_approx(swapped[key]), "Side swap changed when saved")
 					var buttons := Layout.customized(bounds, zones, mode, {str(mode): edits})
 					_check(buttons.size() == Layout.areas(bounds, mode).size(), "A fallback lost an input")
 					for key in buttons:
@@ -179,6 +243,7 @@ func _instrument_clearance() -> void:
 	hud.size = VIEW
 	hud.online = true
 	hud.shared = true
+	hud.mods = Rules.FUEL | Rules.DIRECTOR
 	var roster: Array[Dictionary] = []
 	for i in 10:
 		roster.append({"id": i + 1, "name": "Driver %d" % i, "paint": 1, "online": true})
@@ -187,8 +252,9 @@ func _instrument_clearance() -> void:
 	var bounds := Layout.touch_bounds(VIEW, SAFE, 0, 50)
 	var buttons := Layout.customized(bounds, Layout.zones(VIEW, SAFE, bounds), 0, _profile.touch_layouts)
 	for rect: Rect2 in buttons.values():
-		for instrument in [hud._rank, hud._map_bounds, hud._cue, hud._link, hud._order.bounds, hud._speed, hud._roles]:
+		for instrument in [hud._rank, hud._map_bounds, hud._cue, hud._rule_box(true), hud._link, hud._order.bounds, hud._speed, hud._roles]:
 			_check(not rect.intersects(instrument), "Touch target overlapped an instrument")
+	_check(hud._map_bounds.position.y >= hud._rank.end.y + 90, "Conditions cover the minimap")
 	_check(not hud._order.bounds.intersects(hud._speed), "Ten-car board covers the speedometer")
 	_check(not hud._order.bounds.intersects(hud._link), "Diagnostics overlap the standings")
 	_check(hud._roles.end.y <= bounds[0].end.y - 122, "Team role overlaps voice controls")
@@ -200,11 +266,19 @@ func _settings() -> void:
 	root.add_child(settings)
 	settings._select(3)
 	await process_frame
+	var status := settings.get_node("%Controls/InputStatus") as Label
+	_check("Race touch on" in status.text and "1152" in status.text, "Missing input diagnostics")
+	settings._shift("touch", ["Auto", "On", "Off"], 1)
+	_check("Race touch off" in status.text, "Stale touch diagnostics")
+	settings._shift("touch", ["Auto", "On", "Off"], -1)
 	settings._edit_touch()
 	await process_frame
 	var edits: Dictionary = _profile.touch_layouts.duplicate(true)
 	settings._editor._reset_layout()
 	settings.gamepad_cycle(1)
+	settings._editor._trial()
+	settings.back()
+	_check(settings._editor and not settings._editor._test, "Settings back closed the editor with a test open")
 	settings.back()
 	await process_frame
 	_check(settings._page == 3 and settings.get_node("Center").visible and settings._editor == null,

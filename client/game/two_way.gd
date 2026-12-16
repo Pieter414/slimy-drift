@@ -54,6 +54,14 @@ static func pair(track: Dictionary) -> Array[Dictionary]:
 		reverse.crossings = []
 		for crossing: Array in track.crossings:
 			reverse.crossings.append([count - int(crossing[1]), count - int(crossing[0])])
+	for name in ["tunnel_spans", "bridge_spans", "landmarks"]:
+		if track.has(name):
+			reverse[name] = []
+			for marker: Array in track[name]:
+				var flipped := marker.duplicate()
+				flipped[0] = count - int(marker[1])
+				flipped[1] = count - int(marker[0])
+				reverse[name].push_front(flipped)
 	if track.has("hazards"):
 		# A one-way kicker cannot lift opposing traffic. Close the spans
 		# and send cargo or falling rocks across those roads instead.

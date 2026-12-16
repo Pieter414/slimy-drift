@@ -2,6 +2,7 @@ extends Node3D
 ## Cosmetics only. Platform and obstacle sizes match Events.platform_surface.
 const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
+const RoadStage := preload("res://client/world/road_stage.gd")
 const INK := Color("372458")
 const HONEY := Color("ffdb45")
 var _disc: Node3D
@@ -10,11 +11,17 @@ var _event := ""
 var _track: Dictionary
 var _tags := {}
 var _paints := {}
+var _road_stage: RoadStage
 
 
 func create(event: String, track: Dictionary) -> void:
 	_event = event
 	_track = track
+	if event in ["boss", "chained", "kiri", "sabotage", "haunted", "convoy", "crown"]:
+		_road_stage = RoadStage.new()
+		add_child(_road_stage)
+		_road_stage.build(event, track, Events.boss_kind(track.id))
+		return
 	if Events.platform(event):
 		_disc = Node3D.new()
 		_disc.position.y = Events.deck(track)
@@ -120,6 +127,9 @@ func _marker(job: int) -> Node3D:
 
 
 func sync(frame: Dictionary, fleet: Node3D, mods: int) -> void:
+	if _road_stage:
+		_road_stage.sync(frame, fleet)
+		return
 	var tick: int = frame.tick
 	if _disc:
 		var radius := Events.ring(_event, tick)

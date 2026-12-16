@@ -24,6 +24,7 @@ func _run() -> void:
 	_bank()
 	_sound.begin_race("tide", "grt")
 	await _stereo()
+	_cabin()
 	_traffic()
 	_spectator()
 	_traffic()
@@ -54,6 +55,9 @@ func _run() -> void:
 
 
 func _bank() -> void:
+	_check(_sound._engines.size() <= 1 and _sound._horns.size() <= 1, "Loaded the whole garage at boot")
+	_sound.warm_vehicle("grt")
+	_check(_sound._engines.has("grt") and _sound._horns.has("grt"), "Roster warmup")
 	var themes := {}
 	for track: String in Catalog.tracks:
 		_sound.play_music(track)
@@ -65,8 +69,9 @@ func _bank() -> void:
 	_check(themes.size() == Catalog.tracks.size(), "Each track needs its own theme")
 	var clips := {}
 	for model: String in Catalog.cars:
-		var motor: AudioStreamWAV = _sound._engines[model]
-		var horn: AudioStreamWAV = _sound._horns[model]
+		var motor: AudioStreamWAV = _sound.engine_clip(model)
+		var horn: AudioStreamWAV = _sound.horn_clip(model)
+		_check(motor == _sound.engine_clip(model) and horn == _sound.horn_clip(model), model + " cache")
 		_check(motor.loop_mode == AudioStreamWAV.LOOP_FORWARD, model + " loop")
 		_check(horn.loop_mode == AudioStreamWAV.LOOP_DISABLED and horn.get_length() <= .8, model + " horn")
 		var wave := motor.data
@@ -150,6 +155,37 @@ func _check_channel(capture: AudioEffectCapture, sign_x: float, label: String) -
 	_check(dominant > .005 and dominant > quiet * 2., "%s on side %d: %s" % [label, sign_x, rms])
 
 
+func _cabin() -> void:
+	var buses := AudioServer.bus_count
+	var stream: AudioStream = _sound._motor.stream
+	_sound.play_music("mesa")
+	var song: AudioStream = _sound._music.stream
+	var index: int = _sound._next
+	_sound.cabin(STEP, true, true, true, .84)
+	_check(_sound._fx[index].stream == _sound.EFFECTS.scrape, "Rim scrape")
+	_check(_sound._motor.bus == _sound._mix.cabin and _sound._horn.bus == _sound._mix.tunnel,
+		"Cabin and tunnel effect sends")
+	_check(AudioServer.get_bus_effect(AudioServer.get_bus_index(_sound._motor.bus), 0)
+		is AudioEffectLowPassFilter, "Interior engine filter")
+	_check(AudioServer.get_bus_effect(AudioServer.get_bus_index(_sound._horn.bus), 0)
+		is AudioEffectDelay, "Tunnel reflections")
+	_check(_sound._music.pitch_scale < 1.01, "Final lap transition jumped")
+	index = _sound._next
+	_sound.scream(.83)
+	_sound.scream(.82)
+	_sound.cabin(STEP, true, true, true, .84)
+	_check(_sound._fx[index].stream == _sound.EFFECTS.scream and
+		_sound._next == (index + 1) % _sound._fx.size(), "Repeat sound cooldowns")
+	for i in 140:
+		_sound.cabin(STEP, false, false, true, 0.)
+	_check(_sound._motor.stream == stream and _sound._motor.bus == &"Master" and
+		_sound._horn.bus == &"Master", "Cabin exit cut playback")
+	_check(_sound._music.stream == song and _sound._music.pitch_scale > 1.05, "Final lap score")
+	_sound.follow_car("grt")
+	_check(is_equal_approx(_sound._music.pitch_scale, 1.) and buses == AudioServer.bus_count,
+		"Spectator cut retained score intensity or allocated buses")
+
+
 func _traffic() -> void:
 	var roster := {}
 	var cars := [_state(1, 0)]
@@ -171,12 +207,17 @@ func _traffic() -> void:
 	_check(_sound._horn.stream == _sound._horns.grt, "Local horn interrupted")
 	_check(left.horn.bus == left.bus and right.horn.bus == right.bus, "Horns not attached to cars")
 	_check(left.horn.volume_db > right.horn.volume_db, "Horn distance attenuation")
+	cars[1]._tunnel = true
 	roster[3].car = "chair"
 	_sound.update_model("sundae")
 	_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
 	_check(_sound._motor.stream == _sound._engines.sundae, "Swap local engine at lap boundary")
 	_check(left == _sound._sources[3] and left.stream == _sound._engines.chair, "Swap rival engine in place")
 	_check(left.horn.playing and _sound._horn.playing, "Lap swap cut off horns")
+	_check(AudioServer.get_bus_send(AudioServer.get_bus_index(left.bus)) == _sound._mix.tunnel and
+		AudioServer.get_bus_send(AudioServer.get_bus_index(right.bus)) == &"Master",
+		"Only traffic in a tunnel should echo")
+	cars[1]._tunnel = false
 	cars[1].x = 4
 	cars[1].vx = -22
 	cars[2].x = -5
@@ -184,6 +225,7 @@ func _traffic() -> void:
 	for i in 18:
 		_sound.rivals(STEP, cars[0], cars, roster, Vector3.RIGHT)
 	_check(left.seat == 3 and right.seat == 5, "Overtake swapped voices")
+	_check(AudioServer.get_bus_send(AudioServer.get_bus_index(left.bus)) == &"Master", "Tunnel exit")
 	_check(left.panner.pan > .7 and right.panner.pan < -.7, "Horn did not follow its car")
 	_check(left.horn.pitch_scale > 1. and right.horn.pitch_scale < 1., "Doppler sign")
 	cars[1].z = 20

@@ -20,7 +20,7 @@ func open(tab: int) -> void:
 	_tab = tab
 	match tab:
 		0:
-			_pages = 2
+			_pages = 3 + maxi(0, Profile.crews.rows.size() - 1)
 		1:
 			_pages = ceili(float(Career.REWARDS.size()) / PER_PAGE)
 		2:
@@ -75,6 +75,9 @@ func _line(title: String, value: String, bold := false) -> HBoxContainer:
 func _stats() -> void:
 	var s := _career.totals
 	var stats: Array
+	if _page >= 2:
+		_crew_page()
+		return
 	if _page == 0:
 		_heading("On the grid")
 		stats = [
@@ -95,6 +98,41 @@ func _stats() -> void:
 		var card := _card()
 		card.add_child(_line(values[0], str(values[1]), true))
 		card.add_child(_line(values[2], str(values[3])))
+
+
+func _crew_page() -> void:
+	const Journal := preload("res://client/game/crew_book.gd")
+	var rows: Array = Profile.crews.rows
+	if rows.is_empty():
+		_heading("Crew Book")
+		for tip in ["Share a car online or in desktop Local play.", "Finish together to collect crew badges.", "Crew stats match display names on this profile.", "Names can change. This is a keepsake, not an ID."]:
+			_card().add_child(_line(tip, ""))
+		return
+	var entry: Dictionary = rows[_page - 2]
+	var card := _card(UI.HONEY)
+	card.add_child(_line(" + ".join(entry.names), "%d%% in sync" % Journal.rating(entry), true))
+	card.add_child(_line("%d races    ·    %d wins" % [entry.races, entry.wins], "%d clean" % entry.clean))
+	card = _card()
+	card.add_child(_line("Drift  %d   ·   Air  %.1f s" % [entry.drift, entry.airtime_ms * .001], "%d resets" % entry.recoveries))
+	for award in Journal.AWARDS:
+		var got: bool = entry[award[2]] >= award[3]
+		card.add_child(_line(award[0], "Earned" if got else award[1], got))
+	_cards.add_child(UI.centered(UI.label("Saved by display name on this profile", 15, false, UI.SUBTLE)))
+	var forget := UI.button("Forget this crew", func(): pass, "Quiet", 44)
+	forget.add_theme_font_size_override("font_size", 17)
+	forget.pressed.connect(func():
+		if not forget.get_meta("confirmed", false):
+			forget.set_meta("confirmed", true)
+			forget.text = "Press again to clear these stats"
+			return
+		Profile.crews.rows.erase(entry)
+		Profile.save()
+		_pages = 3 + maxi(0, rows.size() - 1)
+		_page = mini(_page, _pages - 1)
+		_pager.get_node("Previous").grab_focus()
+		_step(0)
+	)
+	_cards.add_child(forget)
 
 
 func _seconds(ms: int) -> String:

@@ -10,6 +10,7 @@ import (
 	"strings"
 )
 
+const maxWorkshopCode = 27 + 10*18 // SD8 with 18 five-byte pins.
 const workshopSteps = 24
 const workshopDropMM = 4696
 
@@ -17,50 +18,94 @@ var rampWeights = [...]int{1, 3, 6, 9, 12, 15}
 
 type pin struct{ x, y, z, jump int }
 type blueprint struct {
-	width   float64
-	shifts  [7]int
-	line    []pin
-	lengths []int
-	spans   [][3]int
-	length  int
+	width    float64
+	shifts   [7]int
+	line     []pin
+	lengths  []int
+	spans    [][3]int
+	scenes   []workshopSpan
+	timeline int
+	length   int
 }
 
 type workshopPair struct {
 	forward, reverse *circuit
 }
 
-func parseWorkshop(id string) *workshopPair {
-	if len(id) < 45 || len(id) > 129 || (len(id)-21)%6 != 0 || !strings.HasPrefix(id, "SD6") {
-		return nil
+// decodeWorkshop checks only the canonical byte representation. Collaborators
+// may move a pin through an invalid bend, but cannot test or race an incomplete
+// drawing. Only parseWorkshop constructs a pair of playable roads.
+func decodeWorkshop(id string) (*blueprint, []pin) {
+	base, stride := 21, 6
+	extended := strings.HasPrefix(id, "SD8")
+	if extended {
+		base, stride = 27, 10
+	} else if !strings.HasPrefix(id, "SD6") {
+		return nil, nil
+	}
+	if len(id) < base+4*stride || len(id) > base+18*stride || (len(id)-base)%stride != 0 {
+		return nil, nil
 	}
 	b, err := hex.DecodeString(id[3:])
 	if err != nil || hex.EncodeToString(b) != id[3:] || b[0] >= 9 {
-		return nil
+		return nil, nil
 	}
 	check := byte(61)
 	for _, c := range b[:len(b)-1] {
 		check = check*31 + c
 	}
 	if b[len(b)-1] != check {
-		return nil
+		return nil, nil
 	}
-	plan := blueprint{width: [3]float64{4.6, 5.5, 6.4}[b[0]/3]}
+	plan := &blueprint{width: [3]float64{4.6, 5.5, 6.4}[b[0]/3]}
 	for i := range 7 {
 		if b[i+1] > 8 {
-			return nil
+			return nil, nil
 		}
 		plan.shifts[i] = int(b[i+1]) - 4
 	}
+	custom := false
+	if extended {
+		plan.timeline = int(b[9]) | int(b[10])<<8
+		if b[8] > 3 || (plan.timeline != 0 && plan.timeline < 0x8000) {
+			return nil, nil
+		}
+		for i := range 5 {
+			if plan.timeline>>(3*i)&7 > 4 {
+				return nil, nil
+			}
+		}
+		custom = b[8] > 0 || plan.timeline != 0
+	}
 	pins := []pin{{y: 12}, {z: -56, y: 12}}
-	for i := 8; i < len(b)-1; i += 3 {
+	for i := (base - 5) / 2; i < len(b)-1; i += stride / 2 {
 		p := pin{(int(b[i]) - 64) * 4, int(b[i+2] & 63), (int(b[i+1]) - 64) * 4, int(b[i+2] >> 6)}
 		if p.x < -220 || p.x > 220 || p.z < -220 || p.z > 220 || p.y < 6 || p.y > 48 || p.jump > 2 {
-			return nil
+			return nil, nil
+		}
+		if extended {
+			item := b[i+3]
+			clock := b[i+4]
+			if item>>2&7 == 7 || clock >= 96 || (item>>2&7 == 0 && clock != 0) {
+				return nil, nil
+			}
+			custom = custom || item != 0
+			plan.scenes = append(plan.scenes, workshopSpan{
+				deck: int(item & 3), obstacle: int(item >> 2 & 7), timing: int(clock),
+			})
 		}
 		pins = append(pins, p)
 	}
-	pins = append(pins, pin{z: 56, y: 12}, pins[0])
-	if !plan.sample(pins) {
+	if extended && !custom {
+		// A bare plan keeps its SD6 identifier, records and replay history.
+		return nil, nil
+	}
+	return plan, append(pins, pin{z: 56, y: 12}, pins[0])
+}
+
+func parseWorkshop(id string) *workshopPair {
+	plan, pins := decodeWorkshop(id)
+	if plan == nil || !plan.sample(pins) {
 		return nil
 	}
 	f := plan.build(id, false)
@@ -70,6 +115,35 @@ func parseWorkshop(id string) *workshopPair {
 	}
 	pairDirections(f, r)
 	return &workshopPair{f, r}
+}
+
+// Publication is deliberately stricter than staging a private test. Drive an
+// ordinary car through all eight rings and the finish in each direction. The
+// social service bounds parallelism and calls this outside the lobby lock.
+func workshopFinishable(code string) bool {
+	pair := parseWorkshop(code)
+	if pair == nil {
+		return false
+	}
+	const botID = maxPlayers + 1
+	for _, c := range []*circuit{pair.forward, pair.reverse} {
+		r := race{
+			track: c, grid: []botInfo{{ID: botID}}, laps: 1, phase: "racing",
+			tick: greenTick, deadlineMS: lapTimeMS,
+		}
+		if c.backwards {
+			r.mods = reverseCircuit
+		}
+		d := r.addCar(&seat{id: botID, car: cars[defaultCar]}, 1)
+		d.bot = newPilot(1, 1)
+		for r.phase == "racing" && r.tick < greenTick+lapTimeMS*60/1000 {
+			r.step()
+		}
+		if d.finishMS <= 0 || d.gates != gateCount+1 || d.progress != 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // Use 64 bits even on a 32-bit host. All divisions round towards zero.
@@ -119,6 +193,9 @@ func (p *blueprint) sample(pins []pin) bool {
 			}
 			p.line = append(p.line, q)
 			p.lengths = append(p.lengths, p.length)
+		}
+		if i >= 3 && i-3 < len(p.scenes) {
+			p.scenes[i-3].start, p.scenes[i-3].end = start, p.length
 		}
 		if b.jump != 0 {
 			p.spans = append(p.spans, [3]int{start, p.length, b.jump})
@@ -186,7 +263,8 @@ func edgesAdvance(prev, a, b, after [3]float64, widthMM int64) bool {
 func (p *blueprint) build(id string, reverse bool) *circuit {
 	section := (p.length + 10000) / 20000
 	count := section * 8
-	path := circuit{ID: id, HalfWidth: p.width, Points: make([][3]float64, count)}
+	path := circuit{ID: id, HalfWidth: p.width, Points: make([][3]float64, count), timeline: p.timeline, workshop: true}
+	layout := p.layout(reverse)
 	lengths := make([]int, count)
 	gates := [9]int{8: p.length}
 	for i, s := range p.shifts {
@@ -214,7 +292,8 @@ func (p *blueprint) build(id string, reverse bool) *circuit {
 				for _, j := range cells[cell{x, z}] {
 					a := path.Points[j]
 					dx, dz := float64(float32(q[0])-float32(a[0])), float64(float32(q[2])-float32(a[2]))
-					if min(i-j, count-(i-j)) >= 10 && float32(dx*dx)+float32(dz*dz) < 225 {
+					if min(i-j, count-(i-j)) >= 10 && float32(dx*dx)+float32(dz*dz) < 225 &&
+						!layout.crossing(j, i, lengths, a, q) {
 						return nil
 					}
 				}
@@ -267,6 +346,9 @@ func (p *blueprint) build(id string, reverse bool) *circuit {
 		slices.Reverse(path.RampStarts)
 		slices.Reverse(path.Ramps)
 		slices.Reverse(path.Landings)
+	}
+	if !layout.place(&path, lengths) {
+		return nil
 	}
 	return circuits([]circuit{path})[id]
 }

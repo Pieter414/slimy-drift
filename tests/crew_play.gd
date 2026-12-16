@@ -2,6 +2,7 @@ extends SceneTree
 ## Exercise non-captain UI, readiness, touch input and live role handoff.
 const Session := preload("res://client/network/game_session.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Rules := preload("res://client/game/rules.gd")
 var _host: Session
 var _partner := Session.new()
 var _errors: Array[String] = []
@@ -72,6 +73,19 @@ func _run() -> void:
 	if game._selected_car().car != "bison" or game._selected_car().paint != 4:
 		_fail("crew car selection")
 		return
+	# The first convoy captain may have a higher seat number than a teammate.
+	_host.set_options(_host.options.merged({"event": "convoy", "bots": 1}, true))
+	if not await _until("convoy preview", func(): return _host.options.event == "convoy"):
+		return
+	if game._selected_car().car != "oleng" or game._selected_car().paint != 4 or _host.players[1].car != "bison":
+		_fail("convoy preview must preserve the captain's garage choice")
+		return
+	_host.set_options(_host.options.merged({"event": "", "bots": 0}, true))
+	if not await _until("reset convoy preview", func(): return _host.options.event == "" and game._selected_car().car == "bison"):
+		return
+	_host.set_options(_host.options.merged({"mods": Rules.BLIND_DRIVER}, true))
+	if not await _until("blind setup", func(): return _host.options.mods == Rules.BLIND_DRIVER and _partner.options.mods == Rules.BLIND_DRIVER):
+		return
 	ready.pressed.emit()
 	_partner.set_ready(true)
 	if not await _until("both ready", func(): return not lobby._start_button.disabled):
@@ -127,6 +141,10 @@ func _run() -> void:
 	_partner.callout("right")
 	if not await _until("remote cue", func(): return radio._banner.text.contains("RIGHT!")):
 		return
+	for alert in [true, false]:
+		if radio._banner.get_global_rect().intersects(hud._rule_box(alert)):
+			_fail("Director or objective covered a direction")
+			return
 	controls._pointer(0, controls._areas.left.get_center(), true)
 	controls._pointer(1, controls._areas.gas.get_center(), true)
 	if not await _until("local driver", func(): return _host.snapshot.cars[0].steering < 0):
@@ -153,6 +171,18 @@ func _run() -> void:
 	race.toggle_pause()
 	if controls.actions != 44 or controls.axes != Vector2.ZERO:
 		_fail("clear held takeover buttons")
+		return
+	_host._socket.close(-1)
+	if not await _until("blind seat reconnecting", func(): return _host.state == "reconnecting"):
+		return
+	await process_frame
+	if controls.actions or not hud.blind() or not hud._blindfold.visible or hud._map.visible or hud.show_mirror:
+		_fail("reconnect exposed road or controls")
+		return
+	if not await _until("blind seat resumed", func(): return _host.state == "in_room" and controls.actions == 44):
+		return
+	if not hud.blind():
+		_fail("blind role lost on resume")
 		return
 	race.quit_race.emit()
 	_partner.leave_room()

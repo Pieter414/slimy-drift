@@ -10,18 +10,22 @@ import (
 )
 
 const (
-	version      = 7
+	version      = 8
 	codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	codeLength   = 6
 	maxCars      = 10
 	maxPlayers   = 2 * maxCars
 	maxBots      = maxCars - 1 // At least one human team.
 	maxPaint     = 8
-	maxStyle     = (1 << 52) - 1
+	maxStyle     = (1 << 53) - 1
 )
 
 // Clients send intentions. Neither identity nor room state is writable.
 type command struct {
+	Stake       int           `json:"stake"`
+	Text        string        `json:"text"`
+	Target      int           `json:"target"`
+	Quiet       *bool         `json:"quiet"`
 	Channel     *int          `json:"channel"`
 	Mutes       uint32        `json:"mutes"`
 	workshop    *workshopPair // precomputed outside the room lock
@@ -48,6 +52,8 @@ type command struct {
 	Rounds      *int          `json:"rounds"`
 	Mods        *int          `json:"mods"`
 	Swap        *bool         `json:"swap"`
+	Playlist    []string      `json:"playlist"`
+	Knockout    bool          `json:"knockout"`
 	Schedule    []string      `json:"schedule"`
 	Cue         string        `json:"cue"`
 	Revision    *int          `json:"revision"`
@@ -86,6 +92,8 @@ type RoomRules struct {
 	Revision   int    `json:"revision"`
 	Options
 	Round     int          `json:"round"`
+	Playlist  []string     `json:"playlist,omitempty"`
+	Bracket   *bracket     `json:"bracket,omitempty"`
 	Schedule  []string     `json:"schedule,omitempty"`
 	Played    []string     `json:"played,omitempty"`
 	Standings []standing   `json:"standings,omitempty"`
@@ -95,6 +103,7 @@ type RoomRules struct {
 
 // Keep the public player fields separate from server-only session data.
 type playerInfo struct {
+	Quiet    bool `json:"quiet,omitempty"`
 	Practice bool `json:"practice,omitempty"`
 	Loading  bool `json:"loading,omitempty"`
 	assignment
@@ -114,6 +123,9 @@ type linkSample struct {
 }
 
 type event struct {
+	Sheet    *drawing     `json:"sheet,omitempty"`
+	Pick     *prediction  `json:"pick,omitempty"`
+	Text     string       `json:"text,omitempty"`
 	Court    *incident    `json:"court,omitempty"`
 	Region   string       `json:"region,omitempty"`
 	Rooms    []listing    `json:"rooms,omitempty"`
@@ -156,17 +168,21 @@ func decode(data []byte) (command, string) {
 	}
 	opening := cmd.Type == "create" || cmd.Type == "join"
 	preset := cmd.Type == "preset"
-	revisioned := preset || cmd.Type == "rules" || cmd.Type == "crew" || cmd.Type == "options" ||
+	editing := cmd.Type == "workshop"
+	revisioned := editing || preset || cmd.Type == "rules" || cmd.Type == "crew" || cmd.Type == "options" ||
 		cmd.Type == "roll" || cmd.Type == "tally" || cmd.Type == "restart"
-	if ((cmd.Type == "listing") != (cmd.Listed != nil)) ||
+	if (cmd.Type != "chat" && cmd.Text != "") ||
+		(cmd.Type != "quiet" && cmd.Quiet != nil) || (cmd.Type != "predict" && cmd.Stake != 0) ||
+		(cmd.Type != "quiet" && cmd.Type != "predict" && cmd.Target != 0) ||
+		((cmd.Type == "listing") != (cmd.Listed != nil)) ||
 		(cmd.Type != "join" && (cmd.Code != "" || cmd.Watch != nil)) ||
 		(!opening && cmd.Name != "") ||
 		(!opening && cmd.Type != "car" && (cmd.Car != "" || cmd.Paint != nil || cmd.Style != nil || cmd.Card != nil)) ||
 		!cmd.Card.valid() ||
-		(!preset && cmd.Type != "settings" && cmd.Type != "ready" && (cmd.Laps != 0 || (cmd.Type != "vote" && cmd.Track != ""))) ||
+		(!preset && cmd.Type != "settings" && cmd.Type != "ready" && (cmd.Laps != 0 || (!editing && cmd.Type != "vote" && cmd.Track != ""))) ||
 		(!preset && cmd.Type != "rules" && (cmd.Mode != "" || cmd.Adaptive != nil)) ||
-		(!preset && cmd.Type != "options" && (cmd.Event != "" || cmd.Schedule != nil || cmd.Bots != nil || cmd.Level != nil || cmd.Rounds != nil || cmd.Mods != nil || cmd.Swap != nil)) ||
-		(cmd.Type != "judge" && cmd.Type != "react" && cmd.Type != "call" && cmd.Cue != "") ||
+		(!preset && cmd.Type != "options" && (cmd.Event != "" || cmd.Knockout || cmd.Playlist != nil || cmd.Schedule != nil || cmd.Bots != nil || cmd.Level != nil || cmd.Rounds != nil || cmd.Mods != nil || cmd.Swap != nil)) ||
+		(!editing && cmd.Type != "direct" && cmd.Type != "judge" && cmd.Type != "react" && cmd.Type != "call" && cmd.Cue != "") ||
 		(cmd.Type != "voice" && (cmd.Channel != nil || cmd.Mutes != 0)) ||
 		(cmd.Type != "crew" && cmd.Assignments != nil) ||
 		(cmd.Type != "ready" && revisioned != (cmd.Revision != nil)) ||
@@ -180,6 +196,23 @@ func decode(data []byte) (command, string) {
 		return cmd, "invalid_message"
 	}
 	switch cmd.Type {
+	case "workshop":
+		if !workshopCommand(&cmd) {
+			return cmd, "invalid_message"
+		}
+	case "chat":
+		cmd.Text = strings.TrimSpace(cmd.Text)
+		if !printable(cmd.Text, 140) {
+			return cmd, "invalid_message"
+		}
+	case "predict":
+		if cmd.Target < 1 || cmd.Target > maxPlayers+maxBots || (cmd.Stake != 10 && cmd.Stake != 25 && cmd.Stake != 50) {
+			return cmd, "invalid_message"
+		}
+	case "quiet":
+		if cmd.Quiet == nil || cmd.Target < 1 || cmd.Target > maxPlayers {
+			return cmd, "invalid_message"
+		}
 	case "create", "join":
 		cmd.Name = strings.TrimSpace(cmd.Name)
 		if cmd.Name == "" || utf8.RuneCountInString(cmd.Name) > 16 ||
@@ -205,6 +238,10 @@ func decode(data []byte) (command, string) {
 		}
 	case "rules":
 		if cmd.Adaptive == nil {
+			return cmd, "invalid_message"
+		}
+	case "direct":
+		if findDisaster(cmd.Cue) == nil {
 			return cmd, "invalid_message"
 		}
 	case "judge":

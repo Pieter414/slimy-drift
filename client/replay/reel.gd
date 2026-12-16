@@ -94,7 +94,7 @@ static func select(tape: RefCounted) -> Array[Dictionary]:
 
 
 static func _photo(tape: RefCounted) -> Dictionary:
-	if tape.mods & Rules.DEATH:
+	if tape.mods & Rules.DEATH or tape.event in ["crown", "bounty", "tandem", "convoy", "chained", "arena", "seek", "infection", "cops"]:
 		return {}
 	var finishers: Array = tape.at(tape.end_ms).cars.filter(func(car): return car.finish_ms > 0)
 	finishers.sort_custom(func(a, b): return a.place < b.place)
@@ -118,3 +118,31 @@ static func _photo(tape: RefCounted) -> Dictionary:
 			if i == 1:
 				break
 	return shot
+
+
+## Automatic vertical edits include the strongest crashes, long jumps and
+## tight finishes. Quiet races get a shot of the selected car at peak speed.
+static func automatic(tape: RefCounted, focus_id: int) -> Array[Dictionary]:
+	var clips := crashes(tape)
+	if tape.frames < 2:
+		return clips
+	for extra in select(tape):
+		if clips.size() == CRASH_LIMIT:
+			break
+		if not clips.any(func(hit): return absi(hit.ms - extra.ms) < SPACING_MS):
+			clips.append(extra)
+	if clips.is_empty():
+		var slot := maxi(0, tape.players.find_custom(func(car): return car.id == focus_id))
+		var best := -1
+		var stamp: int = (tape.start_ms + tape.end_ms) / 2
+		var bytes: PackedByteArray = tape._raw
+		for i in range(0, tape.frames, maxi(1, tape.frames / 1800)):
+			var row: int = i * tape._stride
+			var p: int = row + tape.ROW + slot * tape.CAR
+			var v := Vector2i(bytes.decode_s16(p + 6), bytes.decode_s16(p + 10))
+			if v.length_squared() > best:
+				best = v.length_squared()
+				stamp = bytes.decode_u32(row)
+		clips.append({"id": tape.players[slot].id, "ms": stamp, "title": "FLYING LAP"})
+	clips.sort_custom(func(a, b): return a.ms < b.ms)
+	return clips

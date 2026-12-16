@@ -703,6 +703,328 @@ func _init(model_id: String) -> void:
 			roof_width = .822
 			jelly = Color("#92f36c")
 			jelly_base = Color("#0caf99")
+		"avanzo":
+			sections = [
+				Vector3(-2.039, .703, .827), Vector3(-1.934, .839, .933),
+				Vector3(-1.324, .886, 1.027), Vector3(-.883, .872, 1.042),
+				Vector3(.827, .875, 1.091), Vector3(1.283, .899, 1.099),
+				Vector3(1.873, .847, 1.083), Vector3(2.022, .759, 1.025),
+			]
+			wheel_z = Vector2(-1.322, 1.282)
+			radius = 0.323
+			track = 0.798
+			floor_y = 0.196
+			cabin = Vector4(-1.264, -.627, 1.657, 1.972)
+			roof_y = 1.704
+			roof_width = 0.727
+			jelly = Color("#ff9278")
+			jelly_base = Color("#e83855")
+		"xania":
+			sections = [
+				Vector3(-1.953, .698, .796), Vector3(-1.824, .835, .904),
+				Vector3(-1.276, .873, .984), Vector3(-.62, .839, 1.029),
+				Vector3(.74, .836, 1.074), Vector3(1.279, .877, 1.094),
+				Vector3(1.803, .849, 1.085), Vector3(1.966, .789, .997),
+			]
+			wheel_z = Vector2(-1.29, 1.252)
+			radius = 0.311
+			track = 0.781
+			floor_y = 0.177
+			fender = 0.024
+			cabin = Vector4(-1.232, -.552, 1.459, 1.868)
+			roof_y = 1.62
+			roof_width = 0.697
+			jelly = Color("#fff169")
+			jelly_base = Color("#ee9326")
+		"innoy":
+			sections = [
+				Vector3(-2.194, .771, .959), Vector3(-2.001, .907, 1.077),
+				Vector3(-1.396, .949, 1.123), Vector3(-.855, .909, 1.136),
+				Vector3(.791, .912, 1.19), Vector3(1.426, .951, 1.222),
+				Vector3(2.076, .901, 1.187), Vector3(2.194, .818, 1.094),
+			]
+			wheel_z = Vector2(-1.419, 1.371)
+			radius = 0.365
+			track = 0.854
+			floor_y = 0.203
+			fender = 0.036
+			cabin = Vector4(-1.185, -.518, 1.7, 2.047)
+			roof_y = 1.813
+			roof_width = 0.76
+			jelly = Color("#65fcf4")
+			jelly_base = Color("#076ed6")
+		"paje":
+			sections = [
+				Vector3(-2.205, .808, 1.051), Vector3(-2.052, .906, 1.132),
+				Vector3(-1.39, .953, 1.199), Vector3(-.827, .9, 1.196),
+				Vector3(.671, .908, 1.177), Vector3(1.389, .974, 1.201),
+				Vector3(2.064, .901, 1.203), Vector3(2.188, .809, 1.127),
+			]
+			wheel_z = Vector2(-1.39, 1.406)
+			radius = 0.41
+			track = 0.881
+			floor_y = 0.271
+			fender = 0.048
+			cabin = Vector4(-1.02, -.512, 1.742, 2.105)
+			roof_y = 1.882
+			roof_width = 0.758
+			jelly = Color("#adff57")
+			jelly_base = Color("#12ba86")
+		"fort":
+			sections = [
+				Vector3(-2.224, .77, .964), Vector3(-2.052, .922, 1.104),
+				Vector3(-1.392, .969, 1.137), Vector3(-.961, .944, 1.164),
+				Vector3(.724, .942, 1.177), Vector3(1.367, .976, 1.196),
+				Vector3(1.949, .929, 1.212), Vector3(2.207, .849, 1.096),
+			]
+			wheel_z = Vector2(-1.408, 1.342)
+			radius = 0.401
+			track = 0.878
+			floor_y = 0.251
+			fender = 0.009
+			cabin = Vector4(-1.078, -.569, 1.467, 2.054)
+			roof_y = 1.812
+			roof_width = 0.736
+			jelly = Color("#66c8ff")
+			jelly_base = Color("#4b57ff")
+		"brio":
+			sections = [
+				Vector3(-1.805, .605, .74), Vector3(-1.689, .791, .836),
+				Vector3(-1.174, .853, .911), Vector3(-.616, .818, .949),
+				Vector3(.617, .821, .991), Vector3(1.17, .864, 1.025),
+				Vector3(1.722, .806, .986), Vector3(1.787, .712, .91),
+			]
+			wheel_z = Vector2(-1.168, 1.164)
+			radius = 0.309
+			track = 0.765
+			floor_y = 0.165
+			fender = 0.016
+			cabin = Vector4(-1.088, -.431, 1.19, 1.642)
+			roof_y = 1.469
+			roof_width = 0.656
+			jelly = Color("#ff8acb")
+			jelly_base = Color("#de3976")
+		"panther":
+			sections = [
+				Vector3(-2.104, .775, .954), Vector3(-1.977, .86, 1.043),
+				Vector3(-1.386, .897, 1.066), Vector3(-.908, .887, 1.078),
+				Vector3(.822, .888, 1.091), Vector3(1.377, .909, 1.098),
+				Vector3(2.053, .867, 1.091), Vector3(2.107, .793, 1.054),
+			]
+			wheel_z = Vector2(-1.422, 1.355)
+			radius = 0.358
+			track = 0.821
+			floor_y = 0.223
+			cabin = Vector4(-1.046, -.678, 1.811, 2.063)
+			roof_y = 1.786
+			roof_width = 0.73
+			jelly = Color("#ffb444")
+			jelly_base = Color("#ef5c40")
+		"oleng":
+			sections = [
+				Vector3(-2.354, .802, 1.119), Vector3(-2.24, .952, 1.218),
+				Vector3(-1.674, .961, 1.237), Vector3(-.807, .957, 1.22),
+				Vector3(-.588, .933, .981), Vector3(.987, .949, .972),
+				Vector3(1.389, .966, .983), Vector3(2.363, .913, .918),
+			]
+			wheel_z = Vector2(-1.648, 1.375)
+			radius = 0.374
+			track = 0.883
+			floor_y = 0.186
+			cabin = Vector4(-2.387, -2.201, -.85, -.768)
+			roof_y = 2.01
+			roof_width = 0.841
+			jelly = Color("#74ffb6")
+			jelly_base = Color("#07a4df")
+		"odong":
+			sections = [
+				Vector3(-2.154, .681, .949), Vector3(-1.958, .792, 1.11),
+				Vector3(-1.248, .833, 1.13), Vector3(-.541, .919, 1.018),
+				Vector3(1.264, .916, 1.073), Vector3(2.132, .912, 1.095),
+			]
+			wheel_z = Vector2(-1.373, 1.411)
+			radius = 0.309
+			track = 0.865
+			floor_y = 0.187
+			cabin = Vector4(-.556, -.491, 1.837, 1.907)
+			roof_y = 1.94
+			roof_width = 0.856
+			jelly = Color("#ffdb36")
+			jelly_base = Color("#eb6b14")
+		"becak":
+			sections = [
+				Vector3(-1.451, .59, .78), Vector3(-1.172, .658, .91),
+				Vector3(-.33, .637, 1.028), Vector3(.361, .609, 1.048),
+				Vector3(.489, .241, .826), Vector3(1.415, .147, .714),
+			]
+			wheel_z = Vector2(-.738, 1.063)
+			radius = 0.35
+			track = 0.748
+			floor_y = 0.231
+			wheel_count = 3
+			cabin = Vector4(-1.278, -.955, .386, .539)
+			roof_y = 1.738
+			roof_width = 0.672
+			jelly = Color("#b1f85d")
+			jelly_base = Color("#4a8e45")
+		"cyber":
+			sections = [
+				Vector3(-2.31, .85, .991), Vector3(-2.057, .945, 1.058),
+				Vector3(-1.489, .983, 1.105), Vector3(-.815, .959, 1.162),
+				Vector3(.751, .953, 1.189), Vector3(1.481, .983, 1.181),
+				Vector3(2.283, .914, 1.09),
+			]
+			wheel_z = Vector2(-1.488, 1.469)
+			radius = 0.408
+			track = 0.918
+			floor_y = 0.246
+			cabin = Vector4(-1.974, -.191, -.12, 2.11)
+			roof_y = 1.806
+			roof_width = 0.781
+			jelly = Color("#bf98fd")
+			jelly_base = Color("#7332d7")
+		"egg":
+			sections = [
+				Vector3(-2.214, .489, .49), Vector3(-2.08, .812, .543),
+				Vector3(-1.707, .954, .681), Vector3(-1.327, .997, .783),
+				Vector3(-.817, .943, .817), Vector3(.03, .887, .817),
+				Vector3(.643, .972, .896), Vector3(1.345, 1.023, .929),
+				Vector3(1.962, .972, .887), Vector3(2.16, .812, .797),
+			]
+			wheel_z = Vector2(-1.322, 1.376)
+			radius = 0.343
+			track = 0.902
+			floor_y = 0.12
+			fender = 0.123
+			cabin = Vector4(-1.313, -.436, .341, 1.345)
+			roof_y = 1.186
+			roof_width = 0.578
+			jelly = Color("#7ef5ff")
+			jelly_base = Color("#2698ff")
+		"rice":
+			sections = [
+				Vector3(-2.371, .856, 1.074), Vector3(-2.233, .954, 1.129),
+				Vector3(-1.55, .998, 1.141), Vector3(-.74, .96, 1.169),
+				Vector3(.66, .955, 1.157), Vector3(1.506, .992, 1.148),
+				Vector3(2.242, .96, 1.092), Vector3(2.385, .871, 1.017),
+			]
+			wheel_z = Vector2(-1.543, 1.511)
+			radius = 0.379
+			track = 0.891
+			floor_y = 0.193
+			fender = 0.027
+			cabin = Vector4(-.991, -.527, 1.106, 1.861)
+			roof_y = 1.711
+			roof_width = 0.757
+			jelly = Color("#f7ff80")
+			jelly_base = Color("#d98523")
+		"rover":
+			sections = [
+				Vector3(-2.161, .858, 1.111), Vector3(-2.093, .944, 1.148),
+				Vector3(-1.383, .972, 1.16), Vector3(-.724, .916, 1.175),
+				Vector3(.599, .914, 1.16), Vector3(1.299, .962, 1.174),
+				Vector3(1.982, .894, 1.131),
+			]
+			wheel_z = Vector2(-1.386, 1.277)
+			radius = 0.423
+			track = 0.892
+			floor_y = 0.289
+			fender = 0.017
+			cabin = Vector4(-.902, -.644, 1.799, 1.938)
+			roof_y = 1.917
+			roof_width = 0.813
+			jelly = Color("#feb77c")
+			jelly_base = Color("#fb493b")
+		"fit":
+			sections = [
+				Vector3(-1.88, .719, .687), Vector3(-1.732, .845, .751),
+				Vector3(-1.214, .891, .879), Vector3(-.726, .872, .95),
+				Vector3(.712, .88, 1.038), Vector3(1.237, .914, 1.067),
+				Vector3(1.68, .854, 1.057), Vector3(1.866, .767, .984),
+			]
+			wheel_z = Vector2(-1.193, 1.221)
+			radius = 0.325
+			track = 0.794
+			floor_y = 0.141
+			fender = 0.052
+			cabin = Vector4(-1.372, -.494, 1.143, 1.666)
+			roof_y = 1.516
+			roof_width = 0.637
+			jelly = Color("#70fff6")
+			jelly_base = Color("#00a8c0")
+		"plow":
+			sections = [
+				Vector3(-1.789, .506, 1.204), Vector3(-1.315, .521, 1.271),
+				Vector3(-.382, .552, 1.291), Vector3(.184, .622, 1.26),
+				Vector3(1.682, .671, 1.218),
+			]
+			wheel_z = Vector2(-1.233, .98)
+			radius = 0.345
+			track = 0.818
+			floor_y = 0.282
+			cabin = Vector4(-.359, -.207, 1.225, 1.378)
+			roof_y = 2.124
+			roof_width = 0.677
+			jelly = Color("#fece43")
+			jelly_base = Color("#ef5d10")
+		"digger":
+			sections = [
+				Vector3(-2.35, .447, .931), Vector3(-1.399, .644, .883),
+				Vector3(-.786, .816, 1.139), Vector3(.603, .812, 1.173),
+				Vector3(1.765, .868, 1.211),
+			]
+			wheel_z = Vector2(-.962, .998)
+			radius = 0.419
+			track = 0.827
+			floor_y = 0.246
+			cabin = Vector4(-.858, -.695, .557, .631)
+			roof_y = 1.934
+			roof_width = 0.651
+			jelly = Color("#8ec7ff")
+			jelly_base = Color("#334ddd")
+		"carpet":
+			sections = [
+				Vector3(-1.682, .842, .632), Vector3(-1.263, .863, .463),
+				Vector3(-.65, .864, .433), Vector3(.69, .879, .442),
+				Vector3(1.682, .866, .588),
+			]
+			wheel_z = Vector2(-1.139, 1.133)
+			radius = 0.173
+			track = 0.671
+			floor_y = 0.307
+			cabin = Vector4(-1.112, -.701, .596, .987)
+			roof_y = 0.479
+			roof_width = 0.692
+			jelly = Color("#fcc85a")
+			jelly_base = Color("#dd495e")
+		"coffin":
+			sections = [
+				Vector3(-1.506, .504, .757), Vector3(-.471, .741, .837),
+				Vector3(.715, .658, .816), Vector3(1.49, .502, .761),
+			]
+			wheel_z = Vector2(-.931, .958)
+			radius = 0.268
+			track = 0.694
+			floor_y = 0.175
+			cabin = Vector4(-.706, -.357, .648, .895)
+			roof_y = 0.917
+			roof_width = 0.602
+			jelly = Color("#adefff")
+			jelly_base = Color("#8484ff")
+		"desk":
+			sections = [
+				Vector3(-1.147, .769, 1.038), Vector3(-.651, .843, 1.038),
+				Vector3(.516, .845, 1.043), Vector3(1.15, .819, 1.059),
+			]
+			wheel_z = Vector2(-.79, .759)
+			radius = 0.188
+			track = 0.735
+			floor_y = 0.182
+			cabin = Vector4(-.571, -.32, .414, .689)
+			roof_y = 1.026
+			roof_width = 0.738
+			jelly = Color("#bafe6d")
+			jelly_base = Color("#31b77f")
 		_:
 			id = "grt"
 			sections = [
@@ -732,6 +1054,54 @@ func _init(model_id: String) -> void:
 	hood_center = Vector3(0., at(nose).z, (nose + cabin.x) * .5)
 	bumper_center = Vector3(0., floor_y + .11, tail)
 	match id:
+		"avanzo":
+			mount.z = -.091
+		"panther", "rover":
+			mount.z = -.203
+		"paje":
+			mount.z = .367
+		"oleng":
+			mount.z = -1.509
+			door_end = -.797
+			hood_center = Vector3(0., 1.059, -2.355)
+			bumper_center = Vector3(0., .372, 2.412)
+		"odong":
+			mount.z = .474
+			hinge = Vector2(.882, -.477)
+			hood_center = Vector3(0., 1.27, -1.56)
+			bumper_center = Vector3(0., .329, 2.119)
+		"becak":
+			mount.z = -.37
+			hinge = Vector2(.629, -.86)
+			hood_center = Vector3(0., .74, -1.242)
+			bumper_center = Vector3(0., .658, 1.2)
+		"cyber":
+			mount.z = -.122
+		"plow":
+			mount.z = .531
+			hinge = Vector2(.649, -.373)
+			hood_center = Vector3(0., 1.24, -1.119)
+			bumper_center = Vector3(0., .57, 1.69)
+		"digger":
+			mount = Vector3(-.404, 1.998, -.092)
+			hinge = Vector2(.774, -.63)
+			hood_center = Vector3(0., 1.269, 1.131)
+			bumper_center = Vector3(0., .793, 1.69)
+		"carpet":
+			mount = Vector3(.0, .529, .05)
+			hinge = Vector2(.86, -.809)
+			hood_center = Vector3(0., .52, -1.291)
+			bumper_center = Vector3(0., .581, 1.663)
+		"coffin":
+			mount = Vector3(.0, .914, .145)
+			hinge = Vector2(.741, -.479)
+			hood_center = Vector3(0., .887, -.871)
+			bumper_center = Vector3(0., .335, 1.523)
+		"desk":
+			mount = Vector3(.0, 1.104, .288)
+			hinge = Vector2(.797, -.418)
+			hood_center = Vector3(-.674, 1.213, -.593)
+			bumper_center = Vector3(0., .29, .993)
 		"comet":
 			mount = Vector3(0.0, 0.991, 0.329)
 		"skiff":
@@ -803,7 +1173,7 @@ func wheel(index: int) -> Vector3:
 		if index == 0:
 			return Vector3(0., radius, wheel_z.x)
 		return Vector3(-track if index == 1 else track, radius, wheel_z.y)
-	if id == "peel" and index >= 2:
+	if id in ["peel", "becak"] and index >= 2:
 		return Vector3(0., radius, wheel_z.y)
 	if id == "chair":
 		# The front caster and two pairs of outriggers form a star.
@@ -811,6 +1181,8 @@ func wheel(index: int) -> Vector3:
 		return Vector3(sin(angle) * .88, radius, -cos(angle) * .88)
 	var side := -1.0 if index % 2 == 0 else 1.0
 	var z := wheel_z.x if index < 2 else wheel_z.y
+	if id == "plow" and index >= 2:
+		return Vector3(side * track, radius * 1.69, z)
 	return Vector3(side * track, radius, z)
 
 

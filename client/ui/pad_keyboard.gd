@@ -9,11 +9,13 @@ var _preview: Label
 var _keys: GridContainer
 var _lower := false
 var _value := ""
+var _masked := false
 
 
 func open(field: LineEdit) -> void:
 	_field = field
 	_value = field.text
+	_masked = field.secret
 	color = Color(UI.INK, 0.81)
 	theme = UI.STYLE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -25,7 +27,13 @@ func open(field: LineEdit) -> void:
 	var column := UI.column(12)
 	card.add_child(column)
 	var code := field.name == "InviteCode"
-	var title := "Room code" if code else ("Server host" if field.name == "Server" else "Your name")
+	var title := field.accessibility_name if field.accessibility_name else field.placeholder_text
+	if code:
+		title = "Room code"
+	elif field.name == "Server":
+		title = "Server host"
+	elif title.is_empty():
+		title = "Private key" if _masked else "Edit text"
 	column.add_child(UI.centered(UI.label(title, 30, true)))
 	_preview = UI.centered(UI.label("", 24, true, UI.PURPLE))
 	_preview.clip_text = true
@@ -88,7 +96,9 @@ func _erase() -> void:
 
 
 func _refresh() -> void:
-	_preview.text = ("…" if _value.length() > 22 else "") + _value.right(22) + "|"
+	# A controller overlay is visible to everyone sharing the display.
+	var suffix := "•".repeat(mini(_value.length(), 22)) if _masked else _value.right(22)
+	_preview.text = ("…" if _value.length() > 22 else "") + suffix + "|"
 
 
 func _save() -> void:
@@ -101,5 +111,6 @@ func _save() -> void:
 
 func close(saved := false) -> void:
 	hide()
+	_value = ""
 	closed.emit(saved)
 	queue_free()

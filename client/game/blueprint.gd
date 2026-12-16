@@ -1,6 +1,8 @@
 extends RefCounted
 ## Portable editor format. Keep the bounded integer sampling and validation
 ## in sync with server/blueprint.go. A code contains data only, never a path.
+const Layout := preload("res://client/game/workshop_layout.gd")
+const MAX_CODE := 207
 const THEMES := ["tide", "grove", "mesa"]
 const WIDTHS := [4.6, 5.5, 6.4]
 const MAX_PINS := 18
@@ -21,6 +23,12 @@ var pins: Array = [
 var shifts := [0, 0, 0, 0, 0, 0, 0]
 var theme := 0
 var width := 1
+## SD8 pairs a marker with each outgoing span. Bits 0..1 select the deck,
+## 2..4 the obstacle, 5..7 the prop, 8..10 the cycle, 11..12 phase, 13..14 placement.
+var extras := PackedInt32Array()
+var terrain := 0
+var timeline := 0
+var _runs := []
 var error := ""
 var _dense: Array = []
 var _lengths := PackedInt64Array()
@@ -35,22 +43,56 @@ static func _check(bytes: PackedByteArray) -> int:
 	return check
 
 
+static func custom(id: String) -> bool:
+	return id.begins_with("SD6") or id.begins_with("SD8")
+
+
+func marker(i: int) -> int:
+	return extras[i] if i >= 0 and i < extras.size() else 0
+
+
+func set_marker(i: int, value: int) -> void:
+	extras.resize(pins.size())
+	extras[i] = value
+
+
+func _extended() -> bool:
+	if terrain or timeline:
+		return true
+	for i in pins.size():
+		if marker(i):
+			return true
+	return false
+
+
 func code() -> String:
+	var extended := _extended()
 	var raw := PackedByteArray([theme + 3 * width])
 	for bias in shifts:
 		raw.append(bias + 4)
-	for pin in pins:
+	if extended:
+		raw.append(terrain)
+		raw.append(timeline & 255)
+		raw.append(timeline >> 8)
+	for i in pins.size():
+		var pin: Array = pins[i]
 		raw.append(int(pin[0]) / 4 + 64)
 		raw.append(int(pin[2]) / 4 + 64)
 		raw.append(pin[1] + 64 * pin[3])
+		if extended:
+			raw.append(marker(i) & 255)
+			raw.append(marker(i) >> 8)
 	raw.append(_check(raw))
-	return "SD6" + raw.hex_encode()
+	return ("SD8" if extended else "SD6") + raw.hex_encode()
 
 
 func read(id: String) -> bool:
+	var extended := id.begins_with("SD8")
+	var base := 27 if extended else 21
+	var stride := 10 if extended else 6
 	if (
-		id.length() < 21 + 6 * MIN_PINS or id.length() > 21 + 6 * MAX_PINS
-		or (id.length() - 21) % 6 != 0 or not id.begins_with("SD6")
+		id.length() < base + stride * MIN_PINS or id.length() > base + stride * MAX_PINS
+		or (id.length() - base) % stride != 0 or not custom(id)
 	):
 		return false
 	var text := id.substr(3)
@@ -59,15 +101,38 @@ func read(id: String) -> bool:
 	var bytes := text.hex_decode()
 	if bytes.size() * 2 != text.length() or bytes[0] >= 9 or _check(bytes.slice(0, -1)) != bytes[-1]:
 		return false
+	var ground := 0
+	var forecast := 0
+	var details := PackedInt32Array()
+	var has_edits := false
+	if extended:
+		ground = bytes[8]
+		forecast = bytes[9] | (bytes[10] << 8)
+		if ground > 3 or (forecast and forecast < 0x8000):
+			return false
+		for i in 5:
+			if ((forecast >> (3 * i)) & 7) > 4:
+				return false
+		has_edits = ground > 0 or forecast > 0
 	var controls := []
-	for i in range(8, bytes.size() - 1, 3):
+	for i in range((base - 5) / 2, bytes.size() - 1, stride / 2):
 		var x := (int(bytes[i]) - 64) * 4
 		var z := (int(bytes[i + 1]) - 64) * 4
 		var y := bytes[i + 2] & 63
 		var jump := bytes[i + 2] >> 6
 		if absi(x) > 220 or absi(z) > 220 or y < 6 or y > 48 or jump > 2:
 			return false
+		if extended:
+			var item := bytes[i + 3]
+			var clock := bytes[i + 4]
+			var hazard := (item >> 2) & 7
+			if hazard == 7 or clock >= 96 or (hazard == 0 and clock != 0):
+				return false
+			has_edits = has_edits or item != 0
+			details.append(item | (clock << 8))
 		controls.append([x, y, z, jump])
+	if extended and not has_edits:
+		return false # Never mint an SD8 alias for an existing SD6 road.
 	var timing := []
 	for i in range(1, 8):
 		if bytes[i] > 8:
@@ -77,6 +142,9 @@ func read(id: String) -> bool:
 	width = int(bytes[0]) / 3
 	pins = controls
 	shifts = timing
+	extras = details
+	terrain = ground
+	timeline = forecast
 	return true
 
 
@@ -92,6 +160,7 @@ static func _spline(a: int, b: int, c: int, d: int, step: int) -> int:
 
 func _sample() -> void:
 	_dense.clear()
+	_runs.clear()
 	_spans.clear()
 	_lengths.clear()
 	_length = 0
@@ -127,6 +196,8 @@ func _sample() -> void:
 				_length += span
 			_dense.append(point)
 			_lengths.append(_length)
+		if i >= 3 and i < 3 + pins.size():
+			_runs.append([start, _length])
 		if b.size() > 3 and b[3]:
 			_spans.append([start, _length, b[3]])
 	if _length < 350000 or _length > MAX_LENGTH:
@@ -205,8 +276,9 @@ func _build(reverse: bool) -> Dictionary:
 			var distance: int = gates[gate] + (gates[gate + 1] - gates[gate]) * step / section
 			lengths.append(distance)
 			points.append(_at(_length - distance if reverse else distance))
-	# Reject overlapping decks, sharp folds and road surfaces too close
-	# for unambiguous recovery. A spatial grid keeps this linear in practice.
+	# Permit deliberate crossings only on a level stretch or beneath a
+	# bridge. The layout checks every nearby pair, not just the center.
+	var layout := Layout.new(_runs, extras, _length, reverse)
 	var cells := {}
 	var width_mm := roundi(WIDTHS[width] * SCALE)
 	for i in count:
@@ -221,8 +293,9 @@ func _build(reverse: bool) -> Dictionary:
 		for x in range(key.x - 1, key.x + 2):
 			for y in range(key.y - 1, key.y + 2):
 				for j: int in cells.get(Vector2i(x, y), []):
-					if mini(i - j, count - (i - j)) >= 10 and p.distance_squared_to(Vector2(points[j][0], points[j][2])) < 225.0:
-						error = "Separate overlapping roads and open up tight hairpins."
+					if (mini(i - j, count - (i - j)) >= 10 and p.distance_squared_to(Vector2(points[j][0], points[j][2])) < 225.0
+						and not layout.crossing(j, i, lengths, points[j], points[i])):
+						error = Layout.SEPARATE
 						return {}
 		if not cells.has(key):
 			cells[key] = []
@@ -259,11 +332,19 @@ func _build(reverse: bool) -> Dictionary:
 		starts.reverse()
 		lips.reverse()
 		banks.reverse()
-	return {
+	var track := {
 		"id": code(), "name": "Workshop " + code().sha256_text().left(5).to_upper(),
 		"theme": THEMES[theme], "half_width": WIDTHS[width], "reverse": reverse,
 		"points": points, "ramp_starts": starts, "ramps": lips, "landings": banks,
 	}
+	if _extended():
+		track.terrain = terrain
+		track.timeline = timeline
+		layout.place(track, lengths)
+		if layout.error:
+			error = layout.error
+			return {}
+	return track
 
 
 func build() -> Array:

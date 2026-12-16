@@ -24,13 +24,14 @@ CLIENT = (
     "network", "net_motion", "crew", "balance", "vehicles", "audio", "garage",
     "updates", "archive", "weather", "split_screen", "tape", "studio", "replay_library", "results",
     "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
-    "events", "mechanics", "training", "performance",
+    "events", "mechanics", "training", "performance", "field_guide", "disasters", "crash_props", "tournament", "friendship",
 )
 ROAD = ("road_surface", "road_clearance", "road_features_view")
 ROOMS = {
-    "lobby": ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "guided_online", "social"),
+    "lobby": ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "guided_online", "road_online", "social"),
     "party": ("party_online", "watch_party", "court_online"),
     "paddock": ("practice", "cloud"),
+    "social": ("friends_online", "director_online", "control_room", "co_build"),
     "hybrid": ("hybrid",),
     "race": ("online_race",),
     "spectating": ("spectate_online",),

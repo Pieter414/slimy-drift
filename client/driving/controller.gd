@@ -21,6 +21,11 @@ const ARROWS := {"left": KEY_LEFT, "right": KEY_RIGHT, "gas": KEY_UP, "brake": K
 const ANALOG := ["stick", "wheel", "slide"]
 const NO_POINTER := -2 # Mouse uses -1, touch indices are nonnegative.
 var preview := false
+## A live test uses a temporary layout even when touch is turned off in a
+## race. Keep keyboard events and changes to the gyro center out of it.
+var rehearsal := false
+var trial_layouts := {}
+var _trial_center := 0.
 var actions := Crew.ALL
 var axes := Vector2.ZERO
 var drifting := false
@@ -42,6 +47,7 @@ var _hub_drag := false
 var _hub_start := 0.0
 var _display := Display.new()
 var _pad := -1
+var _held_triggers := {}
 var _enabled := true
 var _touch := false
 var _focused := true
@@ -53,6 +59,7 @@ const SHIFT_RETURN := .10
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
+	_trial_center = Profile.gyro_center
 	if preview:
 		set_process_input(false)
 	visibility_changed.connect(_sync_gyro)
@@ -63,7 +70,21 @@ func _ready() -> void:
 
 
 func use_gamepad(device: int) -> void:
-	_pad = device
+	if device != _pad:
+		_pad = device
+		_sync_triggers()
+
+
+func _sync_triggers() -> void:
+	# A player can let go while paused or keep a trigger held through the
+	# pause. Neither should consume the next press or fire an extra horn.
+	_held_triggers.clear()
+	if _pad < 0 or _pad not in Input.get_connected_joypads():
+		return
+	var raw := Pad.read_axes(_pad)
+	for code in [Pad.LT, Pad.RT]:
+		if Profile.pad.pedal(_pad, code, raw.y if code == Pad.LT else raw.z) > .36:
+			_held_triggers[code] = true
 
 
 func tune() -> int:
@@ -81,6 +102,7 @@ func set_actions(mask: int) -> void:
 	if actions != mask:
 		actions = mask
 		_release()
+		_sync_triggers()
 		_sync_gyro()
 
 
@@ -95,6 +117,8 @@ func enable(on: bool) -> void:
 	visible = on
 	if not on:
 		_release()
+	else:
+		_sync_triggers()
 
 
 func _release() -> void:
@@ -113,20 +137,21 @@ func _preferences() -> void:
 	if not Profile.transmission:
 		_gear = 1
 		_shift_touches.clear()
-	if _touch != (preview or Profile.has_touch_controls()) or (
+	if _touch != (preview or rehearsal or Profile.has_touch_controls()) or (
 		_mode != Profile.mobile_control or _inset != Profile.touch_inset or _edits_hash != Profile.touch_layouts.hash()
 	):
 		_layout()
 
 
 func _layout() -> void:
-	_touch = preview or Profile.has_touch_controls()
+	_touch = preview or rehearsal or Profile.has_touch_controls()
 	_mode = Profile.mobile_control
 	_inset = Profile.touch_inset
 	_edits_hash = Profile.touch_layouts.hash()
 	var safe := Profile.safe_insets(self)
 	var bounds := Layout.touch_bounds(size, safe, _mode, _inset)
-	_areas = Layout.customized(bounds, Layout.zones(size, safe, bounds), _mode, Profile.touch_layouts)
+	var edits := trial_layouts if rehearsal else Profile.touch_layouts
+	_areas = Layout.customized(bounds, Layout.zones(size, safe, bounds), _mode, edits)
 	_display.layout(self, _areas, bounds[0].size.x / Layout.WIDTH if _touch else 0.0, Layout.areas(bounds, _mode))
 	# Keep the gesture away from the map, instruments, and top-row tools.
 	bounds = Layout.occupied(bounds, _areas)
@@ -161,7 +186,7 @@ func _physics_process(dt: float) -> void:
 
 func _update_gyro(dt: float) -> void:
 	gyro.sample(dt)
-	var value := gyro.steering(Profile.gyro_center, Profile.gyro_lock)
+	var value := gyro.steering(_trial_center if rehearsal else Profile.gyro_center, Profile.gyro_lock)
 	value = Crew.masked(Vector2(value, 0), actions).x
 	if not is_equal_approx(value, _tilt):
 		_tilt = value
@@ -170,7 +195,10 @@ func _update_gyro(dt: float) -> void:
 
 func center_gyro() -> void:
 	if gyro.state == "active":
-		Profile.gyro_center = gyro.angle
+		if rehearsal:
+			_trial_center = gyro.angle
+		else:
+			Profile.gyro_center = gyro.angle
 		_tilt = 0.0
 		_refresh_controls()
 	else:
@@ -184,12 +212,15 @@ func _notification(what: int) -> void:
 		_sync_gyro()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_focused = true
+		_sync_triggers()
 		_sync_gyro()
 
 
 func _pressed(action: String) -> bool:
 	if not _allowed(action):
 		return false
+	if rehearsal:
+		return _touches.find_key(action) != null
 	return Input.is_key_pressed(Profile.keys[action]) or (
 		ARROWS.has(action) and Input.is_key_pressed(ARROWS[action])
 	) or _touches.find_key(action) != null
@@ -208,14 +239,14 @@ func poll() -> void:
 	drifting = _pressed("drift")
 	rear = _pressed("rear")
 	if _pad >= 0:
-		steer = Pad.steering(_pad, Profile.deadzone * 0.01, actions, steer)
+		steer = Profile.pad.steering(_pad, Profile.deadzone * 0.01, actions, steer)
 		if actions & Crew.GAS:
-			gas = maxf(gas, Pad.trigger(_pad, JOY_AXIS_TRIGGER_RIGHT))
+			gas = maxf(gas, Profile.pad.value(_pad, "gas"))
 		if actions & Crew.BRAKE:
-			brake = maxf(brake, Pad.trigger(_pad, JOY_AXIS_TRIGGER_LEFT))
+			brake = maxf(brake, Profile.pad.value(_pad, "brake"))
 		if actions & Crew.DRIFT:
-			drifting = drifting or Input.is_joy_button_pressed(_pad, JOY_BUTTON_A)
-		rear = rear or Input.is_joy_button_pressed(_pad, JOY_BUTTON_RIGHT_SHOULDER)
+			drifting = drifting or Profile.pad.pressed(_pad, "drift")
+		rear = rear or Profile.pad.pressed(_pad, "rear")
 	axes.x = clampf(steer * Profile.sensitivity / 100.0, -1.0, 1.0)
 	axes.y = -brake if brake > 0.01 else gas
 	axes = Crew.masked(axes, actions)
@@ -224,7 +255,7 @@ func poll() -> void:
 func _input(event: InputEvent) -> void:
 	if preview or not _enabled or not _focused or not is_visible_in_tree():
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
+	if not rehearsal and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == Profile.keys.shift_up:
 			_shift(1)
 		elif event.keycode == Profile.keys.shift_down:
@@ -235,17 +266,18 @@ func _input(event: InputEvent) -> void:
 			switch_camera.emit()
 		elif event.keycode == Profile.keys.horn:
 			honk.emit()
-	if event is InputEventJoypadButton and event.pressed and event.device == _pad:
+	if not rehearsal and (event is InputEventJoypadButton or event is InputEventJoypadMotion) and event.device == _pad:
 		# Right-stick motion is reserved for the online crew radio.
-		if event.button_index == JOY_BUTTON_RIGHT_STICK:
+		var action := Profile.pad.edge(event, _held_triggers)
+		if action == "shift_up":
 			_shift(1)
-		elif event.button_index == JOY_BUTTON_LEFT_STICK:
+		elif action == "shift_down":
 			_shift(-1)
-		elif event.button_index == JOY_BUTTON_Y and actions & Crew.RECOVER:
+		elif action == "reset" and actions & Crew.RECOVER:
 			recover.emit()
-		elif event.button_index == JOY_BUTTON_X:
+		elif action == "camera":
 			switch_camera.emit()
-		elif event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+		elif action == "horn":
 			honk.emit()
 	if not _touch:
 		return

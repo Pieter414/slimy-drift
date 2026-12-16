@@ -190,6 +190,7 @@ jobs:
           docker compose --profile web up --build --wait --wait-timeout 90
           curl -fsS http://127.0.0.1:8787/readyz
           curl -fsS -H 'Content-Type: application/json' -d '{"op":"pull","key":"missing"}' http://127.0.0.1:8080/api/sync | grep -F '"unknown"'
+          curl -fsS -H 'Content-Type: application/json' -d '{"op":"courses"}' http://127.0.0.1:8080/api/social | grep -F '"courses"'
           curl -fsS -D "$RUNNER_TEMP/headers" http://127.0.0.1:8080/ -o "$RUNNER_TEMP/index.html"
           grep -i '^X-Frame-Options: SAMEORIGIN' "$RUNNER_TEMP/headers"
           grep -F '<template id="game-loader">' "$RUNNER_TEMP/index.html"

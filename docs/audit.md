@@ -1,9 +1,18 @@
-# Gameplay audit for 0.7.0
+# Gameplay audit for 0.8.0
 
 A driver should know what they can control, who can see their screen,
 and what will count toward a result. These are the cases to recheck
 when changing a mode, a room or a vehicle. See the [player guide](play.md)
 for instructions and the [protocol](protocol.md) for server rules.
+
+## Can I check a setup before I race?
+
+Open **Field guide** on the home screen. Search for part of a feature name
+or browse by section. Every vehicle has a turntable, every track has a route
+preview and each event and modifier has an example. A topic explains the
+goal, required seats and a driving tip where they apply. **?** buttons lead
+to specific settings. Closing help returns to the page that opened it.
+The [guide test](../tests/field_guide.gd) checks coverage and navigation.
 
 ## Which setups work?
 
@@ -36,6 +45,10 @@ local group when the room switches to a shared-car mode.
 | A navigator or a waiting relay driver opens the race menu | Connected seats show their roles. A relay handoff updates all three screens, including the teammate waiting for the next turn. |
 | Ordinary crew member disconnects | The remaining players cover missing actions. Returning players get their original share. |
 | Relay or Hot Swap changes drivers | Clear the departing driver's held input and tuning. Relay changes every two gates. Hot Swap announces a change at a lap boundary. |
+| Broken Telephone | The navigator calls the messenger, who must repeat it to the captain. Rejoining cannot reveal the route. Even an absent messenger leaves the two endpoints separated. |
+| Trust Fall | Every driver gets a changed, equal assignment after the warning. The room remembers the original split for rematches. |
+| Backseat Camera or Remote Mechanic | Assistants can move the camera or use the mechanic’s controls only. The next connected driver covers a missing captain. |
+| Every seat in a road car drops | A temporary pilot can take over after a second. It stops before the final sector and yields immediately on return. Blind crews and practice are excluded. |
 | One seat loses its controller | Offline play pauses for reconnection. Online, that seat stops driving while the others continue. |
 | A player finishes or starts watching a replay | Camera changes cannot send steering, earn results or route rumble to the spectator. |
 
@@ -72,6 +85,20 @@ a modified client or screen sharing.
 
 [Room options](../server/options_test.go) · [Event outcomes](../server/events_test.go) ·
 [Modifier interactions](../tests/chaos.gd) · [Crash Court](../tests/court_online.gd)
+
+- **Series rules apply to future rounds.** A mixed playlist has one event
+  per round. The host chooses compatible rules for the entire playlist.
+  Impossible Journey uses its own damage-carrying series. A Knockout uses
+  individual Classic cars. Wildcards may still win a race.
+- **A spectator has a single role.** A Director cannot also make a
+  prediction. Rejoining cannot refresh a disaster cooldown. Only the seat
+  that made a pick can see its prediction balance.
+- **Two editors can change the same course.** A shared test must use the
+  current Workshop revision. If another editor moved a pin, get the latest
+  layout and retry. A lost connection preserves one unsent draft locally.
+
+[Crew challenges](../tests/control_room.gd) · [Tournament](../tests/tournament.gd) ·
+[Director and predictions](../tests/director_online.gd) · [Workshop](../tests/co_build.gd)
 
 ## Does the whole room see the same race?
 
@@ -122,6 +149,13 @@ the cycle.
   checks protect a newer upload. A board invite can never unlock a save.
   Reposting a slower lap keeps the faster submitted time for that layout.
   A board trusts its members' submitted records.
+- **Friends and clubs.** Invite codes expire. Follow choices are temporary.
+  The identity key stays in memory until sign-out or closing the game. Save
+  it separately. Friends, clubs and community courses survive a restart
+  when the server has a persistent storage directory.
+- **Crew records.** The local book uses display names for up to 24 groups.
+  Two groups with the same names share a score. The session friendship
+  report is a joke and saving its picture is optional.
 - **Hosting.** A server restart ends live rooms. Optional saves survive
   when the same persistent directory is mounted again. Keep an offline
   backup and a private copy of the save key.
@@ -132,7 +166,7 @@ the cycle.
 ## Repeat the checks
 
 Use [the build guide](builds.md#tests) for local and CI commands.
-The driving tests cover all **1,120** car and track combinations, plus
+The driving tests cover all **2,400** car and track combinations, plus
 full grids. The separate server bot suite exercises reverse routes and
 modifiers. The [road checks](../tests/road_clearance.gd) cover both
 directions. For manual testing, try the last jump on Dino Stampede with

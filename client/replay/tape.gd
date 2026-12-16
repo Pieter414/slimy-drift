@@ -6,6 +6,8 @@ const Data := preload("res://client/game/catalog.gd")
 const Legacy := preload("res://client/game/legacy_courses.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Style := preload("res://client/game/driver_style.gd")
+const Codec := preload("res://client/replay/state_codec.gd")
+const Echoes := preload("res://client/replay/echo_reader.gd")
 const MAX_BYTES := 16 * 1024 * 1024
 const MAX_FRAMES := 18002
 const MAX_DURATION_MS := 1800000
@@ -28,9 +30,12 @@ const LEGACY_LAYOUTS := {
 	"caldera": ["caldera_ice5_1a99eb46", "caldera_ice5_cb1466af"],
 }
 const MAGIC_7 := 0x33524453
-const HEADER := 24
+const MAGIC_8 := 0x34524453
+const HEADER := 26
+const PREFIX := 16
 const DIGEST := 32
-const ROW := 6
+const ROW := 22
+const OLD_ROW := 6
 const CAR := 90
 const OLD_CAR := 44
 const CELL := 200 # Four metres at 50 position units per metre.
@@ -38,6 +43,7 @@ const SIDE := 328 # Covers the entire range of a signed 16-bit coordinate.
 static var _corridor_id := ""
 static var _corridor := PackedByteArray()
 static var _flight_bounds := Rect2()
+static var _ceiling := 10000
 const CONTINUOUS := [
 	"x", "y", "z", "vx", "vy", "vz", "pitch", "air", "fall", "steer", "drifting",
 	"progress", "throttle", "protect",
@@ -64,6 +70,7 @@ var _last_tick := -1
 var _done := false
 var _best := 0.0
 var _recent := {}
+var _echoes: Echoes
 
 
 func begin(route: Dictionary, count: int, modifiers: int, roster: Array, event_id := "") -> void:
@@ -83,6 +90,7 @@ func begin(route: Dictionary, count: int, modifiers: int, roster: Array, event_i
 	_done = false
 	_best = 0.0
 	_recent.clear()
+	_echoes = Echoes.new() if event == "haunted" else null
 	_raw = PackedByteArray()
 	_slot.clear()
 	players = []
@@ -93,6 +101,7 @@ func begin(route: Dictionary, count: int, modifiers: int, roster: Array, event_i
 		var entry := {
 			"id": int(p.id), "car": str(p.car), "name": str(p.name),
 			"paint": int(p.paint), "style": int(p.get("style", 0)),
+			"distance_m": int(p.get("distance_m", 0)),
 		}
 		if not _valid_entry(entry) or entry.id in _slot:
 			players.clear()
@@ -115,6 +124,7 @@ static func _valid_entry(p: Dictionary) -> bool:
 	if (
 		p.id < 1 or p.id > 29 or not Data.cars.has(p.car) or p.paint < 0
 		or p.paint >= Data.PAINTS.size() or p.style < 0 or p.style > Style.MAX_STYLE
+		or p.get("distance_m", 0) < 0 or p.get("distance_m", 0) > Codec.MAX_DISTANCE
 		or p.name.length() > 64 or p.name.strip_edges().is_empty()
 	):
 		return false
@@ -161,9 +171,12 @@ func capture(frame: Dictionary) -> void:
 		_find_hit(frame.cars, ms, offset - _stride + ROW)
 	_raw.encode_u32(offset, ms)
 	_raw.encode_u16(offset + 4, _horns)
+	Codec.director(_raw, offset + 6, frame.get("director", {}) if mods & Rules.DIRECTOR else {})
 	_horns = 0
 	for s in frame.cars:
 		_write_car(offset + ROW + int(_slot[s.id]) * CAR, s, tick)
+		if final:
+			players[_slot[s.id]].distance_m = clampi(int(s.get("distance_m", 0)), 0, Codec.MAX_DISTANCE)
 	if not replace:
 		frames += 1
 	end_ms = ms
@@ -241,13 +254,7 @@ func _write_car(p: int, s: Dictionary, tick: int) -> void:
 
 
 	_raw[p + 44] = s.get("tune", 0)
-	_raw[p + 45] = s.get("flat", 0)
-	_raw[p + 46] = s.get("lost", 0)
-	_raw[p + 47] = int(s.get("opposite", false))
-	_raw[p + 48] = s.get("job", 0)
-	_raw[p + 49] = s.get("narrow", 0)
-	_raw.encode_u32(p + 50, s.get("meter", 0))
-	_raw.encode_u32(p + 54, s.get("until", 0))
+	Codec.pack(_raw, p, s)
 	_raw.encode_s16(p + 58, roundi(s.get("roll", 0.) * 5000.))
 	_raw.encode_s8(p + 60, roundi(s.get("pull", 0.) * 500.))
 	for i in 3:
@@ -274,9 +281,7 @@ func _write_car(p: int, s: Dictionary, tick: int) -> void:
 
 func _read_car(p: int, id: int) -> Dictionary:
 	var s := {
-		"tune": _raw[p + 44], "flat": _raw[p + 45], "lost": _raw[p + 46],
-		"opposite": bool(_raw[p + 47]), "job": _raw[p + 48], "narrow": _raw[p + 49],
-		"meter": _raw.decode_u32(p + 50), "until": _raw.decode_u32(p + 54),
+		"tune": _raw[p + 44],
 		"roll": _raw.decode_s16(p + 58) / 5000., "pull": _raw.decode_s8(p + 60) / 500.,
 		"heat": _raw[p + 61] * .5, "temp": _raw[p + 62] * .5, "wear": _raw[p + 63] * .5,
 		"slime": _raw[p + 64], "pit": _raw[p + 65], "streak": _raw.decode_u16(p + 66),
@@ -297,6 +302,7 @@ func _read_car(p: int, id: int) -> Dictionary:
 	}
 
 
+	Codec.unpack(_raw, p, s)
 	for i in 2:
 		var start := p + 70 + 10 * i
 		var life := _raw.decode_u16(start)
@@ -345,8 +351,13 @@ func at(time_ms: float) -> Dictionary:
 				s[key] = lerpf(s[key], b[key], weight)
 			s.yaw = lerp_angle(s.yaw, b.yaw, weight)
 			s.roll = lerp_angle(s.roll, b.roll, weight)
+		if _echoes:
+			s.echoes = _echoes.poses(self, i, s, ms)
+		if ms >= end_ms:
+			s.distance_m = players[i].get("distance_m", 0)
 		cars.append(s)
-	return {"event": event, "tick": GREEN_TICK + roundi(ms * 0.06), "time_ms": roundi(ms), "cars": cars}
+	return {"event": event, "tick": GREEN_TICK + roundi(ms * 0.06), "time_ms": roundi(ms), "cars": cars,
+		"director": Codec.read_director(_raw, offset + 6)}
 
 
 func horns_between(from_ms: float, to_ms: float) -> Array[int]:
@@ -372,13 +383,15 @@ func encode() -> PackedByteArray:
 		return PackedByteArray()
 	var bytes := PackedByteArray()
 	bytes.resize(HEADER)
-	bytes.encode_u32(0, MAGIC_7)
+	bytes.encode_u32(0, MAGIC_8)
 	bytes.encode_u32(4, _stamp)
 	bytes.encode_u16(8, frames)
 	bytes[10] = track.id.length()
 	bytes[11] = track.record_id.length()
 	bytes[12] = mods & 255
-	bytes.encode_u32(20, (mods >> 8) | (Events.IDS.find(event) << 24))
+	bytes.encode_u32(20, (mods >> 8) & 0xffffffff)
+	bytes[24] = mods >> 40
+	bytes[25] = Events.IDS.find(event)
 	bytes[13] = laps
 	bytes[14] = players.size()
 	bytes[15] = highlight_id
@@ -387,14 +400,15 @@ func encode() -> PackedByteArray:
 	bytes.append_array(track.record_id.to_ascii_buffer())
 	for p in players:
 		var offset := bytes.size()
-		bytes.resize(offset + 12 + p.name.length() * 4)
+		bytes.resize(offset + PREFIX + p.name.length() * 4)
 		bytes[offset] = p.id
 		bytes[offset + 1] = p.paint
 		bytes[offset + 2] = p.name.length()
 		bytes[offset + 3] = p.car.length()
 		bytes.encode_u64(offset + 4, p.style)
+		bytes.encode_u32(offset + 12, p.get("distance_m", 0))
 		for j in p.name.length():
-			bytes.encode_u32(offset + 12 + j * 4, p.name.unicode_at(j))
+			bytes.encode_u32(offset + PREFIX + j * 4, p.name.unicode_at(j))
 		bytes.append_array(p.car.to_ascii_buffer())
 	bytes.append_array(_raw.slice(0, _stride * frames))
 	bytes.append_array(_checksum(bytes))
@@ -408,20 +422,28 @@ func decode(bytes: PackedByteArray) -> bool:
 		return false
 	var limit := bytes.size() - DIGEST
 	var magic := bytes.decode_u32(0)
-	if magic not in [MAGIC, MAGIC_6, MAGIC_7] or _checksum(bytes.slice(0, limit)) != bytes.slice(limit):
+	if magic not in [MAGIC, MAGIC_6, MAGIC_7, MAGIC_8] or _checksum(bytes.slice(0, limit)) != bytes.slice(limit):
 		return false
 	var stamp := bytes.decode_u32(4)
 	var rows := bytes.decode_u16(8)
-	var header := 20 if magic == MAGIC else (21 if magic == MAGIC_6 else HEADER)
-	var car_bytes := CAR if magic == MAGIC_7 else OLD_CAR
-	var prefix := 12 if magic == MAGIC_7 else 8
+	var current := magic == MAGIC_8
+	var modern := current or magic == MAGIC_7
+	var header := HEADER if current else (24 if modern else (21 if magic == MAGIC_6 else 20))
+	var car_bytes := CAR if modern else OLD_CAR
+	var row_bytes := ROW if current else OLD_ROW
+	var prefix := PREFIX if current else (12 if modern else 8)
 	var event_id := ""
 	var flags := bytes[12] if magic == MAGIC else bytes[12] | (bytes[20] << 8)
-	if magic == MAGIC_7:
-		if bytes[23] >= Events.IDS.size():
+	if modern:
+		var index := bytes[25] if current else bytes[23]
+		if index >= (Events.IDS.size() if current else 12):
 			return false
-		event_id = Events.IDS[bytes[23]]
+		event_id = Events.IDS[index]
 		flags |= (bytes.decode_u16(21) << 16)
+		if current:
+			flags |= bytes.decode_u16(23) << 32
+		elif flags >= 1 << 28:
+			return false
 		if not Rules.valid_mods(flags) or flags & Events.blocked(event_id):
 			return false
 	var count := bytes[13]
@@ -430,7 +452,7 @@ func decode(bytes: PackedByteArray) -> bool:
 	var marker := bytes.decode_s32(16)
 	if rows < 2 or rows > MAX_FRAMES or count < 1 or count > 5 or size < 1 or size > 10:
 		return false
-	var stride := ROW + car_bytes * size
+	var stride := row_bytes + car_bytes * size
 	var payload := limit - stride * rows
 	var offset := header + bytes[10] + bytes[11]
 	if offset > payload:
@@ -448,6 +470,10 @@ func decode(bytes: PackedByteArray) -> bool:
 		layout = Legacy.record_id(route)
 		if layout.is_empty():
 			return false
+	if magic == MAGIC_7:
+		layout = Legacy.record_id_7(route)
+		if layout.is_empty():
+			return false
 	if bytes.slice(header + bytes[10], offset) != layout.to_ascii_buffer():
 		return false
 	var roster: Array[Dictionary] = []
@@ -461,7 +487,8 @@ func decode(bytes: PackedByteArray) -> bool:
 		if chars > 64 or end > payload:
 			return false
 		var p := {
-			"id": bytes[offset], "paint": bytes[offset + 1], "style": bytes.decode_u64(offset + 4) if magic == MAGIC_7 else bytes.decode_u32(offset + 4),
+			"id": bytes[offset], "paint": bytes[offset + 1], "style": bytes.decode_u64(offset + 4) if modern else bytes.decode_u32(offset + 4),
+			"distance_m": bytes.decode_u32(offset + 12) if current else 0,
 			"car": bytes.slice(end - length, end).get_string_from_ascii(), "name": "",
 		}
 		for j in chars:
@@ -469,7 +496,9 @@ func decode(bytes: PackedByteArray) -> bool:
 			if not _printable(code):
 				return false
 			p.name += String.chr(code)
-		if p.id in seen or p.car.length() != length or not _valid_entry(p) or (magic != MAGIC_7 and p.style >= (1 << 30)):
+		if p.id in seen or p.car.length() != length or not _valid_entry(p):
+			return false
+		if not current and p.style >= (1 << (52 if modern else 30)):
 			return false
 		roster.append(p)
 		seen[p.id] = true
@@ -477,24 +506,27 @@ func decode(bytes: PackedByteArray) -> bool:
 	if payload != offset or (focus == 0) != (marker == -1) or (focus != 0 and focus not in seen):
 		return false
 	_build_corridor(route)
-	if not _valid_rows(bytes, payload, rows, stride, size, count, marker, flags, car_bytes, Events.platform(event_id)):
+	if not _valid_rows(bytes, payload, rows, stride, size, count, marker, flags, car_bytes, row_bytes, event_id):
 		return false
 	# Commit only after the complete payload has passed validation.
 	begin(route, count, flags, roster, event_id)
-	if car_bytes == CAR:
+	if current:
 		_raw = bytes.slice(payload, limit)
 	else:
-		# Widen validated SDR1/SDR2 bounded records once, leaving new fields zero.
+		# Normalize legacy rows to the current layout only after all bounds
+		# and the appropriate version-specific catalog hash have passed.
 		_raw.resize(_stride * rows)
 		_raw.fill(0)
 		for i in rows:
 			var source := payload + i * stride
 			var target := i * _stride
-			for j in ROW:
+			for j in OLD_ROW:
 				_raw[target + j] = bytes[source + j]
 			for k in size:
-				for j in OLD_CAR:
-					_raw[target + ROW + k * CAR + j] = bytes[source + ROW + k * OLD_CAR + j]
+				var car_start := target + ROW + k * CAR
+				for j in car_bytes:
+					_raw[car_start + j] = bytes[source + OLD_ROW + k * car_bytes + j]
+				Codec.upgrade(_raw, car_start)
 	frames = rows
 	start_ms = _raw.decode_u32(0)
 	end_ms = _raw.decode_u32((frames - 1) * _stride)
@@ -512,6 +544,11 @@ static func _build_corridor(route: Dictionary) -> void:
 	if _corridor_id == route.record_id:
 		return
 	_corridor_id = route.record_id
+	# Several master routes crest above the old 200 m limit. Use only
+	# trusted track heights, with room for a launch or a midair impact.
+	_ceiling = 10000
+	for height: float in route.heights:
+		_ceiling = maxi(_ceiling, ceili((height + 32.0) * 50.0))
 	_corridor.resize(SIDE * SIDE)
 	_corridor.fill(0)
 	_flight_bounds = Rect2(route.path[0], Vector2.ZERO)
@@ -543,8 +580,10 @@ static func _build_corridor(route: Dictionary) -> void:
 
 
 static func _valid_rows(
-	bytes: PackedByteArray, start: int, rows: int, stride: int, size: int, count: int, marker: int, flags: int, car_bytes: int, platform: bool
+	bytes: PackedByteArray, start: int, rows: int, stride: int, size: int, count: int, marker: int,
+	flags: int, car_bytes: int, row_bytes: int, event_id: String
 ) -> bool:
+	var platform := Events.platform(event_id)
 	var previous := -1
 	var found := marker == -1
 	var last_reset := PackedInt32Array()
@@ -555,6 +594,8 @@ static func _valid_rows(
 		var ms := bytes.decode_u32(offset)
 		if ms <= previous or ms > count * 360000 or bytes.decode_u16(offset + 4) >= (1 << size):
 			return false
+		if row_bytes == ROW and not Codec.valid_director(bytes, offset + 6, flags, ms):
+			return false
 		var elapsed := ms - previous
 		if i > 0 and elapsed < (15 if i == rows - 1 else 99):
 			return false
@@ -563,11 +604,9 @@ static func _valid_rows(
 			found = true
 		var places := 0
 		for j in size:
-			var p := offset + ROW + j * car_bytes
+			var p := offset + row_bytes + j * car_bytes
 			if car_bytes == CAR and (
-				bytes[p + 44] > 53 or bytes[p + 45] > 4 or bytes[p + 46] > 4
-				or bytes[p + 47] > 1 or bytes[p + 48] > 20 or bytes[p + 49] > 4
-				or bytes.decode_u32(p + 50) > MAX_DURATION_MS or bytes.decode_u32(p + 54) > 2147483647
+				bytes[p + 44] > 53 or bytes[p + 46] > 4 or not Codec.valid(bytes, p, row_bytes == OLD_ROW)
 				or absi(bytes.decode_s16(p + 58)) > 31416 or absi(bytes.decode_s8(p + 60)) > 90
 				or bytes[p + 61] > 200 or bytes[p + 62] > 200 or bytes[p + 63] > 200
 				or bytes[p + 64] > 150 or bytes[p + 65] > 120 or bytes[p + 68] > 150 or bytes[p + 69] > 90
@@ -576,6 +615,11 @@ static func _valid_rows(
 				or bytes[p + 88] == 128 or bytes[p + 89] == 128
 			):
 				return false
+			if event_id == "sabotage":
+				var gate := bytes[p + 45] >> 3
+				var lane := bytes.decode_u32(p + 50) & Codec.METER
+				if gate >= 8 or lane > 2 or (gate == 0) != (lane == 0):
+					return false
 			var place := bytes[p + 27]
 			var finish := bytes.decode_s32(p + 30)
 			var air := bytes.decode_u16(p + 16)
@@ -590,7 +634,7 @@ static func _valid_rows(
 			if (
 				place < 1 or place > size or places & (1 << place)
 				or bytes[p + 21] == 128 or bytes[p + 42] == 128 or bytes[p + 23] > (247 if flags & Rules.EXPLOSIVE_HORN else 7)
-				or bytes[p + 43] > 125 or absi(y) > 10000
+				or bytes[p + 43] > 125 or y < -10000 or y > _ceiling
 				or vx * vx + vz * vz > 25600 * 25600
 				or absi(bytes.decode_s16(p + 12)) > 31416 or absi(bytes.decode_s16(p + 14)) > 31416
 				or bytes[p + 24] < 1 or bytes[p + 24] > count
@@ -612,7 +656,13 @@ static func _valid_rows(
 			var prior := p - stride
 			var was_done := bytes.decode_s32(prior + 30)
 			var recovered := resets - bytes.decode_u16(prior + 28)
-			if was_done != 0 and (finish != was_done or recovered != 0):
+			if event_id == "haunted" and bytes[p + 24] < bytes[prior + 24]:
+				return false
+			var team_result := was_done > 0 and (
+				(event_id == "chained" and finish >= was_done)
+				or (event_id in ["chained", "boss"] and finish == -1)
+			)
+			if was_done != 0 and ((finish != was_done and not team_result) or recovered != 0):
 				return false
 			if recovered != 0:
 				if recovered < 0 or recovered > 1 + elapsed / 1000 or ms - last_reset[j] < 750:

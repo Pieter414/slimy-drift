@@ -51,7 +51,9 @@ func _layout() -> void:
 	var touch := Profile.has_touch_controls()
 	var bounds := Layout.touch_bounds(size, safe, Profile.mobile_control, Profile.touch_inset)
 	var bottom := bounds[0].end.y if touch else size.y - safe.w - 8
-	if _race.get_node("%HUD").shared:
+	# Classic races use the same bottom row for reactions as crews use
+	# for directions. Free drive has neither.
+	if not _race.get_node("%HUD").practice:
 		bottom -= 64 if touch else 54
 	_status.size = Vector2(minf(272, bounds[1].position.x - bounds[0].end.x - 20) if touch else 236, 58 if touch else 34)
 	_status.position = Vector2((size.x - _status.size.x) * 0.5, bottom - _status.size.y).round()

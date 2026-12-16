@@ -57,7 +57,7 @@ func _run() -> void:
 
 
 func _catalog() -> void:
-	_check(Data.tracks.size() == 28 and Data.cars.size() == 40, "all circuits and garage models")
+	_check(Data.tracks.size() == 40 and Data.cars.size() == 60, "all circuits and garage models")
 	var titles: Array[String] = []
 	for id in Data.tracks:
 		var song: String = root.get_node("Sound").track_title(id)
@@ -107,7 +107,11 @@ func _crowd(race: Node) -> void:
 	for id in pins:
 		_check(hud._labels[id].position == pins[id], "no reshuffle when overtaken")
 	_check(hud._order._order[0] == 10 and hud._order._order[9] == 1, "position list changes")
-	_check(hud._map.get_child_count() == 11, "nine markers and no name chips")
+	var map: Node2D = hud._map
+	_check(map._dots.size() == Crew.MAX_CARS - 1 and not map._dots.has(1), "one marker per rival")
+	_check(not map._mark.visible, "no private bounty hint in a circuit race")
+	for item in map.get_children():
+		_check(item in [map._target, map._arrow, map._mark] or item in map._dots.values(), "no minimap name chips")
 	for s in sim.cars:
 		s.place = s.id
 

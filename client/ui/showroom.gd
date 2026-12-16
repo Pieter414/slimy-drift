@@ -202,7 +202,7 @@ func _preview_tyres(style: int) -> void:
 	var strip := PlaneMesh.new()
 	strip.size = Vector2(.22, 1.12)
 	strip.material = material
-	for i in (1 if _car._spec.id == "peel" else 2):
+	for i in (1 if _car._spec.id in ["peel", "becak"] else 2):
 		var mark := MeshInstance3D.new()
 		mark.mesh = strip
 		var wheel := _car._spec.rear_wheel(i)

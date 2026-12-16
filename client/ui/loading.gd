@@ -19,6 +19,15 @@ const TIPS := [
 	"Each car has its own horn. Try them in the Garage.",
 	"A heavy car can shove a lighter rival off the road.",
 	"Brake before the corner. On ice, lifting off barely slows you.",
+	"Trust Fall swaps your jobs every 15 seconds. Let go before the countdown hits zero.",
+	"A red jump sign means your suspension is about to meet the scenery.",
+	"Fuel low? Stop on mint beside a ring. Hold the handbrake for two seconds.",
+	"The horn is a rescue tool with Tow Rescue on. Honk again to let go.",
+	"There are no guardrails. That complaint has been forwarded to the ocean.",
+	"Try a different answer to a crash in Replay Studio’s What If?",
+	"Your co-driver wants you to know that the cliff was not a shortcut.",
+	"Lost the steering? In a shared car, check which buttons have your color.",
+	"Open the Field Guide to see a rule in motion before you choose it.",
 ]
 var _image: Texture2D
 var _booting := false
@@ -49,12 +58,13 @@ func _ready() -> void:
 	hide()
 
 
-func warm_menu() -> void:
+func warm_menu(caption := "") -> void:
 	# Keep the launch art over the first renders of the garage's SubViewport.
 	# A cold mobile renderer can otherwise show the menu with an empty stand.
 	if DisplayServer.get_name() == "headless":
 		return
 	_booting = true
+	_stage = caption
 	show()
 	for i in 3:
 		await get_tree().process_frame
@@ -112,6 +122,8 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("241b48"))
 		var span := Vector2.ONE * minf(size.x, size.y)
 		draw_texture_rect(BOOT, Rect2((size - span) * 0.5, span), false)
+		if not _stage.is_empty():
+			_text(_stage, size.y * .91, 25, UI.HONEY)
 		return
 	if not _image:
 		return

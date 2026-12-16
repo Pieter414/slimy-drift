@@ -2,7 +2,7 @@ extends Control
 ## Replay tools live in the corner of the image. The two aspect guides
 ## match the camera's vertical field of view and the export target.
 const UI := preload("res://client/ui/widgets.gd")
-const TABS := ["Fly", "Path", "Photo", "Save"]
+const TABS := ["Fly", "Path", "Photo", "Save", "Hits"]
 const TOOLS := [
 	[
 		[["fly", "Fly free"], ["aim", "Aim at car"]],
@@ -25,8 +25,27 @@ const TOOLS := [
 		[["format", "16:9"], ["png", "Save PNG"]],
 		[["length", "5 sec"], ["avi", "Export AVI"]],
 		[["preview", "Crash reel"], ["reel", "Reel to AVI"]],
+		[["sound", "Audio on"], ["short", "Auto vertical clip"]],
+	],
+	[
+		[["prior_hit", "‹ Hit"], ["data", "Show data"], ["next_hit", "Hit ›"]],
+		[["cut", "Watch cut"], ["what_if", "What If?"]],
+		[["compare", "Compare"], ["other", "Other car ›"]],
+		[["card", "Save highlight card"]],
 	],
 ]
+const HELP := {
+	"prior_hit": "Jump to the previous crash, roll or fall.",
+	"next_hit": "Jump to the next crash, roll or fall.",
+	"data": "Show impact direction, relative speed and the recorded strength of this hit.",
+	"cut": "Replay this moment in slow motion with a moving camera.",
+	"what_if": "Take control five seconds before this moment. Practice only. The original race stays saved.",
+	"compare": "Follow a second driver alongside the current camera. Photos and videos can use both views.",
+	"other": "Choose the second driver. Use the bottom arrows to switch the main driver.",
+	"card": "Save a PNG with car, circuit and stats for this moment. Driver names stay private.",
+	"short": "Automatically edit a portrait video from crashes, big jumps or a close finish.",
+	"sound": "Add game sounds to exported videos. Voice chat is never included.",
+}
 var _director: Control
 var _box := PanelContainer.new()
 var _tabs := UI.row(4)
@@ -39,6 +58,7 @@ var _status := PanelContainer.new()
 var _frames := UI.label("", 19, true)
 var _cancel: Button
 var _portrait := false
+var _split := false
 
 
 func prepare(director: Control) -> void:
@@ -101,6 +121,7 @@ func _select(index: int) -> void:
 		for item in row:
 			var b := _button(item[1], _act.bind(item[0]))
 			b.name = item[0]
+			b.tooltip_text = HELP.get(item[0], "")
 			_buttons[item[0]] = b
 			line.add_child(UI.expand(b))
 	_refresh()
@@ -144,7 +165,7 @@ func _saving(progress: bool) -> void:
 
 
 func _draw() -> void:
-	if not visible or _status.visible:
+	if not visible or _status.visible or _split:
 		return
 	var ratio := 9. / 16. if _portrait else 16. / 9.
 	var mask := Color(.035, .023, .11, .82)

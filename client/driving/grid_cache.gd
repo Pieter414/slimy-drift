@@ -8,6 +8,8 @@ const SETTLE_SECONDS := .25
 const CHECK_SECONDS := .08
 
 var candidate: Callable
+var compact := false
+var _pressure := false
 var _selection := ""
 var _stable := 0.
 var _next_check := 0.
@@ -28,6 +30,10 @@ static func path_for(id: String, reverse: bool, paired: bool) -> String:
 
 func _ready() -> void:
 	_models = Data.cars.keys()
+	if compact:
+		# Solo loads know the roster. Don’t preload a sixty-car collection
+		# on a phone or in the single-thread browser build.
+		_models.resize(4)
 
 
 func _input(event: InputEvent) -> void:
@@ -38,7 +44,7 @@ func _input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_drain()
-	if not candidate.is_valid():
+	if _pressure or not candidate.is_valid():
 		return
 	_next_check -= delta
 	_pause_meshes -= delta
@@ -105,6 +111,18 @@ func take(path: String) -> PackedScene:
 	_packed = null
 	_completed = ""
 	return result
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_OS_MEMORY_WARNING:
+		return
+	# Stop speculative work for the session. An in-flight worker still
+	# drains normally and explicit Ready preparation remains available.
+	_pressure = true
+	_packed = null
+	_completed = ""
+	Data.trim_derived()
+	Vehicle.release_except([])
 
 
 func _exit_tree() -> void:

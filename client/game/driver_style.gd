@@ -1,8 +1,10 @@
 extends RefCounted
-## 52 bits stay exactly representable across Web, JSON and the room server.
-## The old low 30 bits keep every valid v5/v6 choice. Horn indices 25–31
-## used to be reserved, so new horn codes start at 32.
-const MAX_STYLE := (1 << 52) - 1
+## JSON numbers carry integers up to 2^53−1 exactly. Keep every v5–7 style
+## (including reserved horn codes) intact. Bit 52 switches the horn field
+## to a second bank starting immediately after the last v7 model.
+const MAX_STYLE := (1 << 53) - 1
+const HORN_BANK := 1 << 52
+const SECOND_BANK_START := 41
 const STICKER_BITS := (3 << 10) | (31 << 47)
 const FIELDS := {
 	"hat": [0, 7], "face": [3, 3], "glasses": [5, 3],
@@ -30,6 +32,8 @@ const HORNS := [
 	"rsr", "bull", "soup", "brick", "peel", "cart", "bus", "fork", "sundae", "chair",
 	"civic", "rotary", "rally", "evo", "bug", "firenza", "banso", "safari",
 	"bajaj", "medic", "loo", "fridge", "trans", "metro", "angkot", "flint",
+	"avanzo", "xania", "innoy", "paje", "fort", "brio", "panther", "oleng", "odong", "becak",
+	"cyber", "egg", "rice", "rover", "fit", "plow", "digger", "carpet", "coffin", "desk",
 ]
 const CHOICES := {
 	"hat": ["Original", "Pit cap", "Sailor", "Cowboy", "Hard hat", "Chef", "Orbit", "Crown"],
@@ -58,8 +62,11 @@ static func read(style: int, slot: String) -> int:
 		return 0
 	var field: Array = FIELDS[slot]
 	var index: int = (style >> field[0]) & field[1]
-	if slot == "horn" and index > 24:
-		index = index - 7 if index >= 32 else 0
+	if slot == "horn":
+		if style & HORN_BANK:
+			index += SECOND_BANK_START
+		elif index > 24:
+			index = index - 7 if index >= 32 and index <= 47 else 0
 	# Reserved number and horn values render as stock.
 	return index if index < count(slot) else 0
 
@@ -68,8 +75,13 @@ static func replace(style: int, slot: String, index: int) -> int:
 	var field: Array = FIELDS[slot]
 	if index < 0 or index >= count(slot):
 		index = 0
-	if slot == "horn" and index > 24:
-		index += 7
+	if slot == "horn":
+		style &= ~HORN_BANK
+		if index >= SECOND_BANK_START:
+			style |= HORN_BANK
+			index -= SECOND_BANK_START
+		elif index > 24:
+			index += 7
 	return (style & MAX_STYLE & ~(field[1] << field[0])) | (index << field[0])
 
 

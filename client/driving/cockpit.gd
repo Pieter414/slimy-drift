@@ -1,7 +1,10 @@
 extends Control
 ## Instruments belong to one viewing lens. Split-screen and the mirror can
-## keep drawing the exact same car from the outside. Only the wheel and
-## gauge needles move, so holding a steering input reuses all the artwork.
+## keep drawing the exact same car from the outside. Reuse dashboard artwork
+## between gear changes. The wheel and gauge needles move by transform.
+const Vehicle := preload("res://client/vehicles/vehicle.gd")
+const Companion := preload("res://client/driving/dashboard_companion.gd")
+const FILM := preload("res://client/driving/windscreen.gdshader")
 const NIGHT := Color("131530")
 const DASH := Color("272343")
 const EDGE := Color("464468")
@@ -12,6 +15,65 @@ var _wheel := Wheel.new()
 var _speed := Needle.new()
 var _temperature := Needle.new()
 var _paint := Color.WHITE
+var _readout := Readout.new()
+var _friend := Companion.new()
+var _glass := ColorRect.new()
+var _film := ShaderMaterial.new()
+var _space := true
+
+
+class Readout extends Node2D:
+	var gear := 0
+	var rpm := 0
+	var lights := Vector3.ZERO
+	var warning := false
+
+	func sync(next: int, count: int, signals: Vector3, damage: bool) -> void:
+		if gear == next and rpm == count and lights == signals and warning == damage:
+			return
+		gear = next
+		rpm = count
+		lights = signals
+		warning = damage
+		queue_redraw()
+
+	func _draw() -> void:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-158., 50.), Vector2(-114., 1.), Vector2(-31., 1.),
+			Vector2(-19., -16.), Vector2(19., -16.), Vector2(31., 1.),
+			Vector2(114., 1.), Vector2(158., 50.), Vector2(0., 72.)
+		]), EDGE)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-151., 48.), Vector2(-112., 4.), Vector2(-31., 4.),
+			Vector2(-18., -13.), Vector2(18., -13.), Vector2(31., 4.),
+			Vector2(112., 4.), Vector2(151., 48.), Vector2(0., 67.)
+		]), NIGHT)
+		draw_circle(Vector2(0., 10.), 21., LIME if rpm < 7 else DANGER, true, -1., true)
+		draw_circle(Vector2(0., 10.), 18., NIGHT, true, -1., true)
+		draw_string(ThemeDB.fallback_font, Vector2(-17., 18.), "R" if gear < 0 else str(gear),
+			HORIZONTAL_ALIGNMENT_CENTER, 34., 25, Color.WHITE)
+		for side in [-1., 1.]:
+			var blink := lights.y if side < 0 else lights.z
+			var col := Color("ffb85b") if blink else EDGE
+			var a := Vector2(100.*side, 26.)
+			draw_line(a, a + Vector2(-14.*side, 0.), col, 4., true)
+			for sign_y in [-1., 1.]:
+				draw_line(a, a + Vector2(-7.*side, sign_y * 7.), col, 4., true)
+			for i in 7:
+				var led := Color("ffc755") if i == 5 else DANGER if i == 6 else LIME
+				var bar := Vector2(side * (81. - 7.8*i), 14.)
+				draw_line(bar, bar + Vector2(-side * 2., 12.), led if i < rpm else EDGE, 5., true)
+		if lights.x:
+			var lamp := Vector2(-113., 36.)
+			var tint := Color("79cbff")
+			draw_arc(lamp, 6., -PI/2., PI/2., 8, tint, 2.3, true)
+			draw_line(lamp - Vector2(1., 6.), lamp + Vector2(-1., 6.), tint, 2.3, true)
+			for i in 3:
+				var ray := lamp + Vector2(-4., -4. + i*4.)
+				draw_line(ray, ray + Vector2(-6., 2.), tint, 1.5, true)
+		if warning:
+			draw_circle(Vector2(113., 36.), 8., DANGER, true, -1., true)
+			draw_string(ThemeDB.fallback_font, Vector2(105., 41.), "!", HORIZONTAL_ALIGNMENT_CENTER, 16., 15, NIGHT)
 
 
 class Wheel extends Node2D:
@@ -52,6 +114,16 @@ func _ready() -> void:
 	name = "Instruments"
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_glass.name = "Windscreen"
+	_glass.mouse_filter = MOUSE_FILTER_IGNORE
+	_glass.show_behind_parent = true
+	_film.shader = FILM
+	_glass.material = _film
+	_glass.hide()
+	add_child(_glass)
+	_glass.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(_readout)
+	add_child(_friend)
 	add_child(_wheel)
 	add_child(_speed)
 	add_child(_temperature)
@@ -64,11 +136,38 @@ func _layout() -> void:
 	_wheel.scale = Vector2.ONE * unit
 	_speed.scale = _wheel.scale
 	_temperature.scale = _wheel.scale
+	_readout.scale = _wheel.scale
+	_friend.scale = _wheel.scale
 	var foot := Vector2(size.x * .5, size.y)
 	_wheel.position = foot - Vector2(0., 4.) * unit
 	_speed.position = foot + Vector2(-182., -45.) * unit
 	_temperature.position = foot + Vector2(182., -45.) * unit
+	_readout.position = foot + Vector2(0., -161.) * unit
+	_friend.position = foot + Vector2(289., -99.) * unit
+	_space = size.x >= 682. * unit
 	queue_redraw()
+
+
+func hit(power: float, side: float) -> void:
+	if _friend.visible:
+		_friend.hit(power, side)
+
+
+func feedback(state: Dictionary, vehicle: Vehicle, speed: float, dt: float, snap: bool) -> void:
+	var view := vehicle.driver_view
+	var spec := vehicle.car_spec()
+	_glass.visible = view.windshield != Vector4.ZERO
+	if _glass.visible:
+		_film.set_shader_parameter("windshield", view.windshield)
+	var gear := int(state.get("tune", 0)) % 6
+	if gear == 0:
+		gear = Sound.gear_for(speed, spec.id)
+	var backwards: bool = state.vx * sin(state.yaw) + state.vz * cos(state.yaw) > .6
+	var rpm := floori(Sound.rev_fraction(speed, spec.id, gear) * 7.51)
+	_readout.sync(-1 if backwards else gear, rpm, view.lights, view.burst or view.corner != 0)
+	_friend.visible = _space and Profile.effects
+	if _friend.visible:
+		_friend.update(spec, state, speed, dt, snap)
 
 
 func update(steer: float, speed: float, temperature: float, paint: Color) -> void:

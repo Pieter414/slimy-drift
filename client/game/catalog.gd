@@ -3,6 +3,9 @@ extends RefCounted
 const Blueprint := preload("res://client/game/blueprint.gd")
 const TwoWay := preload("res://client/game/two_way.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
+const Crossing := preload("res://client/driving/crossing.gd")
+const Surface := preload("res://client/driving/surface.gd")
+const Tunnels := preload("res://client/world/tunnels.gd")
 const PAINTS := [
 	Color("2487f3"), Color("ffdc42"), Color("ef4358"), Color("15ce9d"),
 	Color("ff8038"), Color("9c65ef"), Color("fff5e2"), Color("ff70af"), Color("b3e640"),
@@ -22,6 +25,13 @@ const TYPES := {
 	"medic": "Paramedic van", "loo": "Porcelain throne", "fridge": "Double freezer",
 	"trans": "City BRT", "metro": "Low-floor bus", "angkot": "Angkot",
 	"flint": "Stone Age cart",
+	"avanzo": "Weekend MPV", "xania": "Mini MPV", "innoy": "Touring MPV",
+	"paje": "Dakar SUV", "fort": "Street SUV", "brio": "Pocket hatch",
+	"panther": "Diesel wagon", "oleng": "Cargo truck", "odong": "Toy train",
+	"becak": "Cycle rickshaw", "cyber": "Electric pickup", "egg": "Hypercar",
+	"rice": "Limousine", "rover": "Expedition 4x4", "fit": "Sport compact",
+	"plow": "Tractor", "digger": "Excavator", "carpet": "Flying rug",
+	"coffin": "Spooky sleeper", "desk": "Workstation",
 }
 const ROUTES := {
 	"tide": "Harbor bends", "mesa": "Canyon esses", "grove": "Alpine hairpins",
@@ -35,6 +45,10 @@ const ROUTES := {
 	"airport": "Runway traffic", "wall": "Mountain battlements", "build": "Skyscraper cranes",
 	"bedroom": "Giant toybox", "orbit": "Space station", "stone": "Mammoth valley",
 	"dino": "Prehistoric jungle",
+	"puncak": "Misty tea gardens", "banjir": "Flooded boulevards", "kelok": "Stacked bridges",
+	"pasar": "Night market", "bromo": "Sea of sand", "mudik": "Holiday traffic",
+	"bolivia": "Clifftop ledges", "venice": "Grand canal", "antarctic": "Breaking ice",
+	"volcano": "Magma chamber", "grocery": "Giant shopping aisles", "stomach": "Twisting tunnels",
 }
 static var _custom := {} # Bounded independently of the shipped routes.
 static var _paired := {}
@@ -87,6 +101,17 @@ static func two_way(id: String, reverse := false) -> Dictionary:
 	return _paired[id][int(reverse)]
 
 
+static func trim_derived() -> void:
+	_custom.clear()
+	_paired.clear()
+
+
+## Keep SD8's complete blueprint on the wire and in Tape, but only a bounded
+## identifier in ghost paths, replay filenames and record keys.
+static func storage_key(id: String) -> String:
+	return "ws8_" + id.sha256_text().left(32) if id.begins_with("SD8") else id
+
+
 static func valid_route(id: Variant) -> bool:
 	return id is String and (id in tracks or not route(id).is_empty())
 
@@ -133,6 +158,9 @@ static func _prepare(track: Dictionary) -> void:
 		for i in range(int(track.ramp_starts[k]), end):
 			road_accel[i] = 0.0
 	track.path = path
+	track.patches = Surface.prepare(track)
+	track.incident_spans = Crossing.prepare(track)
+	track.tunnels = Tunnels.prepare(track)
 	track.heights = heights
 	track.slopes = slopes
 	track.road_accel = road_accel
@@ -140,7 +168,7 @@ static func _prepare(track: Dictionary) -> void:
 	# Separate records when the rules, course or playable engines change.
 	var layout := [track.points, track.half_width, track.ramp_starts, track.ramps, track.landings,
 		track.get("hazards", []), track.get("shortcuts", []), cars]
-	track.record_id = "%s_ice7_%08x" % [track.id, hash(layout)]
+	track.record_id = "%s_ice8_%08x" % [storage_key(track.id), hash(layout)]
 
 
 static func _definitions(kind: String) -> Array:

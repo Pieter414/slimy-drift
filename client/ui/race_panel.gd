@@ -8,6 +8,7 @@ signal play_replay(highlight: bool)
 signal save_replay
 signal replay_case(at_ms: int, subject: int)
 
+const CupPlan := preload("res://client/game/cup_plan.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const Ceremony := preload("res://client/ui/ceremony.gd")
 const Court := preload("res://client/ui/crash_court.gd")
@@ -113,6 +114,8 @@ func _seat_role(seat: Dictionary) -> String:
 		return "Blind driver · all controls" if seat.id == seat.team else "Navigator · call turns"
 	if GameSession.options.get("event") == "relay":
 		return "Driving now" if seat.id == GameSession.relay_driver() else "Waiting for baton"
+	if GameSession.options.get("event") == "double":
+		return Crew.axle_label(Crew.axle_mask(GameSession.players, seat.id))
 	var mask := Crew.effective(GameSession.players, seat.id)
 	return "All controls" if mask == Crew.ALL else Crew.label(mask)
 
@@ -172,6 +175,10 @@ func results(
 		var podium := Ceremony.new()
 		podium.populate(extras.claims, me.id)
 		_add_page("Podium & bill", podium)
+	if extras.get("report", {}):
+		var report := preload("res://client/ui/friendship_report.gd").new()
+		report.populate(extras.report)
+		_add_page("Friendship", report)
 	if online and not GameSession.court.is_empty() and extras.has("case_available"):
 		var court := Court.new()
 		court.setup(roster, extras.case_available)
@@ -190,6 +197,9 @@ func results(
 		_tabs_row.add_theme_constant_override("separation", 6)
 		for tab in _tabs_row.get_children():
 			tab.add_theme_font_size_override("font_size", 16)
+			if _tabs_row.get_child_count() >= 7:
+				tab.text = tab.text.replace("Grand Prix", "GP").replace("Podium & bill", "Podium").replace("Crash Court", "Court")
+				tab.add_theme_font_size_override("font_size", 15)
 	var height := maxf(300. if extras.has("claims") else 0., board.get_combined_minimum_size().y)
 	if _pages.size() > 1:
 		height = maxf(height, 85.0 * ceili(maxi(awards.size(), unlocked.size()) / 2.0))
@@ -240,6 +250,8 @@ func _results_header(title: String, me: Dictionary, rows: Array[Dictionary], neu
 		summary = bumps + "   ·   " + points
 		if me.recoveries:
 			summary += "   ·   %d %s" % [me.recoveries, "recovery" if me.recoveries == 1 else "recoveries"]
+	if neutral and _online and GameSession.prediction.get("settled", false):
+		summary += "   ·   Prediction  %d pts" % GameSession.prediction.points
 	var heading := UI.row(14)
 	_column.add_child(heading)
 	var headline := UI.label(title, 34, true)
@@ -281,6 +293,8 @@ func _footer(extras: Dictionary, gp: bool, final: bool, finish_ms: int) -> void:
 		hints.append("Lap verified! Return to Workshop to share." if finish_ms > 0 else "Finish one lap to share this layout.")
 	elif extras.has("ghost"):
 		hints.append(_comparison(extras.ghost, finish_ms))
+	elif gp and extras.cup.get("bracket", {}):
+		hints.append(CupPlan.status(extras.cup))
 	elif gp and extras.cup.get("team_scores", []).size() == 2:
 		var scores: Array = extras.cup.team_scores
 		var top := "Tie" if scores[0] == scores[1] else ("Mint" if scores[0] > scores[1] else "Cherry")

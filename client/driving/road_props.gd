@@ -23,7 +23,7 @@ var _count: int
 
 func setup(mods: int, players: Array, track: Dictionary, circuit: Node3D, surface: Surface) -> void:
 	_ground = surface
-	if mods & Rules.DAMAGE_MASK:
+	if mods & Rules.PADS:
 		_meshes[1] = _bumper()
 		if track.has("points"):
 			_service_pads(RoadPath.new(track))

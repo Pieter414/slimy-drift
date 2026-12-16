@@ -64,7 +64,7 @@ func TestDirectoryFollowsCourseChanges(t *testing.T) {
 func TestAtomicPresetAndSocialDecode(t *testing.T) {
 	_, r, _ := lobbyPlayers(t, 2)
 	readyAll(r)
-	cmd, reason := decode([]byte(`{"v":7,"type":"preset","mode":"guided","adaptive":false,"track":"port","laps":4,"mods":0,"rounds":3,"schedule":["port","tide","port"],"bots":2,"swap":false,"level":1,"event":"potato","revision":1}`))
+	cmd, reason := decode([]byte(`{"v":8,"type":"preset","mode":"guided","adaptive":false,"track":"port","laps":4,"mods":0,"rounds":3,"schedule":["port","tide","port"],"bots":2,"swap":false,"level":1,"event":"potato","revision":1}`))
 	if reason != "" {
 		t.Fatal(reason)
 	}
@@ -87,7 +87,7 @@ func TestAtomicPresetAndSocialDecode(t *testing.T) {
 	if why := r.action(r.seats[0], cmd); why != "settings_changed" {
 		t.Fatal("stale preset overwrote host", why)
 	}
-	for _, bad := range []string{`{"v":7,"type":"listing"}`, `{"v":7,"type":"preset","revision":0}`, `{"v":7,"type":"rooms","listed":true}`, `{"v":7,"type":"react","cue":"custom text"}`, `{"v":7,"type":"react","cue":"nice","seq":2}`} {
+	for _, bad := range []string{`{"v":8,"type":"listing"}`, `{"v":8,"type":"preset","revision":0}`, `{"v":8,"type":"rooms","listed":true}`, `{"v":8,"type":"react","cue":"custom text"}`, `{"v":8,"type":"react","cue":"nice","seq":2}`} {
 		if _, why := decode([]byte(bad)); why != "invalid_message" {
 			t.Fatal("bad command allowed", bad, why)
 		}

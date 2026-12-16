@@ -1,6 +1,7 @@
 extends RefCounted
 ## A file name only supplies a fast local catalog hint. Playing, challenging
 ## and sharing always use a bounded, decoded Tape. No object deserialization.
+const Data := preload("res://client/game/catalog.gd")
 const Tape := preload("res://client/replay/tape.gd")
 const Rules := preload("res://client/game/rules.gd")
 const CAPACITY := 24
@@ -62,7 +63,23 @@ static func _parts(name: String) -> PackedStringArray:
 	return parts
 
 
-## Read names and sizes only. Decode one selection, never every replay per page.
+## A complete SD8 code can be 207 characters. Instead of making an
+## overlong file name, read only a bounded prefix for these catalogue hints.
+## Playback still validates the full file and its digest before use.
+static func _track_hint(path: String, tag: String) -> String:
+	if not tag.begins_with("ws8_"):
+		return tag
+	var file := FileAccess.open(path, FileAccess.READ)
+	if not file or file.get_length() < Tape.HEADER:
+		return ""
+	var header := file.get_buffer(Tape.HEADER)
+	if header.size() != Tape.HEADER or header.decode_u32(0) != Tape.MAGIC_8 or header[10] > Data.Blueprint.MAX_CODE:
+		return ""
+	var id := file.get_buffer(header[10]).get_string_from_ascii()
+	return id if id.length() == header[10] and id.begins_with("SD8") and Data.storage_key(id) == tag else ""
+
+
+## Never decode every replay per page.
 func list() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	var dir := _directory()
@@ -72,9 +89,10 @@ func list() -> Array[Dictionary]:
 	while not name.is_empty() and entries.size() < CAPACITY:
 		var parts := _parts(name)
 		if parts.size() and not dir.current_is_dir() and not dir.is_link(name):
+			var path := dir.get_current_dir().path_join(name)
 			entries.append({
-				"name": name, "stamp": parts[0].to_int(), "track": parts[1],
-				"size": maxi(FileAccess.get_size(dir.get_current_dir().path_join(name)), 0),
+				"name": name, "stamp": parts[0].to_int(), "track": _track_hint(path, parts[1]),
+				"size": maxi(FileAccess.get_size(path), 0),
 			})
 		name = dir.get_next()
 	dir.list_dir_end()
@@ -115,7 +133,7 @@ func read(name: String) -> Tape:
 	var tape := Tape.new()
 	if bytes.is_empty() or _digest(bytes) != parts[2] or not tape.decode(bytes):
 		return null
-	return tape if tape.track.id == parts[1] else null
+	return tape if Data.storage_key(tape.track.id) == parts[1] else null
 
 
 func import_bytes(bytes: PackedByteArray) -> Error:
@@ -144,7 +162,7 @@ func import_bytes(bytes: PackedByteArray) -> Error:
 	var now := int(Time.get_unix_time_from_system() * 1000.)
 	if entries.size():
 		now = maxi(now, entries[0].stamp + 1)
-	var name := "%013d-%s-%s.sdr" % [now, verified.track.id, fingerprint]
+	var name := "%013d-%s-%s.sdr" % [now, Data.storage_key(verified.track.id), fingerprint]
 	if _parts(name).is_empty() or dir.file_exists(name) or dir.is_link(name):
 		return ERR_CANT_CREATE
 	var temp := name + ".part"

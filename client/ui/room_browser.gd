@@ -11,20 +11,58 @@ var _deadline := 0
 var _sent := -1
 var _rows := UI.column(11)
 var _retry: Button
+var _query := LineEdit.new()
+var _seats := OptionButton.new()
+var _mode := OptionButton.new()
+var _event := OptionButton.new()
+var _latency := OptionButton.new()
+var _packet := {}
+var _ping := 0
+const MODES := Crew.MODES
+const MIN_SEATS := [1, 2, 3, 4, 6, 8, 10, 12, 16, 20]
+const LATENCIES := [0, 50, 100, 150, 250]
 
 
 func _build() -> void:
 	name = "PublicRooms"
 	heading.text = "Public rooms"
 	close_button.text = "Back"
+	var filters := UI.row(6)
+	_query.placeholder_text = "Region or route"
+	_query.accessibility_name = "Filter by region, track or room code"
+	_query.clear_button_enabled = true
+	_query.max_length = 32
+	_query.add_theme_font_size_override("font_size", 17)
+	_query.text_changed.connect(func(_term): _filter())
+	filters.add_child(UI.expand(_query))
+	_mode.add_item("All crews")
+	for key in MODES:
+		_mode.add_item(Crew.mode_name(key))
+	_event.add_item("All events")
+	for key in Events.IDS:
+		_event.add_item(Events.title(key))
+	for size in MIN_SEATS:
+		_seats.add_item("%d+ free" % size)
+	for ms in LATENCIES:
+		_latency.add_item("Any ping" if not ms else "≤ %d ms" % ms)
+	for control: OptionButton in [_mode, _event, _seats, _latency]:
+		control.custom_minimum_size = Vector2(132, 48)
+		control.fit_to_longest_item = false
+		control.clip_text = true
+		control.add_theme_font_size_override("font_size", 17)
+		control.get_popup().add_theme_font_size_override("font_size", 18)
+		control.item_selected.connect(func(_i): _filter())
+		filters.add_child(control)
+	_event.custom_minimum_size.x = 215
+	content.add_child(filters)
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
-	scroll.custom_minimum_size = Vector2(916, 361)
+	scroll.custom_minimum_size = Vector2(916, 311)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.add_child(UI.expand(_rows))
 	content.add_child(scroll)
 	var bar := UI.row()
-	var note := UI.label("Only open lobbies on your selected server appear here.", 18, false, UI.SUBTLE)
+	var note := UI.label("Ping and region are shared by all rooms on this server.", 18, false, UI.SUBTLE)
 	bar.add_child(UI.expand(note))
 	_retry = UI.button("Refresh", _scan, "Primary", 53)
 	bar.add_child(_retry)
@@ -35,6 +73,7 @@ func _build() -> void:
 func _scan() -> void:
 	_disconnect()
 	UI.clear(_rows)
+	_packet = {}
 	detail.text = "Finding open seats…"
 	var url := Endpoint.resolve()
 	_socket = WebSocketPeer.new()
@@ -91,11 +130,35 @@ func _exit_tree() -> void:
 
 
 func _render(packet: Dictionary, ping: int) -> void:
-	var entries: Array = packet.get("rooms", [])
-	var region: String = packet.get("region", "Selected server")
-	detail.text = "%s   ·   %d ms   ·   %d open" % [region, ping, entries.size()]
+	_packet = packet
+	_ping = ping
+	_filter()
+	if _rows.get_child_count() and _rows.get_child(0).get_child_count():
+		UI.focus(_rows.get_child(0).get_child(-1))
+
+
+func _filter() -> void:
+	if _packet.is_empty():
+		return
+	UI.clear(_rows)
+	var all_rooms: Array = _packet.get("rooms", [])
+	var region: String = _packet.get("region", "Selected server")
+	var limit: int = LATENCIES[_latency.selected]
+	var entries: Array = []
+	for entry in all_rooms:
+		if limit and _ping > limit or entry.capacity - entry.occupied < MIN_SEATS[_seats.selected]:
+			continue
+		if _mode.selected and entry.mode != MODES[_mode.selected - 1]:
+			continue
+		if _event.selected and entry.get("event", "") != Events.IDS[_event.selected - 1]:
+			continue
+		var route := "Workshop circuit" if entry.track == "workshop" else str(Data.tracks[entry.track].name)
+		if _query.text.strip_edges().is_empty() or (region + " " + route + " " + entry.code).findn(_query.text.strip_edges()) >= 0:
+			entries.append(entry)
+	detail.text = "%s   ·   %d ms   ·   %d of %d open" % [region, _ping, entries.size(), all_rooms.size()]
 	if entries.is_empty():
-		var tip := UI.centered(UI.label("No open rooms yet. Create one and list it under Invite.", 21, true))
+		var message := "No open rooms yet. Create one and list it under Invite." if all_rooms.is_empty() else "No matches. Widen your filters or change server."
+		var tip := UI.centered(UI.label(message, 21, true))
 		tip.custom_minimum_size.y = 288
 		_rows.add_child(tip)
 	for entry in entries:
@@ -106,7 +169,7 @@ func _render(packet: Dictionary, ping: int) -> void:
 		title.clip_text = true
 		info.add_child(title)
 		var tags := "%s   ·   %d laps   ·   %d CPU   ·   %s" % [
-			Crew.mode_name(entry.mode), entry.laps, entry.bots, Rules.DAMAGE_LEVELS[int(entry.mods) >> 26]]
+			Crew.mode_name(entry.mode), entry.laps, entry.bots, Rules.DAMAGE_LEVELS[Rules.damage_level(int(entry.mods))]]
 		if entry.adaptive:
 			tags += "   ·   Adaptive"
 		info.add_child(UI.label(tags, 16, false, UI.SUBTLE))
@@ -117,5 +180,3 @@ func _render(packet: Dictionary, ping: int) -> void:
 		pick.add_theme_font_size_override("font_size", 18)
 		line.add_child(pick)
 		_rows.add_child(line)
-	if entries.size():
-		UI.focus(_rows.get_child(0).get_child(-1))

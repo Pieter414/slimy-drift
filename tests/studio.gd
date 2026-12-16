@@ -7,6 +7,9 @@ const Tape := preload("res://client/replay/tape.gd")
 const Reel := preload("res://client/replay/reel.gd")
 const Path := preload("res://client/replay/camera_path.gd")
 const Writer := preload("res://client/replay/movie_writer.gd")
+const FilmAudio := preload("res://client/replay/film_audio.gd")
+const Impact := preload("res://client/replay/impact.gd")
+const Run := preload("res://client/replay/practice_run.gd")
 
 var _failed := false
 var _closed := false
@@ -30,12 +33,13 @@ func _run() -> void:
 	root.size = Vector2i(1152, 720)
 	_path()
 	_movie()
+	_moment()
 	_old_format()
 	var tape := _tape()
 	_reel(tape)
 	await _play(tape)
 	if not _failed:
-		print("Replay camera paths, frame stepping, crash edits, Court and AVI passed")
+		print("Replay camera paths, crash analysis, What If, split views, Court and stereo AVI passed")
 	quit(int(_failed))
 
 
@@ -129,6 +133,67 @@ func _tape() -> Tape:
 	return tape
 
 
+func _moment() -> void:
+	var tape := Tape.new()
+	var track := Data.route("tide", false)
+	var roster := [
+		{"id": 4, "car": "grt", "name": "Driver One", "paint": 0},
+		{"id": 17, "car": "bajaj", "name": "Driver Two", "paint": 3},
+	]
+	var by_id := {4: roster[0], 17: roster[1]}
+	tape.begin(track, 1, 0, roster)
+	var cars := [Drive.grid(track.path, 1, track), Drive.grid(track.path, 2, track)]
+	for i in 5:
+		var hit := i >= 3
+		cars[0].id = 4
+		cars[0].x = 0.
+		cars[0].yaw = 0.
+		cars[0].z = -12. - i * .5
+		cars[0].vz = -18. if hit else -5.
+		cars[0].crash = .8 if i == 3 else 0.
+		cars[1].id = 17
+		cars[1].x = 0.
+		cars[1].z = -4. - i * 1.96
+		cars[1].vz = -6. if hit else -20.
+		cars[1].hits = int(hit)
+		if i == 1:
+			tape.horn(17)
+		tape.capture({"time_ms": 500 + 100 * i, "tick": 570 + i * 6, "cars": cars})
+	var info := Impact.inspect(tape, {"ms": 800, "id": 4, "title": "BIG HIT"})
+	_check(info.direction == "Rear" and info.other == 17 and info.closing == 54, "relative impact analysis")
+	_check(info.speed == 18 and info.after == 65 and info.delta == 47 and info.power == 80, "impact strength")
+	var run := Run.new(tape, 0, 800)
+	_check(run.origin == 500 and not run._live.has(1), "partial recording branch with sparse ids")
+	for i in 60:
+		run.step(Vector2(0., .5), false, 0)
+	_check(run._live.has(1) and run.frame.time_ms == 1500, "traffic continues beyond tape")
+	var mixer := FilmAudio.new(root.get_node("Sound"))
+	var writer := Writer.new()
+	var dest := "user://movie-audio-%d.avi" % OS.get_process_id()
+	var photo := Image.create(1280, 720, false, Image.FORMAT_RGB8)
+	_check(writer.begin(dest, false, true) == OK, "stereo open")
+	_check(writer.append(photo) == ERR_INVALID_PARAMETER, "missing stereo block rejected")
+	for i in 9:
+		var ms := 500. + i * 1000. / Writer.FPS
+		var block := mixer.block(tape, tape.at(ms), by_id, 4, Vector3.RIGHT, ms)
+		_check(block.size() == Writer.AUDIO_BYTES and block.count(0) < block.size() / 2, "audible engine")
+		if i == 3:
+			_check(mixer._clips.size() == 1, "horn cue")
+		if i == 8:
+			_check(mixer._clips.size() >= 2, "impact cue")
+		_check(writer.append(photo, block) == OK, "store one PCM block per frame")
+	_check(writer.finish() == OK, "close stereo AVI")
+	var data := FileAccess.get_file_as_bytes(dest)
+	_check(data.decode_u32(56) == 2, "two AVI streams")
+	var index := data.size() - 8 - 18 * Writer.INDEX_ENTRY
+	for i in 9:
+		var entry := index + 8 + (2 * i + 1) * Writer.INDEX_ENTRY
+		var sample := writer._movi + data.decode_u32(entry + 8)
+		_check(data.slice(sample, sample + 4).get_string_from_ascii() == "01wb" and
+			data.decode_u32(sample + 4) == Writer.AUDIO_BYTES, "synchronized audio index")
+	DirAccess.remove_absolute(dest)
+
+
 func _reel(tape: Tape) -> void:
 	var shots := Reel.crashes(tape)
 	_check(shots.size() == Reel.CRASH_LIMIT and shots == Reel.crashes(tape), "deterministic crash edit")
@@ -165,7 +230,7 @@ func _play(tape: Tape) -> void:
 	_check(director.time_ms == 500, "partial replay offset")
 	director._open_studio()
 	var studio: Control = director._studio
-	for tab in 4:
+	for tab in studio.TABS.size():
 		studio._select(tab)
 		await process_frame
 		await process_frame
@@ -223,6 +288,39 @@ func _play(tape: Tape) -> void:
 		director.tick(.1)
 	_check(not director.in_reel() and director.paused and director._start == tape.start_ms,
 		"reel exits to full replay")
+	studio._select(4)
+	studio._act("next_hit")
+	_check(studio._meter.visible and director.time_ms == studio._incident.ms, "inspect impact sample")
+	studio._act("compare")
+	_check(director._duel.other != director.focus_id() and studio.output.compare != null,
+		"independent comparison cameras")
+	director._select_car(1)
+	_check(director._duel.other != director.focus_id(), "switching primary never duplicates camera")
+	studio._act("cut")
+	for i in 64:
+		director.tick(.05)
+	_check(director.in_reel() and camera.global_transform.is_finite(), "slow contact pass")
+	studio._act("cut")
+	studio._act("compare")
+	_check(not director._duel and not studio.output.compare and director.paused, "end comparison")
+	director.seek(10200)
+	studio._act("compare")
+	studio._act("what_if")
+	_check(director.driving() and not studio.visible and not director._duel, "enter isolated practice")
+	var branch = director._practice.run
+	_check(branch.origin == 5200 and branch.frame.time_ms == 5200, "rewind five seconds")
+	var driver: Dictionary = branch.cars[branch.index]
+	var before := Vector2(driver.x, driver.z)
+	for i in 90:
+		branch.step(Vector2(.31, 1.), false, 0)
+	director.tick(.01)
+	_check(Vector2(driver.x, driver.z).distance_to(before) > 1., "live driving physics")
+	director._practice._restart()
+	_check(branch.frame.time_ms == 5200 and is_equal_approx(branch.cars[branch.index].x, before.x),
+		"repeat from snapshot")
+	director.end_drive()
+	_check(not director.driving() and director.paused and director.time_ms == 10200 and director._duel != null
+		and studio.visible, "restore studio and both cameras")
 	_check(tape._raw == initial, "movie controls never alter tape")
 	director.free()
 	director = load("res://client/replay/director.gd").new()

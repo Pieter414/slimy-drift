@@ -49,6 +49,8 @@ func _run() -> void:
 	if visitor.get_node("%PlayerName").text != "Guest" or visitor.get_node("%You").visible:
 		_fail("guest row identity")
 		return
+	if not await _controller_room():
+		return
 	if not await _room_tools():
 		return
 	await _click("%Ready")
@@ -91,6 +93,35 @@ func _run() -> void:
 	_guest.leave_room()
 	print("Lobby UI smoke test passed")
 	quit(0)
+
+
+func _controller_room() -> bool:
+	var profile := root.get_node("Profile")
+	var handheld: bool = profile.handheld
+	profile.handheld = true
+	_lobby._refresh()
+	var roster: Control = _lobby.get_node("%Roster")
+	var scroll: ScrollContainer = _lobby.get_node("%RosterScroll")
+	# Exercise a long roster without opening a socket for every row.
+	var original := roster.custom_minimum_size
+	roster.custom_minimum_size.y = 730
+	await process_frame
+	await process_frame
+	for row: Control in [_lobby._vote.get_parent(), _lobby._room_friends.get_parent()]:
+		var middle := row.get_child(1) as Button
+		if middle.find_valid_focus_neighbor(SIDE_LEFT) != row.get_child(0) or middle.find_valid_focus_neighbor(SIDE_RIGHT) != row.get_child(2):
+			_fail("controller reaches all actions without the split-screen button")
+			return false
+	_lobby.get_node("%Ready").grab_focus()
+	_lobby.gamepad_cycle(1)
+	if scroll.scroll_vertical <= 0:
+		_fail("host can scroll through ping rows without switching mode")
+		return false
+	_lobby.gamepad_cycle(-1)
+	roster.custom_minimum_size = original
+	profile.handheld = handheld
+	_lobby._refresh()
+	return true
 
 
 func _room_tools() -> bool:
@@ -181,10 +212,26 @@ func _crew_setup(ready: Button) -> bool:
 	if not await _until("adaptive toggled", func(): return not _guest.adaptive and ready.text == "Ready"):
 		return false
 	var next: Button = _lobby._mode.get_node("Next")
-	await _press(next)
+	next.grab_focus()
+	_lobby.gamepad_cycle(1)
 	if not await _until("pair mode", func(): return _local.mode == "pairs" and _guest.mode == "pairs"):
 		return false
 	var previous := _local.options.duplicate()
+	_local.set_options(previous.merged({"rounds": 3, "playlist": ["", "double", ""]}, true))
+	if not await _until("future Double Trouble", func(): return _local.cup.rounds == 3):
+		return false
+	var extra := Session.new()
+	root.add_child(extra)
+	extra.join_room("Third", _local.room_code, "pip", 1)
+	if not await _until("odd crew", func(): return _local.players.size() == 3 and extra.state == "in_room"):
+		return false
+	if not _lobby._start_button.disabled or "Double Trouble" not in _lobby._hint.text or _lobby._cup.disabled:
+		_fail("later crew restriction needs a visible reason and an editable GP")
+		return false
+	extra.leave_room()
+	if not await _until("restored pair", func(): return _local.players.size() == 2 and "Double Trouble" not in _lobby._hint.text):
+		return false
+	extra.queue_free()
 	_local.set_options(previous.merged({"event": "arena", "mods": Rules.BLIND_DRIVER}, true))
 	if not await _until("two seats on a single platform car", func(): return _local.options.event == "arena"):
 		return false

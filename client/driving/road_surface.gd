@@ -5,7 +5,8 @@ extends RefCounted
 const Drive := preload("res://client/driving/drive_model.gd")
 const Roads := preload("res://client/driving/road_features.gd")
 
-var elapsed := -1 # Only races with opponents activate the moving decks.
+var elapsed := -1 # Stock time trials keep a solid deck.
+var authored_decks := false
 var _track: Dictionary
 var _path: PackedVector2Array
 var _heights: PackedFloat32Array
@@ -17,6 +18,7 @@ var _count: int
 
 func _init(track: Dictionary) -> void:
 	_track = track
+	authored_decks = track.has("theme")
 	_path = track.path
 	_heights = track.heights
 	_count = _path.size()

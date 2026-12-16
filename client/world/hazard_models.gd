@@ -3,6 +3,7 @@ extends RefCounted
 ## and the approach camera sees +Z. Origins coincide with the collision discs.
 
 const G := preload("res://client/world/geometry.gd")
+const Convoy := preload("res://client/world/convoy.gd")
 const Crossing := preload("res://client/world/crossing_models.gd")
 const INK := Color("#23213c")
 const ICE := Color("#d9fbff")
@@ -16,6 +17,8 @@ const LIME := Color("#c6ff31")
 
 
 static func carriage(id: String, train: bool, n: int) -> G:
+	if id in Convoy.COURSES:
+		return Convoy.body(id, train, n)
 	if id == "port":
 		return _container(n)
 	if id in ["dino", "stone", "bath", "airport", "build", "wall", "orbit", "bedroom"]:
@@ -87,6 +90,8 @@ static func _container(n: int) -> G:
 
 
 static func roller(id: String) -> G:
+	if id in Convoy.COURSES:
+		return Convoy.roller(id)
 	if id in ["dino", "stone", "bath", "airport", "build", "orbit", "bedroom"]:
 		return Crossing.roller(id)
 	var ball := G.new()
@@ -111,6 +116,8 @@ static func roller(id: String) -> G:
 
 
 static func spinner(id: String) -> G:
+	if id in Convoy.COURSES:
+		return Convoy.spinner(id)
 	if id in ["bath", "build", "orbit", "stone", "bedroom", "wall"]:
 		return Crossing.spinner(id)
 	var paddle := G.new()

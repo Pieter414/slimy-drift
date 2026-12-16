@@ -15,6 +15,7 @@ const KEYS := {
 }
 
 var shared := false
+var twin := false
 var devices: Array[int] = []
 var masks: Array[int] = []
 var samples: Array[Dictionary] = []
@@ -22,6 +23,7 @@ var rear: Array[bool] = []
 var _previous: Array[int] = []
 var _gears: Array[int] = []
 var blocked := 0
+var _stock := Pad.new()
 
 
 static func available() -> Array[int]:
@@ -68,6 +70,8 @@ func reconnect() -> int:
 
 
 func labels(next := false) -> Array:
+	if twin:
+		return ["P1 front · recover", "P2 rear · drift", "Both pedals"]
 	var output := []
 	for i in masks.size():
 		var slot := (i + int(next)) % masks.size()
@@ -79,7 +83,9 @@ func rotate() -> void:
 	masks.push_back(masks.pop_front())
 
 
-func poll(deadzone: float, sensitivity: float, transmission := 0, countersteer := 0, suspension := 0, disabled := 0) -> void:
+func poll(deadzone: float, sensitivity: float, transmission := 0, countersteer := 0, suspension := 0,
+		disabled := 0, mapping: Pad = null) -> void:
+	var pad := mapping if mapping else _stock
 	blocked = disabled
 	for i in samples.size():
 		samples[i] = {"axes": Vector2.ZERO, "drift": false, "recover": false, "horn": false, "camera": false, "tune": 0}
@@ -99,16 +105,17 @@ func poll(deadzone: float, sensitivity: float, transmission := 0, countersteer :
 		var handbrake := false
 		var buttons := 0
 		if device >= 0:
-			axes.x = Pad.steering(device, deadzone, mask)
-			var brake := Pad.trigger(device, JOY_AXIS_TRIGGER_LEFT) if mask & Crew.BRAKE else 0.0
-			axes.y = -brake if brake > 0.01 else Pad.trigger(device, JOY_AXIS_TRIGGER_RIGHT)
-			handbrake = Input.is_joy_button_pressed(device, JOY_BUTTON_A)
-			rear[index] = rear[index] or Input.is_joy_button_pressed(device, JOY_BUTTON_RIGHT_SHOULDER)
-			buttons = int(Input.is_joy_button_pressed(device, JOY_BUTTON_Y))
-			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_LEFT_SHOULDER)) << 1
-			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_X)) << 2
-			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_RIGHT_STICK)) << 3
-			buttons |= int(Input.is_joy_button_pressed(device, JOY_BUTTON_LEFT_STICK)) << 4
+			axes.x = pad.steering(device, deadzone, mask)
+			var brake := pad.value(device, "brake") if mask & Crew.BRAKE else 0.0
+			axes.y = -brake if brake > 0.01 else pad.value(device, "gas")
+			handbrake = pad.pressed(device, "drift")
+			rear[index] = rear[index] or pad.pressed(device, "rear")
+			var last := _previous[i]
+			buttons = int(pad.pressed(device, "reset", bool(last & 1)))
+			buttons |= int(pad.pressed(device, "horn", bool(last & 2))) << 1
+			buttons |= int(pad.pressed(device, "camera", bool(last & 4))) << 2
+			buttons |= int(pad.pressed(device, "shift_up", bool(last & 8))) << 3
+			buttons |= int(pad.pressed(device, "shift_down", bool(last & 16))) << 4
 		elif not keys.is_empty():
 			axes.x = float(Input.is_physical_key_pressed(keys[3])) - float(Input.is_physical_key_pressed(keys[2]))
 			var braking := bool(mask & Crew.BRAKE) and Input.is_physical_key_pressed(keys[1])
@@ -122,12 +129,16 @@ func poll(deadzone: float, sensitivity: float, transmission := 0, countersteer :
 			buttons |= int(Input.is_physical_key_pressed(keys[10])) << 4
 		var pressed := buttons & ~_previous[i]
 		_previous[i] = buttons
-		if mask & Crew.GAS:
+		if mask & Crew.GAS and (not twin or i == 0):
 			var diff := int(bool(pressed & 8)) - int(bool(pressed & 16))
 			_gears[index] = clampi(_gears[index] + diff, 1, 5) if transmission else 1
 			result.tune = Rules.tune(_gears[index] if transmission else 0, countersteer, suspension)
 		axes.x *= sensitivity
-		result.axes = Crew.merge(result.axes, Crew.masked(axes, mask))
+		var filtered := Crew.masked(axes, mask)
+		if twin and i == 1:
+			result.back = filtered.x
+			filtered.x = 0.
+		result.axes = Crew.merge(result.axes, filtered)
 		result.drift = result.drift or (bool(mask & Crew.DRIFT) and handbrake)
 		result.recover = result.recover or (bool(mask & Crew.RECOVER) and bool(pressed & 1))
 		result.horn = result.horn or bool(pressed & 2)

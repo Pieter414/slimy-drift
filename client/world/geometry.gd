@@ -149,5 +149,7 @@ func attach(parent: Node3D, label: String, cast_shadow := true, unlit := false) 
 	part.mesh = mesh(unlit)
 	if not cast_shadow or unlit:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(part)
+	# Bake stable sibling names even when a landmark repeats. Numeric
+	# engine-generated names can collide with runtime nodes after loading.
+	parent.add_child(part, true)
 	return part

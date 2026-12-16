@@ -36,11 +36,16 @@ var _storm: ShaderMaterial
 var _last := -1
 var _mix := -1.
 var _mods := Rules.WEATHER
+var _timeline := 0
+var _blackout := false
+var _sky_at_start: Sky
+var _after_dark: Sky
 
 
 func setup(circuit: Node3D, mods := Rules.WEATHER) -> void:
 	_restore()
-	_mods = mods
+	_timeline = int(circuit.get_meta(&"timeline", 0))
+	_mods = mods | (Rules.WEATHER if _timeline else 0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sky = circuit.get_node_or_null("Scenery/Sky")
 	_sun = circuit.get_node_or_null("Scenery/KeyLight")
@@ -56,6 +61,16 @@ func setup(circuit: Node3D, mods := Rules.WEATHER) -> void:
 		_sun_energy = _sun.light_energy
 		_air = _original.duplicate(true)
 		_sky.environment = _air
+		_sky_at_start = _air.sky
+		if mods & (Rules.NIGHT | Rules.DIRECTOR) and _air.sky != null and _air.sky.sky_material is ShaderMaterial:
+			_after_dark = _air.sky.duplicate()
+			var sky_fx := _air.sky.sky_material.duplicate() as ShaderMaterial
+			sky_fx.set_shader_parameter("night", true)
+			sky_fx.set_shader_parameter("zenith", Color("161135"))
+			sky_fx.set_shader_parameter("horizon", Color("564272"))
+			sky_fx.set_shader_parameter("glow", Color("845780"))
+			sky_fx.set_shader_parameter("disc", Color("c5ebff"))
+			_after_dark.sky_material = sky_fx
 		if _clouds:
 			_original_cover = _clouds.material_override
 			_cover = ShaderMaterial.new()
@@ -110,14 +125,19 @@ func _build_storm(circuit: Node3D) -> void:
 	circuit.add_child(_drops)
 
 
-func tick(race_tick: int, _dt: float) -> void:
+func tick(race_tick: int, _dt: float, incident := "") -> void:
 	if not is_instance_valid(_drops):
 		return
 	# Match the grip curve exactly, including a cold start or replay seek.
-	var phase := DriveModel.weather(race_tick) if _mods & Rules.WEATHER else CLEAR
-	var before := posmod(phase - 1, CLIMATE.size())
+	var phase := DriveModel.weather(race_tick, _timeline) if _mods & Rules.WEATHER else CLEAR
 	var blend := DriveModel.weather_blend(race_tick) if _mods & Rules.WEATHER else 1.0
-	if phase != _last or not is_equal_approx(blend, _mix):
+	if incident == "storm":
+		phase = RAIN
+		blend = 1.0
+	var before := DriveModel.previous_weather(race_tick, _timeline)
+	var dark := bool(_mods & Rules.NIGHT) or incident == "night"
+	if phase != _last or not is_equal_approx(blend, _mix) or _blackout != dark:
+		_blackout = dark
 		_last = phase
 		_mix = blend
 		_update_air(before, phase, blend)
@@ -162,11 +182,18 @@ func _update_air(before: int, phase: int, blend: float) -> void:
 		_air.fog_depth_begin = 6.0
 		_air.fog_depth_end = 32.0
 		_air.fog_sky_affect = 0.97
+	_air.sky = _after_dark if _blackout and _after_dark else _sky_at_start
+	if _blackout:
+		_air.fog_light_color = _air.fog_light_color.lerp(Color("332955"), .87)
 	if _cover:
 		_cover.set_shader_parameter("mist", Color(_air.fog_light_color, _air.fog_sky_affect))
 	_air.ambient_light_color = a.fill.lerp(b.fill, blend)
 	_sun.light_color = a.light.lerp(b.light, blend)
 	_sun.light_energy = lerpf(a.energy, b.energy, blend)
+	if _blackout:
+		_air.ambient_light_color = _air.ambient_light_color.lerp(Color("606293"), .76)
+		_sun.light_color = Color("90afff")
+		_sun.light_energy *= .52
 
 
 func _exit_tree() -> void:
@@ -192,5 +219,8 @@ func _restore() -> void:
 	_cover = null
 	_original_cover = null
 	_air = null
+	_sky_at_start = null
+	_after_dark = null
+	_blackout = false
 	_original = null
 	_last = -1

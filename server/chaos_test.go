@@ -73,7 +73,7 @@ func TestWakeAndDirt(t *testing.T) {
 }
 
 func TestSwitchesAndMissingWheel(t *testing.T) {
-	if allMods != (1<<27)|(1<<26-1) || validMods(damageMask) || !validMods(allMods) {
+	if allMods != (1<<42-1)&^arcadeDamage || validMods(damageMask) || !validMods(allMods) {
 		t.Fatalf("invalid options mask %d", allMods)
 	}
 	braking := body{vel: vec{0, -19}}
@@ -227,6 +227,38 @@ func TestCrewHornAndRecovery(t *testing.T) {
 	r.step()
 	if a.scale() != 1.5 || a.blastTick != greenTick || a.protect < 1 || a.vel != (vec{}) {
 		t.Fatal("respawn reset the active model, growth or cooldown, or received a rope impulse")
+	}
+}
+
+func TestTowPrecedesExplosiveHorn(t *testing.T) {
+	_, room, _ := lobbyPlayers(t, 2)
+	room.options.Mods = towAssist | explosiveHorn
+	readyAll(room)
+	if reason := room.start(); reason != "" {
+		t.Fatal(reason)
+	}
+	r := room.race
+	r.tick, r.phase = greenTick, "racing"
+	a, b := r.order[0], r.order[1]
+	a.pos, b.pos = vec{}, vec{8, 0}
+	a.y, b.y = 0, 0
+	room.drive(a.seat, command{Type: "horn"})
+	if b.Tow != a.seat.id || b.Towing != 240 || b.vel != (vec{}) || a.blastTick != 0 {
+		t.Fatal("the horn should attach a cable without firing or consuming a blast")
+	}
+	r.tow(b)
+	if b.vel.x >= 0 || b.Towing != 239 {
+		t.Fatal("the cable should pull the stopped car toward the rescuer")
+	}
+	room.drive(b.seat, command{Type: "horn"})
+	if b.Tow != 0 || b.Towing != 0 || b.blastTick != 0 {
+		t.Fatal("the towed car should release the cable without firing a blast")
+	}
+	r.tick += hornCooldown
+	b.vel = vec{8, 0}
+	room.drive(a.seat, command{Type: "horn"})
+	if b.Tow != 0 || b.vel.x <= 8 || a.blastTick != r.tick {
+		t.Fatal("a moving rival outside rescue conditions should receive the blast")
 	}
 }
 

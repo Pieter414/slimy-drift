@@ -119,6 +119,9 @@ func _input(event: InputEvent) -> void:
 		# Race actions are read by the driving controller.
 		return
 	get_viewport().set_input_as_handled()
+	if current.has_method("capture_controller") and current.capture_controller(event):
+		_direction = -1
+		return
 	if motion:
 		_stick(current, event)
 		return

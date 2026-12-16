@@ -98,13 +98,15 @@ func _lights(scene: Scenery) -> void:
 	glass.column(Vector3(-1.4, 4.72, 0), .24, .55, .39, AMBER, 8)
 	scene.model(&"LampPosts", posts)
 	scene.model(&"Lanterns", glass, false, true)
+	scene.breakable(&"Lanterns", "sign")
 	for index in range(4, scene.path.count - 3, 4):
 		if index == 12 or scene.path.is_gap(index, 5):
 			continue
 		var side := 1 if index % 8 == 0 else -1
 		var outward := scene.path.right[index] * side
 		var foot := scene.path.at(index, side * (scene.path.half_width + 5.1))
-		if scene.path.custom and not scene.path.fits(foot, 1.8):
+		if scene.path.custom and (scene.path.viaduct(index) or scene.path.near_crossing(index, 10)
+			or (not scene.path.tunnels.is_empty() and scene.path.tunnels[index]) or not scene.path.fits(foot, 1.8)):
 			continue
 		var yaw := atan2(-outward.z, outward.x)
 		scene.place(&"LampPosts", foot, 1, yaw)

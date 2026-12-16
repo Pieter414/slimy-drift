@@ -7,7 +7,7 @@ const Archive := preload("res://client/game/archive.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const MAX_LAPS := 5
-const MAX_TIMES := 140
+const MAX_TIMES := 200
 const MS_PER_LAP := 360000
 const ERRORS := {
 	"offline": "This server has cloud saves turned off.",

@@ -6,6 +6,9 @@ const Circuit := preload("res://client/world/circuit.gd")
 const Hazards := preload("res://client/world/hazards.gd")
 const Orbit := preload("res://client/world/orbit.gd")
 const Path := preload("res://client/world/circuit_path.gd")
+const Surface := preload("res://client/driving/surface.gd")
+const Patches := preload("res://client/world/surface_effects.gd")
+const Rules := preload("res://client/game/rules.gd")
 const Road := preload("res://client/driving/road_features.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Plan := preload("res://client/game/blueprint.gd")
@@ -27,6 +30,7 @@ func _check(test: bool, note: String) -> void:
 func _run() -> void:
 	var map := Map.new()
 	root.add_child(map)
+	_materials()
 	var total := 0
 	for track: Dictionary in Data.tracks.values() + Data.reversed.values():
 		if not track.has("hazards"):
@@ -100,6 +104,52 @@ func _run() -> void:
 	quit(1 if _failed else 0)
 
 
+func _materials() -> void:
+	var track: Dictionary = Data.tracks.banjir
+	var patches := Patches.new()
+	root.add_child(patches)
+	patches.build(track, 0)
+	var i: int = track.patches.find(1) + 2
+	var near := {"segment": i, "offset": 0., "t": .3}
+	_check(patches.sample(near) == Surface.DRY, "archived time trial stays dry")
+	patches.tick(600, true)
+	_check(patches.sample(near) == Surface.WATER, "rival activates water")
+	_check(patches.displace(near, Surface.WATER, .71, 20.) >
+		patches.displace(near, Surface.WATER, 1.31, 20.), "lighter car floats higher")
+	near.offset = track.half_width + .5
+	_check(patches.sample(near) == Surface.DRY, "shoulder stays dry")
+	near.offset = 0.
+	near.shortcut = true
+	_check(patches.sample(near) == Surface.DRY, "shortcut stays dry")
+	patches.free()
+	patches = Patches.new()
+	root.add_child(patches)
+	patches.build(track, Rules.SURFACES)
+	for kind in [Surface.WATER, Surface.MUD, Surface.SAND]:
+		_check(patches._pools.has(kind), "cycle all selected surfaces")
+		for step in 128:
+			var pose := Transform3D(Basis.IDENTITY, Vector3.LEFT * step)
+			patches.trail(1, 1, kind, pose, 18., .016)
+		var field: MultiMesh = patches._marks[kind].mesh
+		_check(field.visible_instance_count == Patches.CAPACITY, "bounded patch tracks")
+		patches.tick(620, false)
+		patches.tick(300, false)
+		_check(field.visible_instance_count == 0, "replay seek cleared tracks")
+	patches.free()
+	var scene := Circuit.new()
+	root.add_child(scene)
+	scene.build(Data.tracks.stomach, 1)
+	_check(Data.tracks.stomach.tunnels.has(1), "organic tunnels")
+	scene.tick(37, true)
+	var shape: MeshInstance3D = scene.get_node("Scenery/Gulp")
+	var mouth_pose := shape.transform
+	scene.tick(85, true)
+	_check(not shape.transform.is_equal_approx(mouth_pose), "moving mouth")
+	scene.tick(37, false)
+	_check(shape.transform.is_equal_approx(mouth_pose), "course motion follows replay seeks")
+	scene.free()
+
+
 func _check_pair(id: String) -> void:
 	var f := Data.two_way(id)
 	var r := Data.two_way(id, true)
@@ -109,6 +159,9 @@ func _check_pair(id: String) -> void:
 	_check(not Data.route(id).has("two_way"), id + " original unchanged")
 	for i in n:
 		_check(f.points[i] == r.points[-i], id + " opposing points")
+		_check(f.patches[i] == r.patches[-i - 1], id + " opposing surfaces")
+		if f.tunnels.size():
+			_check(f.tunnels[i] == r.tunnels[-i - 1], id + " opposing canopy")
 		_check(is_zero_approx(f.road_accel[i] + r.road_accel[-i - 1]), id + " grade")
 	for j in f.ramps.size():
 		_check(n - f.ramps[j] == r.landings[-j - 1], id + " far bank")

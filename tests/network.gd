@@ -239,7 +239,7 @@ func _test_options() -> void:
 		and client.players[0].style == Protocol.MAX_STYLE and client.cars().size() == 10,
 		"Normalize grid and cup fields without creating extra seats")
 	for changes in [{"mode": "classic"}, {"mode": "guided3"}, {"mods": Rules.NO_BRAKES},
-		{"event": "nonsense"}, {"event":"seek", "mods": 32}, {"bots": 10}, {"mods": -1}, {"mods": 1 << 28}, {"swap": 1}, {"round": 4}, {"level": 3},
+		{"event": "nonsense"}, {"event":"seek", "mods": 32}, {"bots": 10}, {"mods": -1}, {"mods": 1 << 42}, {"swap": 1}, {"round": 4}, {"level": 3},
 		{"rounds": 4}, {"played": ["no"]}, {"grid": []}, {"standings": [{"id": 1}]}]:
 		var bad := room.duplicate(true)
 		bad.merge(changes, true)

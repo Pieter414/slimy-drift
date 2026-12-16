@@ -5,6 +5,8 @@ extends RefCounted
 const Rules := preload("res://client/game/rules.gd")
 const Mechanics := preload("res://client/driving/mechanics.gd")
 const Roads := preload("res://client/driving/road_features.gd")
+const Crossing := preload("res://client/driving/crossing.gd")
+const Surface := preload("res://client/driving/surface.gd")
 const AXLE := 1.35 # Distance from the center of mass to either axle, in meters.
 const RADIUS := 1.05
 const CAPSULE := [2.05, RADIUS] # Half length, radius of the rounded end.
@@ -33,8 +35,13 @@ static func grade_acceleration(slope: float) -> float:
 
 
 # Match server/drive.go. Race ticks start at zero on the green light.
-static func weather(race_tick: int) -> int:
-	return (maxi(0, race_tick) / WEATHER_TICKS + 1) % 5
+static func weather(race_tick: int, timeline := 0) -> int:
+	var step := maxi(0, race_tick) / WEATHER_TICKS % 5
+	return (timeline >> (step * 3)) & 7 if timeline else (step + 1) % 5
+
+
+static func previous_weather(race_tick: int, timeline := 0) -> int:
+	return weather(race_tick - WEATHER_TICKS, timeline) if race_tick >= WEATHER_TICKS else 0
 
 
 static func weather_blend(race_tick: int) -> float:
@@ -66,6 +73,7 @@ static func spawn(position: Vector2, yaw: float) -> Dictionary:
 		"impacts": impacts, "air_distance": 0, "longest_fall": 0,
 		"dirt": 0, "draft": 0, "blast_tick": 0,
 		"tune": 0, "heat": 0.0, "temp": 0.0, "wear": 0.0, "roll": 0.0,
+		"fuel": 0.0, "tow": 0, "towing": 0, "burst": 0,
 		"flat": 0, "lost": 0, "pull": 0.0, "pit": 0, "slime": 0,
 		"streak": 0, "debris": [], "trail": [], "narrow": 0,
 		"_air_distance": 0.0, "_fall_peak": 0.0,
@@ -91,14 +99,16 @@ static func grid(path: PackedVector2Array, id: int, track: Dictionary = {}) -> D
 
 static func step(
 	s: Dictionary, car: Dictionary, throttle: float, steer: float, handbrake: bool, dt: float,
-	mods := 0, race_tick := 0
+	mods := 0, race_tick := 0, timeline := 0
 ) -> void:
 	s._mods = mods
 	s._elapsed = race_tick
 	s._forklift = car.get("id", "") == "fork"
 	s._fridge = car.get("id", "") == "fridge"
+	var rear_turn := float(s.get("_rear_turn", 0.0))
 	if mods & Rules.RANDOM_STEERING and Rules.inverted(race_tick):
 		steer *= -1.0
+		rear_turn *= -1.0
 	if mods & Rules.NO_BRAKES:
 		handbrake = false
 	s._victim_left = maxf(0.0, s.get("_victim_left", 0.0) - dt)
@@ -107,7 +117,7 @@ static func step(
 	s._last_pos = Vector2(s.x, s.z)
 	s._last_y = s.y
 	var tune := int(s.get("tune", 0))
-	if mods & (Rules.DAMAGE_MASK | Rules.CARGO | Rules.SLIME | Rules.EARTHQUAKE):
+	if mods & (Rules.DAMAGE_MASK | Rules.CARGO | Rules.SLIME | Rules.EARTHQUAKE | Rules.QUAKE_FORCE):
 		Mechanics.tick(s, car, throttle)
 	s.protect = maxf(0.0, s.protect - dt)
 	s.stun = maxf(0.0, s.stun - dt)
@@ -123,7 +133,7 @@ static func step(
 			s.air_distance = roundi(s._air_distance)
 		s._drift_ticks = 0
 		# A small amount of midair attitude control, but no tire forces.
-		var air_steer := 0.0 if s.fall > 0.0 else steer * 0.45
+		var air_steer := 0.0 if s.fall > 0.0 else (steer - rear_turn) * 0.45
 		s.yaw_rate = lerpf(s.yaw_rate, -air_steer, 1.0 - exp(-4.0 * dt))
 		s.yaw = wrapf(s.yaw + (s.yaw_rate + s.spin) * dt, -PI, PI)
 		s.x += dt * s.vx
@@ -135,10 +145,18 @@ static func step(
 	if stunned:
 		throttle *= 0.2
 		steer *= 0.2
+		rear_turn *= 0.2
 		handbrake = false
 	var response := 19.0 if absf(steer) < 0.01 else 13.0
 	s.steer += (clampf(steer + s.get("pull", 0.0), -1.0, 1.0) - s.steer) * (1.0 - exp(-response * dt))
 
+	# The parking brake locks all four tires at service speed.
+	if s.get("pit", 0) > 0 and handbrake and throttle == 0.0:
+		s.vx *= .76
+		s.vz *= .76
+		if s.vx * s.vx + s.vz * s.vz < .04 * .04:
+			s.vx = 0.0
+			s.vz = 0.0
 	# Car coordinates. The rightward yaw convention here is inverted on output.
 	var fx := -sin(s.yaw)
 	var fz := -cos(s.yaw)
@@ -148,7 +166,8 @@ static func step(
 	var speed := absf(longitudinal)
 	if mods & Rules.NO_BRAKES and throttle * longitudinal < 0.0 and speed > 0.25:
 		throttle = 0.0
-	s.dirt = Rules.DIRT_TICKS if s.offroad else maxi(0, int(s.get("dirt", 0)) - 1)
+	var patch := int(s.get("_patch", Surface.DRY))
+	s.dirt = Rules.DIRT_TICKS if s.offroad or patch == Surface.MUD else maxi(0, int(s.get("dirt", 0)) - 1)
 	var motion := sqrt(longitudinal * longitudinal + lateral * lateral)
 	var sliding := handbrake and motion > 4.0
 	var opposite := throttle * longitudinal < 0.0
@@ -158,8 +177,23 @@ static func step(
 	var drive := throttle * (accel if throttle > 0.0 else accel * 0.60)
 	if opposite:
 		drive = BRAKE * throttle
-	elif throttle > 0.0 and (tune % 6 != 0 or mods & Rules.DAMAGE_MASK):
+	elif throttle > 0.0 and (tune % 6 != 0 or mods & (Rules.DAMAGE_MASK | Rules.BLOWOUT)):
 		drive *= Mechanics.torque(s, motion, top)
+	if mods & Rules.FUEL:
+		s.fuel = Mechanics._gauge(s.fuel - 0.016 * absf(throttle))
+		if s.fuel <= 0.0 and not opposite:
+			drive *= .34 * clampf((9.0 - motion) * .5, 0.0, 1.0)
+	if mods & Rules.BLOWOUT and not s.flat and not s.lost:
+		if motion >= .75 * top and (absf(lateral) > 6.0 or sliding):
+			s.burst = mini(120, s.burst + 1)
+			if s.burst == 120:
+				s.flat = 4 if lateral > 0.0 else 3
+				s.spin += 1.9 if lateral >= 0.0 else -1.9
+				longitudinal *= .84
+				lateral *= .84
+				s.crash = maxf(s.crash, .72)
+		else:
+			s.burst = maxi(0, s.burst - 1)
 	# The engine runs out of push at rated speed, even in a powerslide.
 	# Lifting on ice leaves only a small amount of rolling resistance.
 	var drag := accel * pow(motion / top, 3) * (0.10 + 0.90 * maxf(0.0, throttle))
@@ -169,6 +203,11 @@ static func step(
 		var reverse := minf(1.0, pow(motion / 12.0, 3))
 		drag = -accel * (0.60 * maxf(0.0, -throttle) * reverse + 0.02 * speed / 12.0)
 	var thrust := drive - clampf(drag, -40.0, 40.0)
+	var surface_loss := 0.0
+	if patch:
+		var resistance := Surface.resistance(patch, race_tick, car.mass, motion)
+		thrust -= longitudinal * resistance.x
+		surface_loss = resistance.y
 	if s.get("draft", 0) > 0 and throttle > 0.0 and not opposite and not s.offroad:
 		thrust += throttle * 1.65 * s.draft / Rules.DRAFT_TICKS
 	if s.offroad:
@@ -182,9 +221,10 @@ static func step(
 	var rolling := maxf(5.0, speed)
 	var rack: float = car.turn * 2.0 * AXLE / maxf(8.0, speed) / (1.0 + 0.40 * pow(speed / top, 2))
 	var wheel: float = s.steer * minf(0.58, rack)
+	var back_wheel: float = rear_turn * minf(0.58, rack)
 	var front_slip := atan2(lateral + AXLE * omega - wheel * longitudinal, rolling)
-	var rear_slip := atan2(lateral - AXLE * omega, rolling)
-	var grip: float = car.grip * ICE_GRIP * (0.18 if stunned else 1.0)
+	var rear_slip := atan2(lateral - AXLE * omega - back_wheel * longitudinal, rolling)
+	var grip: float = car.grip * ICE_GRIP * (1.0 - surface_loss) * (0.18 if stunned else 1.0)
 	# Keep enough traction to crawl out of a hairpin after a spin.
 	var slip_factor := clampf((motion - 9.0) / 7.0, 0.0, 1.0)
 	if mods & Rules.ICE:
@@ -194,12 +234,15 @@ static func step(
 	if s.dirt > 0 and not s.offroad:
 		grip *= 1.0 - 0.24 * slip_factor * s.dirt / Rules.DIRT_TICKS
 	var wind_factor := 0.0
-	if mods & Rules.WEATHER:
-		var stage := weather(race_tick)
-		var prev := (stage + 4) % 5
+	if mods & Rules.STORM_FORCE:
+		grip *= 1.0 - .24 * slip_factor
+		wind_factor = 1.7
+	elif timeline or mods & Rules.WEATHER:
+		var stage := weather(race_tick, timeline)
+		var prev := previous_weather(race_tick, timeline)
 		var blend := weather_blend(race_tick)
 		grip *= 1.0 - lerpf(WEATHER_LOSS[prev], WEATHER_LOSS[stage], blend) * slip_factor
-		wind_factor = blend if stage == 4 else (1.0 - blend if prev == 4 else 0.0)
+		wind_factor = lerpf(float(prev == 4), float(stage == 4), blend)
 	if opposite:
 		grip *= 1.25
 	if s.offroad:
@@ -215,7 +258,7 @@ static func step(
 
 	# Let the chassis keep rotating after a flick. The driver must catch
 	# the slide. Locking the rear wheels lets the nose rotate past sideways.
-	var target := wheel * longitudinal / (2.0 * AXLE)
+	var target := (wheel - back_wheel) * longitudinal / (2.0 * AXLE)
 	if mods & Rules.MISSING_WHEEL:
 		target += 0.085 * maxf(0.0, throttle) * clampf(longitudinal / 12.0, -1.0, 1.0)
 	if sliding:
@@ -243,6 +286,9 @@ static func step(
 		longitudinal = sqrt(longitudinal * longitudinal + retained * maxf(0.0, side_energy - lateral * lateral))
 	s.vx = fx * longitudinal - fz * lateral
 	s.vz = fz * longitudinal + fx * lateral
+	if mods & Rules.WIND:
+		var pulse := clampf((race_tick % 600 - 300) / 300.0, 0.0, 1.0)
+		wind_factor += 3.6 * pow(sin(PI * pulse), 2.0) / maxf(.7, s.mass)
 	if wind_factor > 0.0:
 		var gust := wind(race_tick) * wind_factor * clampf((motion - 4.0) / 8.0, 0.0, 1.0) * dt
 		s.vx += gust.x
@@ -401,6 +447,8 @@ static func reset_car(s: Dictionary, track: Dictionary, automatic := false) -> v
 	s.draft = 0
 	s.roll = 0.0
 	s.pit = 0
+	s.tow = 0
+	s.towing = 0
 	s.slime = 0
 	s.streak = 0
 	s._drift_ticks = 0
@@ -601,6 +649,7 @@ static func _hazard_contact(
 
 
 static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: float, hazards := false) -> void:
+	s._patch = Surface.DRY
 	var height := _elevation(track, near)
 	var i: int = near.segment
 	var slope := 0.0
@@ -628,7 +677,7 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 		if s.fall > 0.0:
 			s.fall += dt
 			s.pitch = wrapf(s.pitch - 5.5 * dt, -PI, PI)
-	if hazards and not shortcut and s.fall == 0.0 and track.has("hazards") and _hazard_contact(s, track, near, along, dt):
+	if (hazards or track.has("theme")) and not shortcut and s.fall == 0.0 and track.has("hazards") and _hazard_contact(s, track, near, along, dt):
 		return
 	if (not shortcut and _ramp_contact(s, track, near, along, dt)) or s.fall > 0.0:
 		return
@@ -637,10 +686,24 @@ static func surface(s: Dictionary, track: Dictionary, near: Dictionary, dt: floa
 		return
 	# No barriers. Once the wheels lose the last strip of grass, the car
 	# tumbles until the authoritative race restores its last validated gate.
+	var effects := int(s.get("_mods", 0))
+	if effects & Crossing.MASK and not shortcut and track.get("incident_spans", {}).has(i):
+		var span: Vector2i = track.incident_spans[i]
+		if Crossing.broken(span.y, s._elapsed, effects) and offset <= track.half_width:
+			_begin_fall(s, near.offset, dt)
+			return
+		var size := (TINY_SCALE if effects & Rules.TINY else 1.0) * Rules.scale_for(effects, s.hits)
+		var response := Crossing.shove(s, track, span, size)
+		if response.x > 0.0:
+			_impact(s, response.x, response.y, .38)
+			if s.air > 0.0:
+				return
 	if offset > track.half_width + SHOULDER:
 		_begin_fall(s, near.offset, dt)
 		return
 	Mechanics.repair(s, track, near, SHOULDER)
+	if not shortcut and s.air == 0.0 and offset <= track.half_width and (hazards or int(s.get("_mods", 0)) & Rules.SURFACES):
+		s._patch = Surface.patch(track, i, int(s.get("_mods", 0)), hazards)
 	# Pull along the road even while sliding sideways or reversing. Fade
 	# below walking pace so a stopped car stays put at a checkpoint.
 	if not shortcut and s.air == 0.0 and track.road_accel[i] != 0.0:

@@ -6,6 +6,7 @@ const BG := Color("251d47")
 const STRIPE := Color("30265a")
 const BAND := Color("4a336d")
 const HIGHLIGHT := Color("b9ffdc")
+var relay := false
 var hiding := false:
 	set(value):
 		if hiding != value:
@@ -63,9 +64,9 @@ func _draw() -> void:
 		_draw_driver(center - Vector2(0, 49))
 	var font := UI.STYLE.get_font("font", "Heading")
 	var line := center + Vector2(-220, 48)
-	draw_string(font, line, "Eyes closed" if hiding else "Blind Driver", HORIZONTAL_ALIGNMENT_CENTER, 440, 40, UI.HONEY)
+	draw_string(font, line, "Relay the call" if relay else ("Eyes closed" if hiding else "Blind Driver"), HORIZONTAL_ALIGNMENT_CENTER, 440, 40, UI.HONEY)
 	if show_hint:
-		draw_string(font, line + Vector2(0, 38), "Give them a head start" if hiding else "Listen to your crew!", HORIZONTAL_ALIGNMENT_CENTER, 440, 23, UI.PAPER)
+		draw_string(font, line + Vector2(0, 38), "Pass the navigator’s call to the driver" if relay else ("Give them a head start" if hiding else "Listen to your crew!"), HORIZONTAL_ALIGNMENT_CENTER, 440, 23, UI.PAPER)
 
 
 func _draw_driver(origin: Vector2) -> void:

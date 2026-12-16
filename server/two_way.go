@@ -40,9 +40,11 @@ func (pair *twoWayPair) build() {
 	c := pair.original
 	f := circuit{ID: c.ID, HalfWidth: c.HalfWidth, Points: slices.Clone(c.Points),
 		bidirectional: true, paired: pair, Shortcuts: c.Shortcuts, Hazards: slices.Clone(c.Hazards)}
+	f.timeline, f.workshop = c.timeline, c.workshop
 	n := len(f.Points)
 	r := circuit{ID: c.ID, HalfWidth: c.HalfWidth, Points: make([][3]float64, n),
 		bidirectional: true, backwards: true, paired: pair}
+	r.timeline, r.workshop = c.timeline, c.workshop
 	for j, original := range c.Ramps {
 		// Four samples of open air leave both sides a run-up, even on
 		// switchbacks. A six-sample ascent on each side meets at equal

@@ -4,10 +4,13 @@ signal restored
 var allow_restore := true
 const SavePanel := preload("res://client/ui/save_panel.gd")
 
+const Guide := preload("res://client/ui/field_guide.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const MobilePreview := preload("res://client/ui/touch_preview.gd")
 const TouchEditor := preload("res://client/ui/touch_editor.gd")
+const PadSetup := preload("res://client/ui/pad_setup.gd")
 var _editor: TouchEditor
+var _setup: PadSetup
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const ReleaseCheck := preload("res://client/game/release_check.gd")
 const TABS := ["Display", "Driving", "Controls", "Mobile", "Audio", "Saves"]
@@ -35,9 +38,14 @@ func _ready() -> void:
 		var tab := UI.button(TABS[i], _select.bind(i), "Quiet", 49)
 		tab.add_theme_font_size_override("font_size", 18)
 		%Tabs.add_child(UI.expand(tab))
+	var help := UI.button("Field guide", _explain, "Quiet", 46)
+	%Done.get_parent().add_child(help)
+	%Done.get_parent().move_child(help, %Done.get_index())
+	%Done.get_parent().add_theme_constant_override("separation", 9)
 	%Done.pressed.connect(close)
 	%Done.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	resized.connect(_layout)
+	Input.joy_connection_changed.connect(_on_pad_changed)
 	_layout()
 	_select(0)
 	%Done.grab_focus()
@@ -45,9 +53,19 @@ func _ready() -> void:
 
 func _layout() -> void:
 	%Card.custom_minimum_size = Vector2(minf(size.x - 38, 660), minf(size.y - 60, 730))
+	if _page == 3:
+		_mobile_help()
+
+
+func _on_pad_changed(_id: int, _connected: bool) -> void:
+	if _page == 3:
+		_mobile_help.call_deferred()
 
 
 func gamepad_cycle(direction: int) -> void:
+	if is_instance_valid(_setup):
+		_setup.cycle()
+		return
 	if is_instance_valid(_editor):
 		return
 	_select(posmod(_page + direction, TABS.size()))
@@ -88,7 +106,7 @@ func _select(index: int) -> void:
 			_choice("Countersteer", "countersteer", ["Standard", "Off", "Strong"])
 			_choice("Suspension", "suspension", ["Standard", "Soft", "Stiff"])
 			_choice("Transmission", "transmission", ["Automatic", "Manual"])
-			_info("Manual has five gears. Use %s / %s, click R3 / L3, or swipe up or down on gas. Return your thumb to its starting point between shifts. Brake to reverse in any gear." % [OS.get_keycode_string(Profile.keys.shift_up), OS.get_keycode_string(Profile.keys.shift_down)])
+			_info("Manual has five gears. Use %s / %s, press %s / %s, or swipe up or down on gas. Return your thumb to its starting point between shifts. Brake to reverse in any gear." % [OS.get_keycode_string(Profile.keys.shift_up), OS.get_keycode_string(Profile.keys.shift_down), Profile.pad.label("shift_up"), Profile.pad.label("shift_down")])
 			_info("Soft springs shift more weight into a bend. Stiff springs bounce higher with Bouncy Suspension. The teammate on gas chooses these settings for a shared car.")
 			_toggle("Camera shake", "shake")
 			_toggle("Best-time ghost", "show_ghost")
@@ -98,13 +116,21 @@ func _select(index: int) -> void:
 			%Controls.add_child(UI.label("Gamepad", 22, true))
 			_slider("Stick deadzone", "deadzone", 0, 45)
 			_slider("Gamepad vibration", "rumble")
+			var setup := UI.button("Controller setup", _controller_setup, "Primary", 50)
+			setup.name = "ControllerSetup"
+			var pad_row := UI.row()
+			pad_row.add_child(UI.expand(setup))
+			_describe(pad_row, "Controller setup", "pad")
+			_info("Remap driving buttons, adjust trigger deadzones and test your controller.")
 			_gamepad_help()
 			%Controls.add_child(UI.label("Keyboard", 22, true))
 			for action in Profile.ACTIONS:
 				var b := UI.button(OS.get_keycode_string(Profile.keys[action]), _listen.bind(action), "Quiet", 46)
 				b.name = action
 				%Controls.add_child(UI.labeled(Profile.ACTIONS[action], b, 170))
-			%Controls.add_child(UI.button("Reset bindings", _reset_keys, "", 52))
+			var key_row := UI.row()
+			key_row.add_child(UI.expand(UI.button("Reset bindings", _reset_keys, "", 52)))
+			_describe(key_row, "Keyboard bindings", "keys")
 			_info("Choose a key to rebind it. Esc cancels. Arrow keys always drive.")
 			_info("If a reset or another action changes your talk key, turn Hold to talk back on in Audio.")
 		3:
@@ -113,7 +139,9 @@ func _select(index: int) -> void:
 			_slider("Edge spacing", "touch_inset")
 			if Profile.handheld:
 				_slider("Impact vibration", "handheld_rumble")
-			%Controls.add_child(UI.button("Edit positions & sizes", _edit_touch, "Quiet", 48))
+			var edit_row := UI.row()
+			edit_row.add_child(UI.expand(UI.button("Edit & try controls", _edit_touch, "Quiet", 48)))
+			_describe(edit_row, "Edit and try touch controls", "positions")
 			var preview := MobilePreview.new()
 			var row := _slider("Full turn", "gyro_lock", 12, 50, "°")
 			row.name = "GyroOptions"
@@ -122,6 +150,8 @@ func _select(index: int) -> void:
 			center.custom_minimum_size.x = 162
 			center.add_theme_font_size_override("font_size", 18)
 			row.add_child(center)
+			# Keep ? aligned with the other help buttons even when motion is unavailable.
+			row.move_child(center, row.get_child_count() - 2)
 			%Controls.add_child(preview)
 			preview._pad.gyro.state_changed.connect(_mobile_help)
 			_mobile_help()
@@ -139,6 +169,26 @@ func _select(index: int) -> void:
 				%Controls.add_child(saves)
 			else:
 				_info("Return to the main menu to transfer your profile.")
+
+
+func capture_controller(event: InputEvent) -> bool:
+	return is_instance_valid(_setup) and _setup.capture(event)
+
+
+func _controller_setup() -> void:
+	if is_instance_valid(_setup):
+		return
+	_cancel_listen()
+	_setup = PadSetup.new()
+	_setup.closed.connect(func(saved: bool):
+		_setup = null
+		$Center.show()
+		if saved:
+			_select(2)
+		UI.focus(%Controls.find_child("ControllerSetup", true, false))
+	)
+	$Center.hide()
+	add_child(_setup)
 
 
 func _edit_touch() -> void:
@@ -210,22 +260,25 @@ func _checked(tag: String, status: String) -> void:
 
 
 func _gamepad_help() -> void:
+	var pad := Profile.pad
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UI.shape(UI.SOFT, 16, 0, 14))
 	var rows := UI.column(4)
 	card.add_child(rows)
 	for pair in [
-		["Left stick / D-pad", "Steer or navigate"], ["RT / LT", "Gas / brake or reverse"],
-		["A", "Handbrake or select"], ["X / Y", "Camera / recover"],
-		["LB / RB", "Horn / look back"], ["D-pad up", "Hold to talk online"], ["Start / B", "Pause / back"],
-		["R3 / L3", "Shift up / down in Manual"],
+		["Left stick", "Steer"], [pad.label("left") + " / " + pad.label("right"), "Turn left / right"],
+		[pad.label("gas") + " / " + pad.label("brake"), "Gas / brake or reverse"],
+		[pad.label("drift"), "Handbrake"], [pad.label("camera") + " / " + pad.label("reset"), "Camera / recover"],
+		[pad.label("horn") + " / " + pad.label("rear"), "Horn / look back"],
+		[pad.label("shift_up") + " / " + pad.label("shift_down"), "Shift up / down in Manual"],
+		["D-pad up", "Hold to talk online"], ["Start / B", "Pause / back"],
 	]:
 		var line := UI.row()
 		line.add_child(UI.expand(UI.label(pair[0], 17, true, UI.PURPLE)))
 		line.add_child(UI.label(pair[1], 17))
 		rows.add_child(line)
 	%Controls.add_child(card)
-	_info("Use LB and RB to switch tabs or cars. In text entry, press X to delete, Y for case and Start to confirm.")
+	_info("Menu controls stay fixed. A selects and the D-pad moves focus. Use LB and RB to switch tabs or cars. In text entry, press X to delete, Y for case and Start to confirm.")
 
 
 func _info(message: String) -> void:
@@ -263,6 +316,22 @@ func _mobile_help() -> void:
 		if Profile.touch == 2:
 			help = "Turn on touch controls to use Gyro and the pedals during a race."
 	note.text = help + " Hold Drift or the open road to slide."
+	var checks := %Controls.get_node_or_null("InputStatus") as Label
+	if not checks:
+		checks = UI.label("", 16, false, UI.SUBTLE)
+		checks.name = "InputStatus"
+		checks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		%Controls.add_child(checks)
+	var canvas := get_viewport_rect().size
+	var margins := Profile.safe_insets(self)
+	var platform := "Handheld" if Profile.handheld else "Desktop"
+	if OS.has_feature("web"):
+		platform += " web"
+	var enabled := "Race touch on" if Profile.has_touch_controls() else "Race touch off"
+	checks.text = "%s  ·  %s  ·  %d pads\n%d × %d canvas  ·  %d side margin  ·  %d top and bottom" % [
+		platform, enabled, Input.get_connected_joypads().size(), canvas.x, canvas.y, margins.x, margins.y]
+	if not Profile.has_touch_controls():
+		checks.text += "\nYou can try this layout here. Set Touch controls to On to show the buttons in a race."
 
 
 func _apply(property: String, value: Variant) -> void:
@@ -272,11 +341,31 @@ func _apply(property: String, value: Variant) -> void:
 	Profile.update()
 
 
+func _explain() -> void:
+	_help(["quality", "camera", "deadzone", "mobile_control", "master", "save"][_page])
+
+
+func _help(property: String) -> void:
+	_cancel_listen()
+	Guide.open(self, "setting/" + property)
+
+
+func _describe(row: HBoxContainer, caption: String, property: String) -> void:
+	var help := UI.button("?", _help.bind(property), "Quiet", 44)
+	help.name = "Info_" + property
+	help.add_theme_font_size_override("font_size", 22)
+	help.custom_minimum_size.x = 46
+	help.accessibility_name = "Explain " + caption
+	help.tooltip_text = "About " + caption
+	row.add_child(help)
+	%Controls.add_child(row)
+
+
 func _toggle(caption: String, property: String) -> void:
 	var button := UI.button("", _toggle_value.bind(property), "Quiet", 46)
 	button.name = property
 	_toggle_look(button, Profile.get(property))
-	%Controls.add_child(UI.labeled(caption, button, 174))
+	_describe(UI.labeled(caption, button, 174), caption, property)
 
 
 func _toggle_look(button: Button, active: bool) -> void:
@@ -295,14 +384,14 @@ func _choice(caption: String, property: String, choices: Array) -> void:
 	var next := _shift.bind(property, choices, 1)
 	var choice := UI.arrows(choices[Profile.get(property)], previous, next, 19)
 	choice.name = property
-	%Controls.add_child(UI.labeled(caption, choice, 174))
+	_describe(UI.labeled(caption, choice, 174), caption, property)
 
 
 func _shift(property: String, choices: Array, direction: int) -> void:
 	var value := posmod(int(Profile.get(property)) + direction, choices.size())
 	_apply(property, value)
 	%Controls.find_child(property, true, false).get_node("Value").text = choices[value]
-	if property == "mobile_control":
+	if property in ["mobile_control", "touch"]:
 		_mobile_help()
 
 
@@ -318,22 +407,7 @@ func _slider(caption: String, property: String, low := 0, high := 100, unit := "
 	slider.max_value = high
 	slider.step = 1
 	slider.value = Profile.get(property)
-	slider.add_theme_stylebox_override("slider", UI.shape(UI.SOFT, 8, 1, 6))
-	var filled := UI.shape(UI.PURPLE, 8, 1, 6)
-	slider.add_theme_stylebox_override("grabber_area", filled)
-	slider.add_theme_stylebox_override("grabber_area_highlight", filled)
-	var knob := preload("res://client/ui/art/knob.svg")
-	slider.add_theme_icon_override("grabber", knob)
-	slider.add_theme_icon_override("grabber_highlight", knob)
-	# HSlider shares its highlighted grabber between hover and focus.
-	var ring := Panel.new()
-	ring.mouse_filter = MOUSE_FILTER_IGNORE
-	ring.add_theme_stylebox_override("panel", UI.STYLE.get_stylebox("focus", "Button"))
-	slider.add_child(ring)
-	ring.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	ring.hide()
-	slider.focus_entered.connect(ring.show)
-	slider.focus_exited.connect(ring.hide)
+	UI.style_slider(slider)
 	slider.value_changed.connect(func(n: float):
 		value.text = str(int(n)) + unit
 		_apply(property, int(n))
@@ -341,7 +415,7 @@ func _slider(caption: String, property: String, low := 0, high := 100, unit := "
 	line.add_child(UI.expand(slider))
 	line.add_child(value)
 	var row := UI.labeled(caption, line, 145)
-	%Controls.add_child(row)
+	_describe(row, caption, property)
 	return row
 
 
@@ -365,7 +439,7 @@ func _reset_keys() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree():
+	if not is_visible_in_tree() or get_tree().has_group(Guide.GROUP):
 		return
 	if not _rebinding.is_empty() and event is InputEventKey and event.pressed:
 		get_viewport().set_input_as_handled()
@@ -384,8 +458,10 @@ func _input(event: InputEvent) -> void:
 
 
 func back() -> void:
-	if is_instance_valid(_editor):
-		_editor.close()
+	if is_instance_valid(_setup):
+		_setup.back()
+	elif is_instance_valid(_editor):
+		_editor.back()
 	elif _rebinding.is_empty():
 		close()
 	else:
@@ -393,6 +469,8 @@ func back() -> void:
 
 
 func close() -> void:
+	if is_instance_valid(_setup):
+		_setup.close()
 	if is_instance_valid(_editor):
 		_editor.close()
 	_cancel_listen()

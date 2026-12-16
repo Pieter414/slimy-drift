@@ -2,6 +2,8 @@ extends RefCounted
 ## The server owns contacts, scoring and results. The driver predicts at 60 Hz.
 ## Opponents play back a short history of server ticks, independent of arrival time.
 const Events := preload("res://client/driving/events.gd")
+const Chain := preload("res://client/driving/chain.gd")
+const RoadEvents := preload("res://client/driving/road_events.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Chaos := preload("res://client/driving/chaos.gd")
 const Balance := preload("res://client/driving/balance.gd")
@@ -9,6 +11,7 @@ const Crew := preload("res://client/game/crew.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Session := preload("res://client/network/game_session.gd")
 const SnapshotWindow := preload("res://client/network/snapshot_window.gd")
+const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
 const STEP := 1.0 / 60.0
 const GREEN := 540
@@ -52,6 +55,7 @@ var _age := 0
 var _arrival_us := -1
 var _jitter_ms := -1.0
 var _delivery := SnapshotWindow.new()
+var _strip := PackedByteArray()
 
 var _pending: Array[Dictionary] = []
 var _held := {}
@@ -66,6 +70,8 @@ var _angle_error := Vector2.ZERO
 
 var _history: Array[Dictionary] = []
 var _visual_offsets := {}
+var _coasted := {}
+var _coast_errors := {}
 var _server_local := Vector2.ZERO
 var _playhead := 0.0
 var _delay := float(INTERPOLATE_TICKS)
@@ -126,6 +132,8 @@ func practice_grid(snapshot: Dictionary) -> void:
 			for sample in _history:
 				sample.cars.erase(id)
 			_visual_offsets.erase(id)
+			_coasted.erase(id)
+			_coast_errors.erase(id)
 	_visible = visible
 
 
@@ -157,6 +165,7 @@ func _connection_changed() -> void:
 		_arrival_us = -1
 		_jitter_ms = -1.0
 		_delivery.clear()
+		_strip = PackedByteArray()
 		_update_diagnostics()
 	for p in players:
 		if p.get("bot", false):
@@ -193,10 +202,12 @@ func _sample_arrival(tick: int, phase: String) -> void:
 	if _arrival_us < 0 or phase != frame.phase:
 		_jitter_ms = -1.0
 		_delivery.clear()
+		_strip = PackedByteArray()
 	else:
-		_delivery.record(frame.tick, tick)
 		var expected := (tick - int(frame.tick)) * STEP * 1000.0
 		var deviation := absf((now - _arrival_us) * 0.001 - expected)
+		_delivery.record(frame.tick, tick, deviation)
+		_strip = _delivery.strip()
 		_jitter_ms = deviation if _jitter_ms < 0 else lerpf(_jitter_ms, deviation, 0.15)
 	_arrival_us = now
 
@@ -207,6 +218,7 @@ func _update_diagnostics() -> void:
 	# Pending is measured in 60 Hz simulation ticks, not packets.
 	if not frame.has("net"):
 		frame.net = {}
+	frame.net.strip = _strip
 	frame.net.age_ms = age
 	frame.net.jitter_ms = roundi(_jitter_ms)
 	frame.net.gap_percent = _delivery.gap_percent()
@@ -227,7 +239,8 @@ func _sample_traffic(states: Array) -> void:
 	for state in states:
 		by_id[int(state.id)] = state
 	for player in players:
-		if player.online and player.id in by_id:
+		player.auto_drive = by_id.get(player.id, {}).get("auto_drive", false)
+		if player.id in by_id and (player.online or by_id[player.id].get("auto_drive", false)):
 			_traffic.append(by_id[player.id])
 		else:
 			_traffic.append({"id": player.id, "finish_ms": -1})
@@ -248,6 +261,7 @@ func _receive(message: Dictionary) -> void:
 	var tick := int(message.tick)
 	if not _last_frame.is_empty() and tick < frame.tick:
 		return
+	var overrun: bool = tick > frame.tick and _playhead > frame.tick
 	_sample_arrival(tick, message.phase)
 	var restart: bool = (
 		_last_frame.is_empty() or message.phase != frame.phase
@@ -274,6 +288,7 @@ func _receive(message: Dictionary) -> void:
 		_rate = lerpf(_rate, clampf(1.0 + error * 0.018, 0.94, 1.06), 0.25)
 	if restart or frame.tick != tick:
 		_age = 0
+	frame.director = message.get("director", {})
 	frame.phase = message.phase
 	frame.tick = tick
 	frame.acks = message.acks
@@ -292,6 +307,7 @@ func _receive(message: Dictionary) -> void:
 		if not _visible.has(id):
 			continue
 		var shown: Dictionary = _visible[id]
+		shown.auto_drive = car.get("auto_drive", false)
 		shown.swap_tick = int(car.get("swap_tick", 0))
 		var snap: bool = (
 			restart or frame.phase != "racing" or shown.get("opposite", false) != car.get("opposite", false) or shown.recoveries != car.recoveries or car.finish_ms != 0
@@ -299,15 +315,29 @@ func _receive(message: Dictionary) -> void:
 		if snap:
 			shown.merge(car, true)
 			_visual_offsets.erase(id)
+			_coasted.erase(id)
+			_coast_errors.erase(id)
 		else:
 			for key in AUTHORITY:
 				shown[key] = car[key]
 		Rules.sync_vehicle(shown, car)
 		for key in ["job", "until", "meter"]:
 			shown[key] = car.get(key, 0)
+		if event == "haunted":
+			shown.echoes = car.get("echoes", [])
 		if id == _local_id:
+			if event == "bounty":
+				RoadEvents.mission(shown, _session.mission_id, players)
+			elif event == "sabotage":
+				shown._mission = _session.mission_id
+				shown._laps = laps
 			_reconcile(car, shown, snap, message.acks[_session.player_id - 1])
 		else:
+			if overrun and not snap:
+				# The next interpolation segment replaces extrapolated motion.
+				# Retain the last *un-aligned* pose until we can compare them.
+				var offset: Vector2 = _visual_offsets.get(id, Vector2.ZERO)
+				_coasted[id] = Vector4(shown.x - offset.x, shown.y, shown.z - offset.y, shown.yaw)
 			samples[id] = car
 	_history.append({"tick": tick, "cars": samples})
 	if _history.size() > HISTORY_SIZE:
@@ -338,6 +368,9 @@ func _reconcile(server: Dictionary, shown: Dictionary, snap: bool, ack: int) -> 
 		_mask, server.held, Vector2(server.steering, server.throttle), _partner_axes
 	)
 	_partner_drift = server.handbrake and not (_mask & Crew.DRIFT)
+	if event == "double" and _mask in [Crew.FRONT_AXLE, Crew.REAR_AXLE]:
+		_partner_axes = (Vector2((server.job - 10) * .1, (server.meter - 100) * .01)
+			if _mask == Crew.FRONT_AXLE else Vector2(server.steering, (server.until - 100) * .01))
 	_predicted = server.duplicate()
 	if snap:
 		_clear_prediction()
@@ -377,13 +410,19 @@ func _reconcile(server: Dictionary, shown: Dictionary, snap: bool, ack: int) -> 
 
 
 func _predict(axes: Vector2, drift: bool, tick: int, setting := 0) -> void:
-	if _mask & Crew.GAS:
+	if _mask & Crew.GAS and not (mods & Rules.MECHANIC) and (event != "double" or _mask != Crew.REAR_AXLE):
 		_predicted.tune = setting
 	var merged := Crew.merge(axes, _partner_axes)
+	if event == "double":
+		var back := axes.x if _mask == Crew.REAR_AXLE else _partner_axes.x
+		_predicted._rear_turn = snappedf(back, .1)
+		merged.x = _partner_axes.x if _mask == Crew.REAR_AXLE else axes.x
 	if not _traffic.is_empty():
+		if event == "chained":
+			Chain.predict(_predicted, _traffic, _local_slot)
 		Chaos.predict(_predicted, _traffic, _local_slot, mods)
 	var freeze := Events.frozen(event, tick, _predicted)
-	Drive.step(_predicted, _local_model, 0. if freeze else merged.y, 0. if freeze else merged.x, not freeze and (drift or _partner_drift), STEP, mods, tick - GREEN)
+	Drive.step(_predicted, _local_model, 0. if freeze else merged.y, 0. if freeze else merged.x, not freeze and (drift or _partner_drift), STEP, Disasters.physics(frame, mods, tick), tick - GREEN, int(track.get("timeline", 0)))
 	if Events.platform(event):
 		Events.platform_surface(event, tick, _predicted, track)
 		return
@@ -495,7 +534,8 @@ func _render_rivals() -> void:
 			shown.y += a.vy * coast
 			shown.yaw += (a.yaw_rate + a.spin) * coast
 			if a.air > 0.0:
-				var gravity := Drive.LOW_GRAVITY if mods & Rules.GRAVITY else Drive.GRAVITY
+				var active := Disasters.physics(frame, mods, floori(_playhead))
+				var gravity := Drive.LOW_GRAVITY if active & Rules.GRAVITY else Drive.GRAVITY
 				if players.size() > 1 and track.get("id") == "orbit" and (int(_playhead) - GREEN) % 720 >= 360:
 					gravity = minf(gravity, 15.0)
 				shown.y -= 0.5 * gravity * coast * coast
@@ -504,8 +544,38 @@ func _render_rivals() -> void:
 			if a.fall > 0.0:
 				shown.fall += coast
 				shown.pitch -= 5.5 * coast
+		if id in _coasted or id in _coast_errors:
+			_settle_coast(shown)
 		if _local_id != 0 and _visible[_local_id].finish_ms == 0:
 			_align_nearby(shown)
+
+
+## A late hit or sharp turn can invalidate all six extrapolated ticks. Fold
+## only the discontinuity into a short decay. Keep normal travel, velocities,
+## authority, buffered poses and checkpoint teleports completely unfiltered.
+func _settle_coast(car: Dictionary) -> void:
+	var offset: Vector3
+	var angle: float
+	if car.id in _coasted:
+		var old: Vector4 = _coasted[car.id]
+		_coasted.erase(car.id)
+		offset = Vector3(old.x - car.x, old.y - car.y, old.z - car.z)
+		var speed := Vector3(car.vx, car.vy, car.vz).length()
+		offset = offset.move_toward(Vector3.ZERO, speed * STEP * _rate + .12)
+		angle = move_toward(angle_difference(car.yaw, old.w), 0., .14)
+	else:
+		var error: Vector4 = _coast_errors[car.id]
+		offset = Vector3(error.x, error.y, error.z)
+		offset -= (offset * .2).limit_length(.34)
+		angle = error.w - clampf(error.w * .22, -.16, .16)
+	if offset.length_squared() < .000001 and absf(angle) < .001:
+		_coast_errors.erase(car.id)
+		return
+	_coast_errors[car.id] = Vector4(offset.x, offset.y, offset.z, angle)
+	car.x += offset.x
+	car.y += offset.y
+	car.z += offset.z
+	car.yaw = wrapf(car.yaw + angle, -PI, PI)
 
 
 func _align_nearby(rival: Dictionary) -> void:

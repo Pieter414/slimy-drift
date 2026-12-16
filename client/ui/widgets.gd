@@ -60,6 +60,25 @@ static func shape(fill: Color, radius: int, border := 0, padding := 0) -> StyleB
 	return box
 
 
+static func style_slider(slider: HSlider) -> void:
+	slider.add_theme_stylebox_override("slider", shape(SOFT, 8, 1, 6))
+	var filled := shape(PURPLE, 8, 1, 6)
+	slider.add_theme_stylebox_override("grabber_area", filled)
+	slider.add_theme_stylebox_override("grabber_area_highlight", filled)
+	var knob := preload("res://client/ui/art/knob.svg")
+	slider.add_theme_icon_override("grabber", knob)
+	slider.add_theme_icon_override("grabber_highlight", knob)
+	# HSlider shares its highlighted grabber between hover and focus.
+	var ring := Panel.new()
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring.add_theme_stylebox_override("panel", STYLE.get_stylebox("focus", "Button"))
+	slider.add_child(ring)
+	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ring.hide()
+	slider.focus_entered.connect(ring.show)
+	slider.focus_exited.connect(ring.hide)
+
+
 static func expand(item: Control) -> Control:
 	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return item

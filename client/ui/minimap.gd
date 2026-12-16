@@ -12,12 +12,16 @@ var _zoom := 1.0
 var _target := Node2D.new()
 var _dots: Dictionary[int, Node2D] = {}
 var _arrow := Node2D.new()
+var _mark := Node2D.new()
 
 
 func _ready() -> void:
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	_target.draw.connect(_draw_target)
 	add_child(_target)
+	_mark.draw.connect(_draw_mark)
+	add_child(_mark)
+	_mark.hide()
 	_arrow.draw.connect(_draw_arrow)
 	add_child(_arrow)
 
@@ -43,7 +47,12 @@ func clear_drivers() -> void:
 	_dots.clear()
 
 
-func sync(driver: Dictionary, cars: Array, colors: Dictionary) -> void:
+func sync(driver: Dictionary, cars: Array, colors: Dictionary, target_id := -1) -> void:
+	# Only the assigned driver gets this hint. Keep the route and names
+	# separate and move the ring by transform like the other markers.
+	_mark.hide()
+	if target_id < 0:
+		target_id = driver.get("_mission", 0) if driver.has("_target_name") else 0
 	_target.position = _route[posmod(-int(driver.gate) if driver.get("opposite", false) else int(driver.gate), 8) * ((_route.size() - 1) / 8)]
 	_arrow.position = Vector2(driver.x, driver.z) * _zoom
 	_arrow.rotation = -driver.yaw
@@ -61,6 +70,17 @@ func sync(driver: Dictionary, cars: Array, colors: Dictionary) -> void:
 		var marker := _dots[car.id]
 		marker.visible = car.finish_ms == 0 and not car.get("_invisible", false)
 		marker.position = Vector2(car.x, car.z) * _zoom
+		if car.id == target_id and marker.visible:
+			_mark.position = marker.position
+			_mark.show()
+
+
+func _draw_mark() -> void:
+	_mark.draw_arc(Vector2.ZERO, 11., 0., TAU, 16, STROKE, 6.)
+	_mark.draw_arc(Vector2.ZERO, 11., 0., TAU, 16, UI.HONEY, 3.)
+	for i in 4:
+		var axis := Vector2.RIGHT.rotated(i * PI * .5)
+		_mark.draw_line(axis * 9., axis * 16., UI.HONEY, 3.)
 
 
 func _draw() -> void:

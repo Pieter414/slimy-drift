@@ -2,10 +2,11 @@ extends RefCounted
 
 const Events := preload("res://client/driving/events.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Style := preload("res://client/game/driver_style.gd")
-const VERSION := 7
+const VERSION := 8
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const MAX_PLAYERS := Crew.MAX_PLAYERS
 const MAX_BOTS := Crew.MAX_CARS - 1
@@ -15,8 +16,11 @@ const REACTIONS := {"laugh": "Ha ha!", "sorry": "My bad!", "nice": "Nice!", "fou
 const CALLOUTS := ["go", "brake", "left", "right"]
 const ROUNDS := [1, 3, 5, 10]
 const MAX_TIME_MS := 5 * 360_000
-const AWARDS := ["contacts", "airtime_ms", "victims", "honks", "drift_ms", "comeback", "air_distance", "longest_fall"]
+const AWARDS := ["distance_m", "race_ms", "contacts", "airtime_ms", "victims", "honks", "drift_ms", "comeback", "air_distance", "longest_fall"]
 const ERROR_MESSAGES := {
+	"workshop_schedule": "End the scheduled Grand Prix or choose an open schedule before a shared test.",
+	"workshop_pit": "Wait for the practice drivers to return to the room before changing the test track.",
+	"chat_rejected": "Chat unavailable. Wait a moment and never share private keys.",
 	"invalid_name": "Use a name with 1 to 16 characters.",
 	"invalid_code": "Enter the six letters or numbers in the room code.",
 	"room_not_found": "Room not found. Check the code and try again.",
@@ -41,8 +45,10 @@ const ERROR_MESSAGES := {
 	"settings_changed": "Race settings changed. Review the setup and ready up again.",
 	"host_only": "Only the host can do that.",
 	"rivals_needed": "These rules need two cars. Add a bot in Race rules or invite another crew.",
+	"trios_needed": "Broken Telephone needs three humans in every car. Invite more friends or turn it off.",
 	"crew_needed": "Invite a teammate or turn off Hot Swap and Blind Driver in Race rules.",
 	"relay_needed": "Relay needs at least two friends sharing a car in Pairs or Trios.",
+	"pairs_needed": "Double Trouble needs exactly two people in each car. Choose Pairs and invite an even number.",
 	"guide_needed": "Invite a navigator for Blind pairs or Blind trios.",
 	"players_needed": "Invite a driver or add bots in Race rules.",
 	"practice_full": "Ten drivers are already practicing. Join when a spot opens.",
@@ -89,8 +95,58 @@ static func valid_options(options: Dictionary) -> bool:
 		and event in Events.IDS and not (int(options.mods) & Events.blocked(event, split_controls))
 		and options.get("swap") is bool
 		and (not options.swap or Events.allows_swap(event))
-		and (not options.has("mode") or split_controls or (not Rules.needs_crew(options) and event != "relay"))
+		and (event != "double" or options.get("mode", "pairs") == "pairs")
+		and (event != "journey" or (int(options.rounds) >= 3 and (int(options.mods) & Rules.DAMAGE_MASK)))
+		and Rules.valid_roles(int(options.mods), options.swap)
+		and _valid_plan(options)
+		and (not options.has("mode") or (options.mode is String and not (int(options.mods) & Rules.crew_block(options.mode))
+			and (split_controls or (not options.swap and event != "relay"))))
 	)
+
+
+static func _valid_plan(options: Dictionary) -> bool:
+	var ids: Variant = options.get("playlist", [])
+	var cut: Variant = options.get("knockout", false)
+	if ids is not Array or cut is not bool:
+		return false
+	if cut and (options.get("mode", "classic") != "classic" or options.rounds < 3 or options.get("event", "") in ["teams", "journey"]):
+		return false
+	if ids.is_empty():
+		return true
+	if ids.size() != options.rounds or options.rounds == 1:
+		return false
+	var mode: Variant = options.get("mode", "classic")
+	for id in ids:
+		if id is not String or id not in Events.IDS or id == "journey" or (cut and id == "teams"):
+			return false
+		if (id == "double" and mode != "pairs") or (id == "relay" and mode not in ["pairs", "trios"]):
+			return false
+		if int(options.mods) & Events.blocked(id, mode in ["pairs", "trios"]) or (options.swap and not Events.allows_swap(id)):
+			return false
+	return true
+
+
+static func _valid_bracket(message: Dictionary) -> bool:
+	if not message.get("knockout", false):
+		return not message.has("bracket")
+	var b: Variant = message.get("bracket")
+	if b is not Dictionary or not _whole(b.get("winner"), 0, MAX_GRID_ID):
+		return false
+	for key in ["semis", "final"]:
+		if b.get(key) is not Array or b[key].size() != (4 if key == "semis" else 2):
+			return false
+		var seen := {}
+		for i in b[key].size():
+			var v: Variant = b[key][i]
+			if not _whole(v, 0, MAX_GRID_ID) or int(v) in seen:
+				return false
+			b[key][i] = int(v)
+			if int(v) != 0:
+				if key == "final" and int(v) not in b.semis.slice(i * 2, i * 2 + 2):
+					return false
+				seen[int(v)] = true
+	b.winner = int(b.winner)
+	return b.winner == 0 or b.winner in b.final
 
 
 static func valid_schedule(value: Variant, rounds: int) -> bool:
@@ -147,6 +203,8 @@ static func _valid_cup(message: Dictionary) -> bool:
 			return false
 	if (
 		not _whole(message.get("round"), 1, int(message.rounds))
+		or not _valid_bracket(message)
+		or (message.get("playlist", []).size() > 0 and message.playlist[int(message.round) - 1] != message.get("event", ""))
 		or standings is not Array or standings.size() > MAX_GRID_ID
 		or played is not Array or played.size() > message.rounds
 	):
@@ -191,6 +249,14 @@ static func valid_case(value: Variant, grid: Array) -> bool:
 	return grid.any(func(c): return c.id == value.left) and grid.any(func(c): return c.id == value.right)
 
 
+# Drawings in progress may have temporary overlaps. Only check the bounded
+# data format here. The room's selected track still undergoes a full build.
+static func valid_sheet(sheet: Variant) -> bool:
+	return (sheet is Dictionary and _whole(sheet.get("revision"), 1, 2147483647)
+		and valid_id(sheet.get("author")) and sheet.get("track") is String
+		and Data.Blueprint.new().read(sheet.track))
+
+
 static func valid_room(message: Dictionary, local_id: int) -> bool:
 	if (
 		message.get("code") is not String or not valid_code(message.code) or message.get("listed", false) is not bool
@@ -199,6 +265,7 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 		or message.players.size() > message.capacity
 		or not valid_id(message.get("host"))
 		or message.get("phase") not in ["lobby", "intro", "countdown", "racing", "results"]
+		or (message.has("sheet") and (message.phase != "lobby" or not valid_sheet(message.sheet)))
 		or not Data.valid_route(message.get("track"))
 		or not valid_id(message.get("laps")) or message.laps > 5
 		or message.get("mode") not in Crew.MODES or message.get("adaptive") is not bool
@@ -226,6 +293,7 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 	for player in message.players + watchers:
 		if (
 			not _valid_driver(player, 1, highest_id) or player.id in occupied
+			or player.get("quiet", false) is not bool
 			or player.get("practice", false) is not bool or player.get("loading", false) is not bool
 			or player.get("ready") is not bool or player.get("online") is not bool
 			or not valid_id(player.get("team"))
@@ -270,10 +338,23 @@ static func valid_sequence(value: Variant) -> bool:
 	return _whole(value, 1, 2147483647)
 
 
+static func valid_echoes(value: Variant) -> bool:
+	if value is not Array or value.size() > 4:
+		return false
+	for pose in value:
+		if pose is not Array or pose.size() != 4:
+			return false
+		for axis in pose:
+			if not (axis is float or axis is int) or not is_finite(axis) or absf(axis) > 10000.:
+				return false
+	return true
+
+
 static func valid_snapshot(frame: Dictionary) -> bool:
 	if (
 		frame.get("phase") not in ["intro", "countdown", "racing", "results"]
 		or not _whole(frame.get("tick"), 0, 2147483647)
+		or not Disasters.valid(frame.get("director", {}), int(frame.tick))
 		or not _whole(frame.get("time_ms"), -9000, MAX_TIME_MS)
 		or not _whole(frame.get("remaining_ms"), 0, MAX_TIME_MS)
 		or (frame.phase == "intro") != (frame.time_ms < -3000)
@@ -293,7 +374,8 @@ static func valid_snapshot(frame: Dictionary) -> bool:
 	for car in frame.cars:
 		if (
 			car is not Dictionary or not _whole(car.get("id"), 1, MAX_GRID_ID) or int(car.id) in occupied
-			or not Rules.valid_state(car, int(frame.tick))
+			or car.get("auto_drive", false) is not bool or not Rules.valid_state(car, int(frame.tick))
+			or (car.has("echoes") and not valid_echoes(car.echoes))
 			or not _whole(car.get("job", 0), 0, MAX_PLAYERS) or car.get("opposite", false) is not bool
 			or not _whole(car.get("meter", 0), 0, MAX_TIME_MS) or not _whole(car.get("until", 0), 0, 2147483647)
 			or car.get("braking") is not bool or car.get("offroad") is not bool

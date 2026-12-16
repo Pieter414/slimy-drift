@@ -1,6 +1,7 @@
 extends RefCounted
 ## Pure presentation. Every page reads the completed race's snapshot, so
 ## returning from a highlight never awards points or unlocks anything twice.
+const CupPlan := preload("res://client/game/cup_plan.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Career := preload("res://client/game/career.gd")
@@ -134,7 +135,8 @@ static func cup(series: Dictionary, seat_id: int) -> Control:
 	var teams: Array = series.get("team_scores", [])
 	if teams.size() == 2:
 		caption += "     ·     Mint  %d     Cherry  %d" % [teams[0], teams[1]]
-	var title := _line(caption + "    ·    Wins break ties", 19, UI.PURPLE)
+	caption = CupPlan.status(series) if series.get("bracket", {}) else caption + "    ·    Wins break ties"
+	var title := _line(caption, 19, UI.PURPLE)
 	block.add_child(UI.centered(title))
 	var names := {}
 	for score in table:
@@ -156,7 +158,10 @@ static func cup(series: Dictionary, seat_id: int) -> Control:
 			if entry.id > Crew.MAX_PLAYERS:
 				name += "   ·   Bot"
 			var fill := UI.HONEY if entry.id == seat_id else UI.SOFT
-			if i == 0 and entry.id != seat_id and entry.points > 0:
+			var top: bool = i == 0 and entry.points > 0
+			if series.get("bracket", {}) and final:
+				top = entry.id == series.bracket.winner
+			if top and entry.id != seat_id:
 				fill = UI.MINT
 			list.add_child(_score(str(i + 1), name, str(entry.wins), str(entry.points), fill))
 	return block

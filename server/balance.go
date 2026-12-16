@@ -15,7 +15,7 @@ func (r *race) updateBalance() {
 		if d == nil {
 			continue
 		}
-		if d.finishMS < 0 || !d.online() {
+		if d.finishMS < 0 || !d.active() {
 			d.assist = 0
 			continue
 		}
