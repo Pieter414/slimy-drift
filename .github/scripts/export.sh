@@ -7,6 +7,11 @@ cleanup() {
 }
 trap cleanup EXIT
 if [[ "$PLATFORM" == Android && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+  # Once an installable release has shipped, losing the official pin or
+  # signing credentials must block publication instead of changing identity.
+  if [[ "${GITHUB_REPOSITORY:-}" == "slimmy-drift/slimy-drift" ]]; then
+    : "${SIGNER_SHA256:?Missing ANDROID_SIGNER_SHA256 on an official release}"
+  fi
   if [[ -n "${STORE_B64:-}${STORE_ALIAS:-}${STORE_PASSWORD:-}${SIGNER_SHA256:-}" ]]; then
     : "${STORE_B64:?Missing ANDROID_KEYSTORE_BASE64}"
     : "${STORE_ALIAS:?Missing ANDROID_KEY_ALIAS}"

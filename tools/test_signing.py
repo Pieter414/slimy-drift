@@ -1,7 +1,9 @@
 """A partial signing configuration must never silently create a debug build."""
 
 import hashlib
+import os
 from pathlib import Path
+import shutil
 import ssl
 import subprocess
 import tempfile
@@ -14,6 +16,28 @@ import verify_android
 
 
 class SigningTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Linux export job uses Bash")
+    def test_official_tags_require_pin_and_all_credentials(self):
+        # Fail before exporting, even if the entire signing configuration vanished.
+        script = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "export.sh"
+        env = {
+            "PATH": os.environ["PATH"], "PLATFORM": "Android", "GITHUB_EVENT_NAME": "push",
+            "GITHUB_REF_TYPE": "tag", "GITHUB_REPOSITORY": "slimmy-drift/slimy-drift",
+        }
+        with tempfile.TemporaryDirectory() as workspace:
+            for variable, name in (
+                ("SIGNER_SHA256", "ANDROID_SIGNER_SHA256"),
+                ("STORE_B64", "ANDROID_KEYSTORE_BASE64"),
+                ("STORE_ALIAS", "ANDROID_KEY_ALIAS"),
+                ("STORE_PASSWORD", "ANDROID_KEY_PASSWORD"),
+            ):
+                with self.subTest(missing=name):
+                    result = subprocess.run(["bash", str(script)], env=env, cwd=workspace,
+                                            capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Missing " + name, result.stderr)
+                env[variable] = "fixture"
+
     def test_verified_signer(self):
         # Changing the display format must not affect key pinning.
         def cert(data):
