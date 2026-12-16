@@ -68,7 +68,12 @@ func _run() -> void:
 		host.set_options(draft)
 	if not await _until("modifiers", _has_plans):
 		return
-	var phone: Array = rooms[0]
+	var phone: Array = rooms[0].duplicate()
+	# Both guests join concurrently. Broken Telephone assigns the messenger
+	# to the lower server seat, which may belong to either guest.
+	phone.sort_custom(func(a: Session, b: Session): return a.player_id < b.player_id)
+	if not _test(phone.map(func(c): return c.player_id) == [1, 2, 3], "telephone seats"):
+		return
 	var mechanic: Array = rooms[1]
 	var camera: Array = rooms[2]
 	var cup: Array = rooms[3]
