@@ -1,10 +1,12 @@
 [gd_resource type="Theme" format=3]
 
 [ext_resource type="FontFile" path="res://client/ui/fonts/Nunito.ttf" id="1_38oky"]
+[ext_resource type="FontFile" path="res://client/ui/fonts/SlimmySigns.ttf" id="2_signs"]
 
 [sub_resource type="FontVariation" id="FontVariation_82wgi"]
 resource_name = "Display"
 base_font = ExtResource("1_38oky")
+fallbacks = Array[Font]([ExtResource("2_signs")])
 variation_opentype = {
 "weight": 1000
 }
@@ -275,6 +277,7 @@ corner_radius_bottom_left = 12
 [sub_resource type="FontVariation" id="FontVariation_eqas8"]
 resource_name = "Body"
 base_font = ExtResource("1_38oky")
+fallbacks = Array[Font]([ExtResource("2_signs")])
 variation_opentype = {
 "weight": 720
 }

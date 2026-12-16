@@ -3,6 +3,7 @@ extends SceneTree
 const Archive := preload("res://client/game/archive.gd")
 const Quick := preload("res://client/game/quick_race.gd")
 const Rules := preload("res://client/game/rules.gd")
+const STYLE := preload("res://client/ui/lobby_theme.tres")
 const MASK := Rules.REVERSE | Rules.WIND
 var _errors := 0
 var _profile: Node
@@ -31,6 +32,10 @@ func _key(key: Key) -> void:
 
 
 func _run() -> void:
+	# A desktop system font can mask missing characters in Web exports.
+	for font: Font in [STYLE.default_font, STYLE.get_font("font", "Button")]:
+		for glyph in "←↑↓→●":
+			_check(font.has_char(glyph.unicode_at(0)), "bundled direction or marker " + glyph)
 	_profile = root.get_node("Profile")
 	_profile.persistent = false
 	_profile.check_updates = false

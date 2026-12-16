@@ -107,6 +107,8 @@ floppy slime co-drivers original. There are no guardrails.
   Append `-- --scratch` for a preview. Commit `client/ui/art/car_cards.webp`
   and its import settings when updating the atlas.
   `tools/compose.py` renders the audio library.
+  The bundled arrow and dot fallback keeps Web independent of system fonts.
+  Only regenerating it with `python tools/draw_symbols.py` needs fontTools.
   Preserve licenses for fonts and third-party code. Treat `addons/godot_ai/`
   and `.agents/skills/` as pinned upstream files.
 

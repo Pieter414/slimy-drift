@@ -200,7 +200,7 @@ def check_package(preset):
     required.extend(f"client/world/previews/{track['id']}.png.import" for track in tracks)
     required.extend(f"client/audio/{track['id']}.ogg.import" for track in tracks)
     required.extend(["client/audio/menu.ogg.import", "client/ui/art/car_cards.webp.import",
-                     "client/ui/art/callouts.svg.import"])
+                     "client/ui/art/callouts.svg.import", "client/ui/fonts/SlimmySigns.ttf.import"])
     required.extend(icon.relative_to(ROOT).as_posix() + ".import"
                     for icon in (ROOT / "client/ui/art/symbols").glob("*.svg"))
     required.extend(f"client/vehicles/baked/{car['id']}.res" for car in cars)
