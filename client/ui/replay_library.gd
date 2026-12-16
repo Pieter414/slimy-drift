@@ -9,6 +9,7 @@ const Library := preload("res://client/replay/library.gd")
 const Tape := preload("res://client/replay/tape.gd")
 const Transfer := preload("res://client/replay/transfer.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const GhostSetup := preload("res://client/ui/ghost_setup.gd")
@@ -22,8 +23,10 @@ var _index := 0
 var _mode := BROWSE
 var _tape: Tape
 var _working := false
+var _leave_after_read := false
+var reopen := ""
 var _worker: Thread
-var _count := UI.label("", 18, true, UI.PURPLE)
+var _count := UI.label("", 17, true, UI.MINT)
 var _cards := UI.column(9)
 var _pager: HBoxContainer
 var _detail := UI.column(11)
@@ -48,15 +51,23 @@ func _ready() -> void:
 	panel.name = "LibraryCard"
 	panel.custom_minimum_size.x = 1000
 	center.add_child(panel)
-	var stack := UI.column(16)
+	var stack := UI.column(12)
 	panel.add_child(stack)
+	var header := PanelContainer.new()
+	header.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 16, 0, 12))
+	stack.add_child(header)
 	var head := UI.row(14)
-	head.add_child(UI.expand(UI.label("Race replays", 35, true)))
+	header.add_child(head)
+	var mark := TextureRect.new()
+	mark.texture = UI.icon("replay")
+	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.modulate = UI.HONEY
+	head.add_child(mark)
+	head.add_child(UI.expand(UI.label("Race replays", 31, true, UI.PAPER)))
 	head.add_child(_count)
 	_import = _action("Import", _share.bind(false))
 	head.add_child(_import)
-	head.add_child(_action("Back", back))
-	stack.add_child(head)
+	head.add_child(UI.symbol(_action("Back", back), "back"))
 	var body := UI.row(23)
 	stack.add_child(body)
 	var left := UI.column(12)
@@ -85,7 +96,7 @@ func _ready() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.custom_minimum_size.y = 25
 	stack.add_child(_status)
-	_refresh()
+	_refresh(reopen)
 
 
 func _action(title: String, handler: Callable, kind := "Quiet") -> Button:
@@ -98,6 +109,11 @@ func _action(title: String, handler: Callable, kind := "Quiet") -> Button:
 
 func back() -> void:
 	if _working:
+		if _mode == BROWSE:
+			# The user should not have to press Back twice just because
+			# the selected recording is large. Don't block on a worker.
+			_leave_after_read = true
+			_show_status("Returning to Studio…")
 		return
 	if _mode != BROWSE:
 		_transfer.cancel()
@@ -144,6 +160,11 @@ func _choose(index: int, validated: Tape = null) -> void:
 	if not _entries.is_empty() and not _tape:
 		var item := _entries[index]
 		_tape = await _work(library.read.bind(item.name), item.size)
+		if _leave_after_read:
+			_leave_after_read = false
+			closed.emit()
+			return
+	reopen = "" if _entries.is_empty() else _entries[_index].name
 	_browse()
 
 
@@ -160,6 +181,9 @@ func _work(task: Callable, bytes: int) -> Variant:
 	_show_status("Verifying the recording and circuit.")
 	await get_tree().process_frame
 	await get_tree().process_frame
+	if _leave_after_read:
+		_working = false
+		return null
 	if not OS.has_feature("web"):
 		_worker = Thread.new()
 	var result: Variant
@@ -258,7 +282,7 @@ func _browse() -> void:
 	if OS.has_feature("web") and not OS.is_userfs_persistent():
 		_show_status("Browser storage is temporary. Export your replays before closing the page.")
 	if _entries.is_empty():
-		_title("Take on a friend")
+		_title("Race a friend’s ghost")
 		_detail.add_child(_poster("tide", 183))
 		_caption("Import a .sdr file to watch the race or compete against a finisher’s ghost.")
 		_detail.add_child(_action("Import replay", _share.bind(false), "Primary"))
@@ -278,9 +302,14 @@ func _browse() -> void:
 		cars, "s" if cars != 1 else "",
 	], true)
 	var rules := Rules.names(_tape.mods)
-	_caption("  ·  ".join(rules) if rules.size() else "Classic circuit")
+	var summary := Events.title(_tape.event)
+	if rules:
+		summary += "   ·   " + ("  ·  ".join(rules) if rules.size() <= 2 else "%d active modifiers" % rules.size())
+	_caption(summary)
+	if rules.size() > 2:
+		_detail.get_child(-1).tooltip_text = "\n".join(rules)
 	var buttons := UI.row()
-	var view := _action("Watch replay", _watch, "Primary")
+	var view := UI.symbol(_action("Watch replay", _watch, "Primary"), "play")
 	var ghost := _action("Ghost race", _ghost, "")
 	ghost.disabled = Library.challengers(_tape).is_empty()
 	if ghost.disabled:
@@ -348,7 +377,7 @@ func _share(exporting: bool) -> void:
 		_caption("%s  ·  %.2f MiB" % [_tape.track.name, _entries[_index].size / 1048576.], true)
 		_caption("Replays include driver names, cars and race action. Share them only with people you trust.")
 	else:
-		_caption("Choose a Slimmy Drift replay from this version of the game. Files can be up to 8 MiB.")
+		_caption("Choose a compatible Slimmy Drift replay. Files can be up to %d MiB." % (Tape.MAX_BYTES / 1048576))
 	var first: Button
 	if Transfer.can_pick():
 		first = _action("Save .sdr file", _export_file, "Primary") if exporting else _action(

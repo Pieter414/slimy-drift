@@ -9,9 +9,69 @@ const Style := preload("res://client/game/driver_style.gd")
 const TINTS := [UI.HONEY, UI.MINT, Color("ffacbd"), Color("a2d9ff"), Color("feb683"), Color("cdb6ff")]
 
 
+class Experience extends HBoxContainer:
+	const STEP := Career.Progression.LEVEL_XP
+	var _from: int
+	var _to: int
+	var _total := UI.label("", 16, true, UI.PURPLE)
+	var _level := UI.label("", 16, true)
+	var _bar := ProgressBar.new()
+	var _anim: Tween
+
+	func _init(reward: Dictionary) -> void:
+		name = "Experience"
+		_from = reward.before
+		_to = reward.after
+		add_theme_constant_override("separation", 8)
+		_total.custom_minimum_size.x = 86
+		_level.custom_minimum_size.x = 55
+		add_child(_total)
+		add_child(_level)
+		_bar.custom_minimum_size = Vector2(121, 11)
+		_bar.size_flags_vertical = SIZE_SHRINK_CENTER
+		_bar.max_value = STEP
+		_bar.show_percentage = false
+		_bar.add_theme_stylebox_override("background", UI.shape(Color("d8cef3"), 5))
+		_bar.add_theme_stylebox_override("fill", UI.shape(UI.PURPLE, 5))
+		add_child(_bar)
+		tooltip_text = "%d XP   ·   %d XP to level %d" % [_to, STEP - _to % STEP, _number(_to) + 1]
+		accessibility_name = "Earned %d XP. %s" % [_to - _from, tooltip_text]
+		_bar.tooltip_text = tooltip_text
+
+	func _ready() -> void:
+		if get_node("/root/Profile").reduced_motion:
+			_set_xp(_to)
+		else:
+			_set_xp(_from)
+			_anim = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			_anim.tween_method(_set_xp, _from, _to, .9)
+			visibility_changed.connect(_visible)
+
+	func _visible() -> void:
+		# The game may open a highlight immediately after the finish.
+		if not _anim or not _anim.is_valid():
+			return
+		if is_visible_in_tree():
+			_anim.play()
+		else:
+			_anim.pause()
+
+	func _number(amount: int) -> int:
+		return 1 + floori(float(amount) / STEP)
+
+	func _set_xp(amount: int) -> void:
+		_total.text = "+%d XP" % (amount - _from)
+		_level.text = "Lv %d" % _number(amount)
+		if _number(amount) > _number(_from):
+			_level.add_theme_color_override("font_color", Color("087554"))
+		_bar.value = amount % STEP
+
+
 class Medal extends Control:
 	var _tint: Color
 	var _kind: String
+	var _spark := 0.
+	var _played := false
 
 	func _init(tint: Color, kind: String) -> void:
 		mouse_filter = MOUSE_FILTER_IGNORE
@@ -20,8 +80,33 @@ class Medal extends Control:
 		_tint = tint
 		_kind = kind
 
+	func _ready() -> void:
+		if _kind == "unlock":
+			visibility_changed.connect(_celebrate)
+			_celebrate.call_deferred()
+
+	func _celebrate() -> void:
+		if _played or not is_visible_in_tree():
+			return
+		var profile := get_node("/root/Profile")
+		if profile.reduced_motion or not profile.effects:
+			return
+		_played = true
+		var animation := create_tween()
+		animation.tween_method(func(value: float):
+			_spark = value
+			queue_redraw()
+		, 0., 1., .78)
+
 	func _draw() -> void:
-		draw_set_transform(size * 0.5)
+		var t := _spark
+		if t > 0. and t < 1.:
+			for i in 8:
+				var ray := Vector2.UP.rotated(TAU * float(i) / 8.)
+				var offset := ray * (22. + 22. * t) + Vector2.DOWN * (t * t * 31. - 19. * t)
+				draw_set_transform(size * .5 + offset, i * .65 + TAU * t)
+				draw_rect(Rect2(-2., -4., 4., 8.), Color(TINTS[i % TINTS.size()], 1. - t))
+		draw_set_transform(size * 0.5, 0., Vector2.ONE * (1. + sin(t * PI) * .1))
 		draw_circle(Vector2.ZERO, 23, UI.INK, true, -1, true)
 		draw_circle(Vector2.ZERO, 20.5, _tint, true, -1, true)
 		match _kind:
@@ -29,15 +114,15 @@ class Medal extends Control:
 				draw_arc(Vector2(4, -5), 8, PI, TAU, 20, UI.INK, 3.5, true)
 				draw_style_box(UI.shape(UI.INK, 4), Rect2(-10, -5, 20, 17))
 				draw_circle(Vector2(0, 3), 3, _tint, true, -1, true)
-			"Insurance Nightmare":
+			"Public Enemy":
 				_burst(8, 9)
 				draw_circle(Vector2.ZERO, 3, _tint, true, -1, true)
-			"Frequent Flyer":
+			"Most Airborne":
 				_shape([-15, -3, 13, -12, 6, 13, -2, 5, 7, -7, -6, 2])
-			"Professional Victim":
+			"Insurance Fraud":
 				for radius in [13, 9, 5]:
 					draw_circle(Vector2.ZERO, radius, _tint if radius == 9 else UI.INK, true, -1, true)
-			"Geographically Challenged":
+			"Worst Driver":
 				draw_circle(Vector2(0, -4), 10, UI.INK, true, -1, true)
 				_shape([-9, 0, 9, 0, 0, 15])
 				draw_circle(Vector2(0, -4), 4, _tint, true, -1, true)
@@ -90,9 +175,9 @@ static func unlocks(titles: PackedStringArray) -> Control:
 
 
 static func _tiles(rows: Array, unlock: bool) -> Control:
-	var grid := UI.column(8)
+	var grid := UI.column(5 if rows.size() > 15 else 8)
 	grid.name = "Rewards" if unlock else "Awards"
-	var columns := 3 if rows.size() > 8 else 2
+	var columns := 4 if rows.size() > 15 else (3 if rows.size() > 8 else 2)
 	var dense := rows.size() > columns * 3
 	var band: HBoxContainer
 	for i in rows.size():
@@ -109,7 +194,7 @@ static func _tiles(rows: Array, unlock: bool) -> Control:
 		var text := UI.column(0 if dense else 3)
 		text.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_child(UI.expand(text))
-		var small := dense or columns == 3
+		var small := dense or columns >= 3
 		text.add_child(_line(item.title, 15 if small else 18, UI.PURPLE))
 		text.add_child(_line(item.name, 17 if small else 22, UI.INK))
 		text.add_child(_line(item.detail, 14 if small else 17, UI.SUBTLE, false))

@@ -11,7 +11,14 @@ signal frame_requested(direction: int)
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const PLAY_ICON := preload("res://client/ui/art/symbols/play.svg")
+const PAUSE_ICON := preload("res://client/ui/art/pause.svg")
 var _panel := PanelContainer.new()
+var _course: Label
+var _caption_row := UI.row(12)
+var _actions: HBoxContainer
+var _key_layer: Control
+var _keys_ms := PackedInt32Array()
 var _play: Button
 var _camera: Button
 var _speed: Button
@@ -37,61 +44,133 @@ func setup(track: String, count: int, start_ms: int, end_ms: int, highlight: boo
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.add_child(_panel)
 	_panel.z_index = 1
-	var box := UI.column(4)
+	var shell := UI.shape(Color(UI.NIGHT, .96), 22, 0, 13)
+	shell.shadow_size = 12
+	shell.shadow_color = Color(UI.NIGHT, .28)
+	_panel.add_theme_stylebox_override("panel", shell)
+	var box := UI.column(3)
 	_panel.add_child(box)
-	var heading := UI.row(16)
-	box.add_child(heading)
-	_badge = UI.label("CRASH CAM" if highlight else "REPLAY", 18, true, UI.INK)
-	_badge.add_theme_stylebox_override("normal", UI.shape(UI.HONEY if highlight else UI.MINT, 10, 0, 7))
-	heading.add_child(_badge)
-	var course := UI.label(track, 20, true, UI.SUBTLE)
-	heading.add_child(course)
-	_who = UI.label("", 21, true)
-	_who.clip_text = true
-	_who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	heading.add_child(UI.expand(_who))
+	box.add_child(_caption_row)
+	_badge = UI.label("CRASH CAM" if highlight else "REPLAY", 16, true, UI.INK)
+	_badge.add_theme_stylebox_override("normal", UI.shape(UI.HONEY if highlight else UI.MINT, 10, 0, 8))
+	_badge.size_flags_vertical = SIZE_SHRINK_CENTER
+	_caption_row.add_child(_badge)
+	_course = _caption_label(track, 20, UI.PAPER)
+	_who = _caption_label("", 19, UI.MINT)
 	if highlight:
 		_play = _button("Skip", close_requested.emit, "Primary")
-		heading.add_child(_play)
+		_caption_row.add_child(_play)
 	else:
-		_clock = UI.label("", 18, true, UI.PURPLE)
+		_clock = UI.label("", 18, true, UI.SOFT)
 		_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_clock.custom_minimum_size.x = 218
-		heading.add_child(_clock)
-		_studio_button = _button("Studio", studio_requested.emit, "Primary")
+		_clock.custom_minimum_size.x = 210
+		_caption_row.add_child(_clock)
+		_studio_button = _button("Studio", studio_requested.emit, "")
 		_studio_button.name = "Studio"
-		heading.add_child(_studio_button)
-		_seek = HSlider.new()
-		_seek.custom_minimum_size.y = 34
-		_seek.min_value = start_ms
-		_seek.max_value = end_ms
-		_seek.step = 1
-		_seek.value_changed.connect(seek_requested.emit)
-		_seek.accessibility_name = "Replay position"
-		box.add_child(_seek)
-		var actions := UI.row(9)
-		box.add_child(actions)
-		_play = _button("Pause", pause_requested.emit, "Primary")
-		actions.add_child(UI.expand(_play))
-		actions.add_child(UI.expand(_button("−5 s", _jump.bind(-5000))))
-		actions.add_child(UI.expand(_button("+5 s", _jump.bind(5000))))
-		_speed = _button("1×", speed_requested.emit)
-		actions.add_child(UI.expand(_speed))
-		_camera = _button("Chase", camera_requested.emit)
-		_camera.custom_minimum_size.x = 120
-		actions.add_child(UI.expand(_camera))
-		if count > 1:
-			actions.add_child(UI.expand(_button("‹ Car", driver_requested.emit.bind(-1))))
-			actions.add_child(UI.expand(_button("Car ›", driver_requested.emit.bind(1))))
-		actions.add_child(UI.expand(_button("Back", close_requested.emit)))
+		UI.symbol(_studio_button, "studio", UI.PAPER)
+		_studio_button.tooltip_text = "Edit the camera, save clips and inspect hits"
+		_caption_row.add_child(_studio_button)
+		_timeline(box, start_ms, end_ms)
+		_transport(box, count)
 	resized.connect(_layout.bind(bottom))
 	_layout(bottom)
 	UI.focus(_play)
 
 
+func _caption_label(title: String, pixels: int, color: Color) -> Label:
+	var caption := UI.label(title, pixels, true, color)
+	caption.clip_text = true
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_caption_row.add_child(UI.expand(caption))
+	return caption
+
+
+func _timeline(box: VBoxContainer, start: int, end: int) -> void:
+	_seek = HSlider.new()
+	_seek.custom_minimum_size.y = 38
+	_seek.min_value = start
+	_seek.max_value = end
+	_seek.step = 1
+	_seek.value_changed.connect(seek_requested.emit)
+	_seek.accessibility_name = "Replay position"
+	UI.style_slider(_seek)
+	_seek.add_theme_stylebox_override("slider", UI.shape(Color("554971"), 6, 0, 5))
+	for state in ["grabber_area", "grabber_area_highlight"]:
+		_seek.add_theme_stylebox_override(state, UI.shape(UI.MINT, 6, 0, 5))
+	box.add_child(_seek)
+	_key_layer = Control.new()
+	_key_layer.mouse_filter = MOUSE_FILTER_IGNORE
+	_key_layer.draw.connect(_draw_keys)
+	_key_layer.resized.connect(_key_layer.queue_redraw)
+	_seek.add_child(_key_layer)
+	_key_layer.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+
+
+## Only rebuild key markers when the rail changes. Scrubbing updates the
+## slider thumb independently, without adding steps to the recording.
+func mark_camera_keys(keys: Array) -> void:
+	if not _seek:
+		return
+	var stamps := PackedInt32Array()
+	for key in keys:
+		stamps.append(key.ms)
+	if stamps == _keys_ms:
+		return
+	_keys_ms = stamps
+	_key_layer.queue_redraw()
+
+
+func _draw_keys() -> void:
+	var radius := .5 * _seek.get_theme_icon("grabber").get_width()
+	var span := maxf(1., _seek.max_value - _seek.min_value)
+	for ms in _keys_ms:
+		var unit := (ms - _seek.min_value) / span
+		var x := roundf(lerpf(radius, _seek.size.x - radius, unit))
+		var tip := Vector2(x, _seek.size.y * .5 + 6.)
+		_key_layer.draw_colored_polygon(PackedVector2Array([
+			tip, tip + Vector2(-6, 9), tip + Vector2(6, 9)
+		]), UI.HONEY)
+
+
+func _transport(box: VBoxContainer, count: int) -> void:
+	_actions = UI.row(8)
+	box.add_child(_actions)
+	_play = _button("Pause", pause_requested.emit, "Primary")
+	_play.icon = PAUSE_ICON
+	UI.tint(_play, UI.INK)
+	_play.tooltip_text = "Play or pause  ·  Space"
+	_actions.add_child(UI.expand(_play))
+	for direction in [-1, 1]:
+		var jump := _button("−5 s" if direction < 0 else "+5 s", _jump.bind(5000 * direction))
+		jump.tooltip_text = "Back five seconds  ·  J" if direction < 0 else "Forward five seconds  ·  L"
+		jump.accessibility_name = jump.tooltip_text
+		_actions.add_child(UI.expand(jump))
+	_speed = _button("1×", speed_requested.emit)
+	_speed.tooltip_text = "Change playback speed"
+	_actions.add_child(UI.expand(_speed))
+	_camera = _button("Chase", camera_requested.emit)
+	UI.symbol(_camera, "camera", UI.PAPER)
+	_camera.tooltip_text = "Switch between chase, orbit and drone"
+	_actions.add_child(UI.expand(_camera))
+	if count > 1:
+		for direction in [-1, 1]:
+			var car := _button("‹ Car" if direction < 0 else "Car ›", driver_requested.emit.bind(direction))
+			car.tooltip_text = "Previous driver" if direction < 0 else "Next driver"
+			car.accessibility_name = car.tooltip_text
+			_actions.add_child(UI.expand(car))
+	_actions.add_child(UI.expand(_button("Back", close_requested.emit)))
+
+
 func _button(title: String, callback: Callable, kind := "Quiet") -> Button:
 	var b := UI.button(title, callback, kind, 48)
 	b.add_theme_font_size_override("font_size", 18)
+	if kind == "Quiet":
+		for state in ["normal", "hover", "pressed", "focus"]:
+			var suffix: String = "" if state == "normal" else "_" + state
+			b.add_theme_color_override("font%s_color" % suffix, UI.PAPER)
+		b.add_theme_stylebox_override("normal", UI.shape(Color("443962"), 13, 0, 8))
+		b.add_theme_stylebox_override("hover", UI.shape(Color("635186"), 13, 0, 8))
+		b.add_theme_stylebox_override("pressed", UI.shape(UI.PURPLE, 13, 0, 8))
 	return b
 
 
@@ -100,7 +179,15 @@ func _layout(bottom: CenterContainer) -> void:
 	bottom.offset_left = safe.x
 	bottom.offset_right = -safe.z
 	bottom.offset_bottom = -safe.w - 5
-	_panel.custom_minimum_size.x = minf(736 if _highlight else 1020, size.x - safe.x - safe.z - 14)
+	var width := minf(780. if _highlight else 1080., size.x - safe.x - safe.z - 14.)
+	_panel.custom_minimum_size.x = width
+	_caption_row.add_theme_constant_override("separation", 8 if width < 940 else 14)
+	_course.size_flags_stretch_ratio = 1.45
+	if not _highlight:
+		var compact := width < 940
+		_actions.add_theme_constant_override("separation", 6 if compact else 9)
+		for button in _actions.get_children():
+			button.add_theme_font_size_override("font_size", 16 if compact else 18)
 
 
 func _jump(ms: int) -> void:
@@ -131,10 +218,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func status(title: String, camera: String, rate: float, paused: bool) -> void:
 	_who.text = title
+	_who.accessibility_name = "Watching " + title
 	if not _highlight:
 		_camera.text = camera
 		_speed.text = "%s×" % str(rate)
 		_play.text = "Play" if paused else "Pause"
+		_play.icon = PLAY_ICON if paused else PAUSE_ICON
 
 
 func progress(ms: int) -> void:

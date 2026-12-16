@@ -1,13 +1,31 @@
 extends RefCounted
 ## Shared controls for the garage, race setup, settings and the cockpit.
 const STYLE := preload("res://client/ui/lobby_theme.tres")
-const INK := Color("282049")
-const PURPLE := Color("6944c6")
-const HONEY := Color("ffdc55")
+const NIGHT := Color("201936")
+const INK := Color("292143")
+const CORAL := Color("ff6578")
+const PURPLE := Color("6740c7")
+const HONEY := Color("ffda50")
 const PAPER := Color("fff9ed")
 const SOFT := Color("ede6fc")
-const SUBTLE := Color("74668e")
-const MINT := Color("66fac7")
+const SUBTLE := Color("685e81")
+const MINT := Color("62f4ca")
+
+
+static func icon(id: String) -> Texture2D:
+	return load("res://client/ui/art/symbols/" + id + ".svg") as Texture2D
+
+
+static func tint(button_node: Button, color: Color) -> void:
+	for state in ["normal", "hover", "focus", "pressed", "hover_pressed"]:
+		button_node.add_theme_color_override("icon_" + state + "_color", color)
+	button_node.add_theme_color_override("icon_disabled_color", Color(color, .45))
+
+
+static func symbol(button_node: Button, id: String, color := INK) -> Button:
+	button_node.icon = icon(id)
+	tint(button_node, color)
+	return button_node
 
 
 static func clear(container: Node) -> void:

@@ -11,16 +11,18 @@ var _row: HBoxContainer
 var _middle: VBoxContainer
 var _name: Label
 var _result: Label
+var _tracking: Label
 var _previous: Button
 var _next: Button
 var _fast: Button
 var _director: Button
 var directing := true
+var _fast_finish := false
 
 
 func _ready() -> void:
 	theme = UI.STYLE
-	add_theme_stylebox_override("panel", UI.shape(Color(UI.INK, 0.94), 24, 0, 11))
+	add_theme_stylebox_override("panel", UI.shape(Color(UI.NIGHT, .96), 22, 0, 11))
 	set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
 	grow_horizontal = GROW_DIRECTION_BOTH
 	grow_vertical = GROW_DIRECTION_BEGIN
@@ -30,34 +32,43 @@ func _ready() -> void:
 	_row.add_child(_previous)
 	_middle = UI.column(0)
 	_row.add_child(_middle)
-	_result = UI.centered(UI.label("", 15, true, UI.HONEY))
+	var target := UI.row(6)
+	_middle.add_child(target)
+	_tracking = UI.label("Watching", 16, true, UI.MINT)
+	target.add_child(_tracking)
+	_result = UI.centered(UI.label("", 15, true, UI.SOFT))
+	_result.clip_text = true
 	_name = UI.centered(UI.label("", 21, true, UI.PAPER))
 	_name.clip_text = true
 	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	target.add_child(_name)
 	_middle.add_child(_result)
-	_middle.add_child(_name)
 	_next = _arrow("›", 1)
 	_row.add_child(_next)
 	_director = UI.button("Auto", direction_toggled.emit, "Quiet", 54)
 	_director.name = "Director"
 	_director.focus_mode = FOCUS_NONE
-	_director.custom_minimum_size.x = 103
+	_director.custom_minimum_size.x = 98
+	_director.accessibility_name = "Auto director"
 	_director.add_theme_font_size_override("font_size", 18)
 	_director.tooltip_text = "Auto director   ·   Tab or Y. Pick a driver to stay with them."
 	_row.add_child(_director)
 	_fast = UI.button("Fast finish", fast_requested.emit, "Primary", 54)
 	_fast.focus_mode = FOCUS_NONE
+	_fast.tooltip_text = "Skip ahead while the other drivers finish."
 	_fast.add_theme_font_size_override("font_size", 18)
 	_row.add_child(_fast)
+	get_viewport().size_changed.connect(_fit)
 	hide()
 
 
 func _arrow(symbol: String, direction: int) -> Button:
-	var b := UI.button(symbol, cycle_requested.emit.bind(direction), "", 60)
+	var b := UI.button(symbol, cycle_requested.emit.bind(direction), "Quiet", 58)
 	b.custom_minimum_size.x = 64
 	b.add_theme_font_size_override("font_size", 34)
 	b.focus_mode = FOCUS_NONE
 	b.accessibility_name = "Next driver" if direction > 0 else "Previous driver"
+	b.tooltip_text = b.accessibility_name
 	return b
 
 
@@ -67,24 +78,40 @@ func follow(me: Dictionary, target: String, count: int, online: bool, fast: bool
 		result = "Spectator"
 	elif me.finish_ms < 0:
 		result = "You  #%d   ·   Out" % me.place
-	# Leave both side instruments clear, including the wider offline
-	# toolbar with both Fast finish and the automatic director enabled.
-	var safe := Profile.safe_insets(self)
-	var width := get_viewport_rect().size.x - safe.x - safe.z
-	var compact := width < 1190.0
-	var narrow := width < 1060.0
-	_row.add_theme_constant_override("separation", 6 if compact else 12)
-	_middle.custom_minimum_size.x = 178 if narrow else (230 if compact else 302)
-	_result.text = result if compact else result + ("   /   WATCHING" if not fast else "   /   FAST FORWARD")
+	_result.text = result
+	_tracking.text = "Fast" if fast else "Watching"
+	_fast_finish = fast
 	_name.text = target
+	_name.tooltip_text = target
 	_previous.disabled = count < 2
 	_next.disabled = count < 2
 	_director.visible = count > 1
 	_director.text = "Auto" if directing else "Manual"
-	_director.theme_type_variation = &"Primary" if directing else &"Quiet"
+	_director.theme_type_variation = &"" if directing else &"Quiet"
+	_director.accessibility_description = "Automatic camera changes on" if directing else "Following " + target
 	_fast.visible = not online
-	_fast.text = ("Live" if fast else "Fast") if narrow else ("Watch live" if fast else "Fast finish")
 	show()
+	_fit()
+
+
+func _fit() -> void:
+	if not visible:
+		return
+	# Leave both side instruments clear, including the wider offline
+	# toolbar with both Fast finish and the automatic director enabled.
+	var safe := Profile.safe_insets(self)
+	var width := get_viewport_rect().size.x - 2. * maxf(safe.x, safe.z)
+	var compact := width < 1190.0
+	var narrow := width < 1060.0
+	_row.add_theme_constant_override("separation", 6 if compact else 12)
+	_previous.custom_minimum_size.x = 54 if narrow else 64
+	_next.custom_minimum_size.x = _previous.custom_minimum_size.x
+	_director.custom_minimum_size.x = 84 if narrow else 98
+	_middle.custom_minimum_size.x = 168 if narrow else (230 if compact else 302)
+	_tracking.add_theme_font_size_override("font_size", 14 if narrow else 16)
+	_name.custom_minimum_size.x = minf(96. if narrow else (145. if compact else 216.),
+		_name.get_theme_font("font").get_string_size(_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x + 2.)
+	_fast.text = ("Live" if _fast_finish else "Fast") if narrow else ("Watch live" if _fast_finish else "Fast finish")
 	# Setting Control.size after a bottom offset also moves the bottom edge.
 	# Write both pairs from a single measurement, even on the first target.
 	var extent := get_combined_minimum_size()

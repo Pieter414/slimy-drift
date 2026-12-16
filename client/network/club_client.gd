@@ -8,7 +8,7 @@ const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Protocol := preload("res://client/network/lobby_protocol.gd")
 const ERRORS := {
 	"offline": "Can’t reach the social service on this server.",
-	"signin": "Sign in under Play online → Friends on this server first.",
+	"signin": "Sign in under Multiplayer → Friends & clubs on this server first.",
 	"invalid": "Check your entry. You can’t rate your own track.",
 	"unknown": "That friend, club invite or course is unavailable.",
 	"busy": "The server is busy. Try again in a moment.",

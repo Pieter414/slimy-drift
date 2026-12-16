@@ -26,10 +26,12 @@ var _count := UI.centered(UI.label("", 17, true, UI.SUBTLE))
 var _return_to: WeakRef
 var _source: Control
 var _id := ""
+static var _bookmark := "first"
+var _history := {}
 var _layer: CanvasLayer
 
 
-static func open(source: Control, key: String = "first") -> void:
+static func open(source: Control, key: String = "first", keyboard := false) -> void:
 	if not is_instance_valid(source) or not source.is_visible_in_tree() or source.get_tree().has_group(GROUP):
 		return
 	var layer := CanvasLayer.new()
@@ -38,9 +40,12 @@ static func open(source: Control, key: String = "first") -> void:
 	var panel := new()
 	panel._source = source
 	panel._layer = layer
-	panel._id = key
+	panel._id = _bookmark if key == "resume" else key
 	panel._return_to = weakref(source.get_viewport().gui_get_focus_owner())
 	layer.add_child(panel)
+	if keyboard:
+		# F1 leaves the invoking page visible. Keep Tab inside the guide.
+		panel.gamepad_default().grab_focus()
 	source.visibility_changed.connect(panel._check_source)
 
 
@@ -61,11 +66,19 @@ func _ready() -> void:
 	add_child(center)
 	var card := PanelContainer.new()
 	center.add_child(card)
-	var body := UI.column(12)
+	var body := UI.column(10)
 	card.add_child(body)
-	var head := UI.row()
-	body.add_child(head)
-	head.add_child(UI.expand(UI.label("Field guide", 35, true)))
+	var banner := PanelContainer.new()
+	banner.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 16, 0, 10))
+	body.add_child(banner)
+	var head := UI.row(12)
+	banner.add_child(head)
+	var mark := TextureRect.new()
+	mark.texture = UI.icon("guide")
+	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.modulate = UI.MINT
+	head.add_child(mark)
+	head.add_child(UI.expand(UI.label("Field guide", 31, true, UI.PAPER)))
 	_search.placeholder_text = "Search rules, controls, help…"
 	_search.max_length = 60
 	_search.clear_button_enabled = true
@@ -73,31 +86,34 @@ func _ready() -> void:
 	_search.add_theme_font_size_override("font_size", 19)
 	_search.accessibility_name = "Search the entire field guide"
 	head.add_child(_search)
-	var done := UI.button("Done", back, "Primary", 49)
+	var done := UI.symbol(UI.button("Done", back, "Primary", 49), "check")
 	done.custom_minimum_size.x = 135
 	head.add_child(done)
 	var row := UI.row(22)
 	body.add_child(row)
 	var left := UI.column()
 	row.add_child(left)
-	left.custom_minimum_size = Vector2(365, 490)
+	left.custom_minimum_size = Vector2(365, 470)
 	left.add_child(_section_picker)
-	_scroll.custom_minimum_size = Vector2(364, 420)
+	_scroll.custom_minimum_size = Vector2(364, 403)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(_scroll)
 	_scroll.add_child(UI.expand(_list))
 	var detail := PanelContainer.new()
-	detail.add_theme_stylebox_override("panel", UI.shape(UI.PAPER, 19, 0, 17))
+	detail.add_theme_stylebox_override("panel", UI.shape(Color("f3eefb"), 18, 0, 15))
 	row.add_child(detail)
 	detail.add_child(_info)
-	_info.custom_minimum_size = Vector2(504, 450)
+	_info.custom_minimum_size = Vector2(504, 440)
 	_info.alignment = BoxContainer.ALIGNMENT_CENTER
 	var caption := UI.row()
 	_info.add_child(caption)
 	caption.add_child(UI.expand(_stamp))
 	caption.add_child(_pause)
+	_pause.text = "Play" if get_node("/root/Profile").reduced_motion else "Pause"
+	_heading.clip_text = true
+	_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_info.add_child(_heading)
 	_preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_info.add_child(_preview)
@@ -171,11 +187,16 @@ func _preview_focus(index: int) -> void:
 func _show(index: int) -> void:
 	_current = index
 	var e := _entries[index]
+	if _search.text.strip_edges().is_empty() and e.group == _section:
+		_history[_section] = index
 	var position := _matches.find(index)
 	for j in _matches.size():
 		_list.get_child(j).theme_type_variation = &"Primary" if j == position else &"Quiet"
 	_stamp.text = e.badge.to_upper()
 	_heading.text = e.title
+	var heading_font := UI.STYLE.get_font("font", "Heading")
+	var width := heading_font.get_string_size(e.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 29).x
+	_heading.add_theme_font_size_override("font_size", mini(29, floori(29 * 503. / maxf(1., width))))
 	_summary.text = e.brief
 	_advice.text = e.tip
 	_count.text = "%s    /    %d of %d" % [e.group, position + 1, _matches.size()]
@@ -203,6 +224,7 @@ func _toggle_preview() -> void:
 func _change_section(direction: int) -> void:
 	_section = _sections[posmod(_sections.find(_section) + direction, _sections.size())]
 	_search.text = ""
+	_current = _history.get(_section, _current)
 	_filter("")
 
 
@@ -222,6 +244,8 @@ func gamepad_cycle(direction: int) -> void:
 func back() -> void:
 	if not is_in_group(GROUP):
 		return
+	if _matches.has(_current):
+		_bookmark = _entries[_current].key
 	remove_from_group(GROUP)
 	hide()
 	_layer.queue_free()

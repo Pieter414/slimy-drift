@@ -25,6 +25,7 @@ CLIENT = (
     "updates", "archive", "weather", "split_screen", "tape", "studio", "replay_library", "results",
     "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
     "events", "mechanics", "training", "performance", "field_guide", "disasters", "crash_props", "tournament", "friendship",
+    "glow_up", "dashboard", "galleries", "paddock_ui",
 )
 ROAD = ("road_surface", "road_clearance", "road_features_view")
 ROOMS = {
@@ -198,7 +199,10 @@ def check_package(preset):
     required.extend(f"client/world/baked/{track['id']}_reverse.scn" for track in tracks)
     required.extend(f"client/world/previews/{track['id']}.png.import" for track in tracks)
     required.extend(f"client/audio/{track['id']}.ogg.import" for track in tracks)
-    required.append("client/audio/menu.ogg.import")
+    required.extend(["client/audio/menu.ogg.import", "client/ui/art/car_cards.webp.import",
+                     "client/ui/art/callouts.svg.import"])
+    required.extend(icon.relative_to(ROOT).as_posix() + ".import"
+                    for icon in (ROOT / "client/ui/art/symbols").glob("*.svg"))
     required.extend(f"client/vehicles/baked/{car['id']}.res" for car in cars)
     required.extend(f"client/audio/vehicles/{car['id']}_{clip}.wav.import"
                     for car in cars for clip in ("engine", "horn"))

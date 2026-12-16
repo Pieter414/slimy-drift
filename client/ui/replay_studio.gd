@@ -3,6 +3,14 @@ extends Control
 ## match the camera's vertical field of view and the export target.
 const UI := preload("res://client/ui/widgets.gd")
 const TABS := ["Fly", "Path", "Photo", "Save", "Hits"]
+const TIPS := [
+	"Move the camera or advance one frame at a time.",
+	"Save camera keys and play the path between them.",
+	"Choose light, focus and exposure for a photo.",
+	"Make a photo, a video or a crash reel.",
+	"Inspect impacts, compare drivers or take the wheel.",
+]
+const FEATURED := ["fly", "add", "snap", "avi", "what_if"]
 const TOOLS := [
 	[
 		[["fly", "Fly free"], ["aim", "Aim at car"]],
@@ -35,6 +43,39 @@ const TOOLS := [
 	],
 ]
 const HELP := {
+	"fly": "Switch between free flight and following the driver.",
+	"aim": "Point the camera at the current driver.",
+	"forward": "Move the camera forward.",
+	"back": "Move the camera back.",
+	"left": "Move the camera left.",
+	"right": "Move the camera right.",
+	"rise": "Raise the camera.",
+	"drop": "Lower the camera.",
+	"in": "Zoom in.",
+	"out": "Zoom out.",
+	"prior": "Step to the previous recorded frame  ·  comma",
+	"next": "Step to the next recorded frame  ·  period",
+	"add": "Save or replace the camera pose at this time.",
+	"remove": "Delete the camera key at this time.",
+	"prev_key": "Go to the previous camera key.",
+	"next_key": "Go to the next camera key.",
+	"run": "Follow a path through at least two camera keys.",
+	"edit": "Fly the camera freely before adding a key.",
+	"light": "Cycle the fill light.",
+	"dimmer": "Reduce exposure by a quarter stop.",
+	"brighter": "Increase exposure by a quarter stop.",
+	"near": "Focus closer.",
+	"focus": "Reset focus to follow the car.",
+	"far": "Focus farther away.",
+	"blur": "Change background blur.",
+	"reset": "Restore lighting, focus and exposure.",
+	"snap": "Save a clean PNG without the editor.",
+	"format": "Switch between landscape and portrait.",
+	"png": "Save the current frame as a PNG.",
+	"length": "Choose how many seconds to export from this point.",
+	"avi": "Save video starting at the current frame.",
+	"preview": "Play a sequence of recorded crashes.",
+	"reel": "Save the crash reel as a video.",
 	"prior_hit": "Jump to the previous crash, roll or fall.",
 	"next_hit": "Jump to the next crash, roll or fall.",
 	"data": "Show impact direction, relative speed and the recorded strength of this hit.",
@@ -52,10 +93,12 @@ var _tabs := UI.row(4)
 var _tools := UI.column(6)
 var _buttons := {}
 var _tab := 0
-var _tip := UI.centered(UI.label("", 16, true, UI.PURPLE))
+var _tip := UI.centered(UI.label("", 16, false, UI.SUBTLE))
+var _progress := ProgressBar.new()
+var _compact := false
 var _show: Button
 var _status := PanelContainer.new()
-var _frames := UI.label("", 19, true)
+var _frames := UI.label("", 19, true, UI.PAPER)
 var _cancel: Button
 var _portrait := false
 var _split := false
@@ -67,36 +110,58 @@ func prepare(director: Control) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_box.name = "Tools"
-	_box.custom_minimum_size.x = 366
-	_box.add_theme_stylebox_override("panel", UI.shape(UI.PAPER, 20, 3, 11))
+	_box.custom_minimum_size.x = 398
+	var shell := UI.shape(Color(UI.NIGHT, .97), 23, 0, 11)
+	shell.shadow_size = 12
+	shell.shadow_color = Color(UI.NIGHT, .28)
+	_box.add_theme_stylebox_override("panel", shell)
 	add_child(_box)
-	var stack := UI.column(7)
+	var stack := UI.column(8)
 	_box.add_child(stack)
-	var title := UI.row(6)
-	title.add_child(UI.expand(UI.label("Studio", 25, true)))
+	var title := UI.row(7)
+	var icon := TextureRect.new()
+	icon.texture = UI.icon("studio")
+	icon.modulate = UI.MINT
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title.add_child(icon)
+	title.add_child(UI.expand(UI.label("Studio", 25, true, UI.PAPER)))
 	title.add_child(_button("Hide UI", _fold.bind(true)))
 	title.add_child(_button("Done", dismiss, "Primary"))
 	stack.add_child(title)
 	for i in TABS.size():
-		_tabs.add_child(UI.expand(_button(TABS[i], _select.bind(i))))
+		var tab := _button(TABS[i], _select.bind(i))
+		tab.name = TABS[i]
+		tab.tooltip_text = TIPS[i]
+		tab.accessibility_description = TIPS[i]
+		_tabs.add_child(UI.expand(tab))
 	stack.add_child(_tabs)
-	stack.add_child(_tools)
-	# Give the wrapped copy a real width even on the first layout pass.
-	# A provisional zero-width label can otherwise make the panel many
-	# screens tall until the first tab switch.
-	_tip.custom_minimum_size = Vector2(336., 54.)
+	var paper := PanelContainer.new()
+	paper.add_theme_stylebox_override("panel", UI.shape(UI.PAPER, 16, 0, 10))
+	stack.add_child(paper)
+	var controls := UI.column(8)
+	paper.add_child(controls)
+	controls.add_child(_tools)
+	# Give wrapped copy a width before the first container pass.
+	_tip.custom_minimum_size = Vector2(346., 50.)
 	_tip.max_lines_visible = 3
 	_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	stack.add_child(_tip)
+	controls.add_child(_tip)
 	_show = _button("Show UI", _fold.bind(false))
 	_show.hide()
 	add_child(_show)
-	_status.add_theme_stylebox_override("panel", UI.shape(UI.PAPER, 20, 3, 10))
-	var actions := UI.row(9)
+	_status.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 20, 0, 14))
+	var saving := UI.column(10)
+	_status.add_child(saving)
+	var actions := UI.row(14)
 	actions.add_child(_frames)
 	_cancel = _button("Cancel", _act.bind("cancel"))
 	actions.add_child(_cancel)
-	_status.add_child(actions)
+	saving.add_child(actions)
+	_progress.show_percentage = false
+	_progress.custom_minimum_size.y = 8.
+	_progress.add_theme_stylebox_override("background", UI.shape(Color("514569"), 4))
+	_progress.add_theme_stylebox_override("fill", UI.shape(UI.MINT, 4))
+	saving.add_child(_progress)
 	_status.hide()
 	add_child(_status)
 	resized.connect(_align)
@@ -104,7 +169,7 @@ func prepare(director: Control) -> void:
 
 
 func _button(title: String, callback: Callable, kind := "Quiet") -> Button:
-	var b := UI.button(title, callback, kind, 44)
+	var b := UI.button(title, callback, kind, 39 if _compact else 44)
 	b.add_theme_font_size_override("font_size", 16)
 	return b
 
@@ -114,14 +179,15 @@ func _select(index: int) -> void:
 	_buttons.clear()
 	UI.clear(_tools)
 	for i in _tabs.get_child_count():
-		_tabs.get_child(i).theme_type_variation = "" if i == index else "Quiet"
+		_tabs.get_child(i).theme_type_variation = "Primary" if i == index else "Quiet"
 	for row in TOOLS[index]:
-		var line := UI.row(5)
+		var line := UI.row(6)
 		_tools.add_child(line)
 		for item in row:
-			var b := _button(item[1], _act.bind(item[0]))
+			var b := _button(item[1], _act.bind(item[0]), "" if item[0] == FEATURED[index] else "Quiet")
 			b.name = item[0]
-			b.tooltip_text = HELP.get(item[0], "")
+			b.tooltip_text = HELP[item[0]]
+			b.accessibility_description = b.tooltip_text
 			_buttons[item[0]] = b
 			line.add_child(UI.expand(b))
 	_refresh()
@@ -131,9 +197,15 @@ func _select(index: int) -> void:
 
 func _align() -> void:
 	var safe := Profile.safe_insets(self)
-	_box.position = Vector2(safe.x + 11., safe.y + 9.)
+	_compact = size.y - safe.y - safe.w < 610.
+	_box.position = Vector2(safe.x + 11., safe.y + 6.)
 	_show.position = _box.position
 	_status.position = _box.position
+	_tip.add_theme_font_size_override("font_size", 14 if _compact else 16)
+	_tools.add_theme_constant_override("separation", 4 if _compact else 6)
+	for button: Button in _box.find_children("*", "Button", true, false):
+		button.custom_minimum_size.y = 39 if _compact else 44
+	_box.reset_size.call_deferred()
 	queue_redraw()
 
 
@@ -158,6 +230,8 @@ func _saving(progress: bool) -> void:
 	_status.visible = progress
 	queue_redraw()
 	if progress:
+		_progress.hide()
+		_progress.value = 0.
 		_frames.text = "Preparing image…"
 		UI.focus(_cancel)
 	else:

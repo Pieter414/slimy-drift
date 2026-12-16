@@ -87,6 +87,7 @@ var _status := UI.label("", 17, false, UI.PAPER)
 var _session := UI.label("", 16, true, UI.HONEY)
 var _tabs := {}
 var _scroll := ScrollContainer.new()
+var _offsets := {}
 var _adjust := {}
 var _drive: Button
 var _preview: Button
@@ -129,13 +130,18 @@ func _ready() -> void:
 	_content.add_child(stack)
 	var header := UI.row(12)
 	stack.add_child(header)
+	var emblem := TextureRect.new()
+	emblem.texture = UI.icon("workshop")
+	emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	emblem.modulate = UI.HONEY
+	header.add_child(emblem)
 	header.add_child(UI.label("Live workshop" if live else "Track workshop", 31, true, UI.PAPER))
 	_info.clip_text = true
 	header.add_child(UI.expand(_info))
 	_undo = _button("Undo", _revert)
 	header.add_child(_undo)
-	header.add_child(_button("Examples", _show_tab.bind(HELP)))
-	header.add_child(_button("Back", back))
+	header.add_child(UI.symbol(_button("Examples", _show_tab.bind(HELP)), "guide"))
+	header.add_child(UI.symbol(_button("Back", back), "back"))
 	var columns := UI.row(14)
 	columns.size_flags_vertical = SIZE_EXPAND_FILL
 	stack.add_child(columns)
@@ -175,8 +181,8 @@ func _ready() -> void:
 	right.add_child(_scroll)
 	_scroll.add_child(UI.expand(_controls))
 	var actions := UI.row(7)
-	_preview = _button("3D preview", _view, "Quiet", 54)
-	_drive = _button("Test lap", _test_drive, "Primary", 54)
+	_preview = UI.symbol(_button("3D preview", _view, "Quiet", 54), "camera", UI.PURPLE)
+	_drive = UI.symbol(_button("Test lap", _test_drive, "Primary", 54), "flag")
 	_drive.name = "Test"
 	actions.add_child(UI.expand(_preview))
 	actions.add_child(UI.expand(_drive))
@@ -252,12 +258,19 @@ func _pair(a: Button, b: Button) -> void:
 	_controls.add_child(actions)
 
 
+func _restore_scroll(index: int) -> void:
+	if is_inside_tree() and index == _tab:
+		_scroll.scroll_vertical = _offsets.get(index, 0)
+
+
 func _show_tab(index: int) -> void:
+	_offsets[_tab] = _scroll.scroll_vertical
 	_tab = index
 	for i: int in TABS:
 		_tabs[i].theme_type_variation = "Primary" if i == index else "Quiet"
 	UI.clear(_controls)
 	_scroll.scroll_vertical = 0
+	_restore_scroll.call_deferred(index)
 	_adjust.clear()
 	board.ring = _ring if index == WORLD else -1
 	match index:
@@ -621,6 +634,9 @@ func _erase_slot() -> void:
 	if Profile.circuits:
 		var id: String = Profile.circuits[_slot]
 		Profile.circuits.remove_at(_slot)
+		Profile.favorite_tracks.erase(id)
+		if Profile.quick_race.get("track") == id:
+			Profile.quick_race.clear()
 		if Profile.track == id:
 			Profile.track = "tide"
 		Profile.save()

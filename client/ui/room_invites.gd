@@ -32,7 +32,7 @@ func _build() -> void:
 	var hint := "Scan for the room code" if invite == GameSession.room_code else "Scan to join on the web"
 	qr_box.add_child(UI.centered(UI.label(hint, 18)))
 	if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
-		var copy := UI.button("Copy invite", _copy.bind(invite), "Quiet", 48)
+		var copy := UI.symbol(UI.button("Copy invite", _copy.bind(invite), "Quiet", 48), "copy")
 		qr_box.add_child(copy)
 	var side := UI.column(11)
 	body.add_child(UI.expand(side))
@@ -42,8 +42,9 @@ func _build() -> void:
 	side.add_child(UI.label("Saved setups on this device", 23, true))
 	for i in Social.SLOTS:
 		var line := UI.row(9)
-		var summary := UI.label("", 16)
-		summary.clip_text = true
+		var summary := UI.label("", 16, true)
+		summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		summary.add_theme_stylebox_override("normal", UI.shape(UI.SOFT, 12, 0, 8))
 		line.add_child(UI.expand(summary))
 		_summary.append(summary)
 		_save.append(UI.button("Save", _request.bind(i, false), "Quiet", 61))
@@ -71,18 +72,25 @@ func refresh() -> void:
 	var host := GameSession.is_host()
 	detail.text = "Anyone on this server can join." if GameSession.listed else "Private room. Share this invite with friends."
 	_public.disabled = not host
+	UI.symbol(_public, "lock" if GameSession.listed else "online", UI.PAPER)
 	if host:
 		_public.text = "Unlist from public rooms" if GameSession.listed else "List publicly so anyone can join"
 	else:
-		_public.text = "Public room" if GameSession.listed else "Private room"
+		_public.text = "Only the host can change visibility"
+		_public.icon = null
 	for i in Social.SLOTS:
 		var slot: Dictionary = _slots[i]
 		var label := "Empty"
 		if slot:
 			var track := str(Data.tracks[slot.track].name) if slot.track in Data.tracks else "Workshop"
-			label = "%s   ·   %s\n%s   ·   %d laps   ·   %d CPU" % [
-				track, Events.title(slot.event), Crew.mode_name(slot.mode), slot.laps, slot.bots]
+			var laps := "%d %s" % [slot.laps, "lap" if slot.laps == 1 else "laps"]
+			if Events.platform(slot.event):
+				laps = "Timed"
+			label = "%s   ·   %s\n%s   ·   %s   ·   %d CPU" % [
+				track, Events.title(slot.event), Crew.mode_name(slot.mode), laps, slot.bots]
 		_summary[i].text = "%d.    %s" % [i + 1, label]
+		_summary[i].tooltip_text = label
+		_summary[i].add_theme_color_override("font_color", UI.SUBTLE if slot.is_empty() else UI.INK)
 		_save[i].text = "Confirm" if i == _pending and not _apply else "Save"
 		_load[i].text = "Confirm" if i == _pending and _apply else "Load"
 		_load[i].disabled = not host or slot.is_empty()

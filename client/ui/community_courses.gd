@@ -10,7 +10,7 @@ const Map := preload("res://client/ui/workshop_map.gd")
 const Club := preload("res://client/network/club_client.gd")
 const Preview := preload("res://client/ui/workshop_preview.gd")
 const FILTERS := ["All", "Top rated", "Favorites", "Mine"]
-const SIGN_IN := "Sign in under Play online → Friends to publish, rate or favorite circuits."
+const SIGN_IN := "Sign in under Multiplayer → Friends & clubs to publish, rate or favorite circuits."
 
 var code := "" # Only set after a verified lap or import.
 var draft := "" # Private fallback preview. Never sent to the server.

@@ -40,6 +40,7 @@ const STEP := 1.0 / 60.0
 
 var online := false
 var online_rewards := PackedStringArray()
+var online_xp := {}
 var series: Series
 var couch: Couch
 var _hybrid: Hybrid
@@ -132,7 +133,7 @@ func _ready() -> void:
 	else:
 		_view = _driver
 	_sim.frame.event = _sim.event
-	_flight.setup(self, _sim.track, _sim.laps, online)
+	_flight.setup(self, _sim.track, _sim.laps, online, _sim.event)
 	_flight.skip_requested.connect(_skip_intro)
 	_flight.pause_requested.connect(toggle_pause)
 	_watch.cycle_requested.connect(_switch_target)
@@ -1000,9 +1001,12 @@ func _show_results() -> void:
 	if not online and series.has_next():
 		next_course = Data.tracks[series.course_ids[series.current + 1]].name
 	var unlocked := online_rewards
+	var xp := online_xp
 	if not online:
+		var xp_before := Profile.career.xp()
 		unlocked = Profile.log_race(_sim.track.id, _sim.laps, _driver, _roster[_id],
 			_roster.size(), false, _mode_label(cup))
+		xp = {"before": xp_before, "after": Profile.career.xp()}
 	var report := online_report
 	if not online and not challenge and not series.config.get("trial", false) and (_roster.size() > 1 or couch):
 		series.recap.add(_sim.frame.cars, _roster, _sim.track.name)
@@ -1014,8 +1018,9 @@ func _show_results() -> void:
 		"awards": Awards.tally(_sim.frame.cars, _roster), "cup": cup,
 		"claims": Claims.compile(_sim.frame.cars, _roster, rivalries), "report": report,
 		"trial": not online and series.config.get("trial", false),
-		"unlocked": unlocked, "next_course": next_course, "split": _split != null,
+		"unlocked": unlocked, "xp": xp, "next_course": next_course, "split": _split != null,
 		"replay": _tape.frames >= 2, "highlight": highlight, "partial": _tape.start_ms > 200,
+		"highlights": reel, "tape": _tape,
 		"sudden_death": bool(_sim.mods & Rules.DEATH),
 	}
 	if online and not GameSession.court.is_empty():

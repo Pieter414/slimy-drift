@@ -138,6 +138,17 @@ func _screen() -> void:
 	_check(not page._working and page._tape.track.reverse and page._entries.size() == 1, "threaded import")
 	page.find_child("WatchReplay", true, false).pressed.emit()
 	_check(_played and _played.encode() == bytes, "play signal")
+	var busy := load("res://client/ui/replay_library.gd").new() as Control
+	busy.library = _lib
+	root.add_child(busy)
+	busy.closed.connect(func(): _closed = true)
+	_check(busy._working, "large recording decodes asynchronously")
+	busy.back()
+	for i in 5:
+		await process_frame
+	_check(_closed and not busy._working, "Back during initial replay read is remembered")
+	busy.free()
+	_closed = false
 	page._export.pressed.emit()
 	await _layout(page)
 	page.back()

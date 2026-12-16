@@ -49,6 +49,13 @@ func _run() -> void:
 	check(minimum.x <= 870 and minimum.y <= 300, "fits room and podium")
 	recap.clear()
 	check(recap.current.is_empty(), "no room data retained")
+	var recorded := a.duplicate()
+	recorded.erase("race_ms")
+	var incomplete := b.duplicate()
+	incomplete.race_ms = 0
+	recap.add([recorded, incomplete], roster, "Tidepool Bay")
+	check(recap.current.awards[2][2] == "60.0 km/h", "use recorded finish and ignore untimed distance")
+	recap.clear()
 	var save := Archive.collect(profile).duplicate(true)
 	var data := Archive.read(profile, Archive.pack(save))
 	check(not data.is_empty() and data.get("crews", []) == book.rows, "stats archive")

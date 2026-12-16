@@ -12,7 +12,7 @@ var _preview: TextureRect
 var _title: Label
 var _count: Label
 var _caption: Label
-var _track_row: HBoxContainer
+var browse := Button.new()
 var _lap_row: HBoxContainer
 
 
@@ -23,10 +23,42 @@ func _ready() -> void:
 	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	add_child(_preview)
-	_track_row = UI.arrows("", _cycle_track.bind(-1), _cycle_track.bind(1), 22)
-	_title = _track_row.get_node("Value")
-	add_child(_track_row)
+	_preview.mouse_filter = MOUSE_FILTER_IGNORE
+	browse.name = "BrowseCircuits"
+	browse.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	browse.tooltip_text = "Browse circuits"
+	browse.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	browse.add_theme_stylebox_override("hover", UI.shape(Color(UI.HONEY, .15), 0))
+	browse.add_theme_stylebox_override("pressed", UI.shape(Color(UI.INK, .32), 0))
+	browse.add_theme_stylebox_override("disabled", UI.shape(Color(UI.INK, .54), 0))
+	_preview.add_child(browse)
+	browse.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_title = UI.label("", 21, true, UI.PAPER)
+	_title.clip_text = true
+	_title.add_theme_stylebox_override("normal", UI.shape(Color(UI.NIGHT, .92), 9, 0, 7))
+	browse.add_child(_title)
+	_title.set_anchors_preset(PRESET_BOTTOM_WIDE)
+	_title.offset_left = 9
+	_title.offset_top = -51
+	_title.offset_right = -61
+	_title.offset_bottom = -9
+	var chevron := TextureRect.new()
+	chevron.texture = UI.icon("arrow")
+	chevron.mouse_filter = MOUSE_FILTER_IGNORE
+	chevron.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var badge := PanelContainer.new()
+	badge.add_theme_stylebox_override("panel", UI.shape(UI.HONEY, 9))
+	badge.mouse_filter = MOUSE_FILTER_IGNORE
+	browse.add_child(badge)
+	badge.set_anchors_preset(PRESET_BOTTOM_RIGHT)
+	badge.offset_left = -51
+	badge.offset_top = -51
+	badge.offset_right = -9
+	badge.offset_bottom = -9
+	chevron.modulate = UI.NIGHT
+	badge.add_child(chevron)
 	_caption = UI.centered(UI.label("", 18, false, UI.SUBTLE))
+	_caption.clip_text = true
 	add_child(_caption)
 	_lap_row = UI.arrows("", _cycle_laps.bind(-1), _cycle_laps.bind(1))
 	_count = _lap_row.get_node("Value")
@@ -41,6 +73,7 @@ func display(id: String, laps: int, editable := true, minimum := 1, event := "")
 	var route: Dictionary = Data.route(id)
 	_count.text = str(laps)
 	_title.text = route.name
+	browse.accessibility_name = "%s. Browse circuits" % route.name
 	_caption.text = "%s  ·  %.2f km  ·  %s" % [
 		Data.ROUTES.get(id, "Workshop"), route.distance * 0.001, Data.jump_count(route),
 	]
@@ -54,9 +87,8 @@ func display(id: String, laps: int, editable := true, minimum := 1, event := "")
 	elif event == "infection":
 		_caption.text = "Infection  ·  Finish or survive %d s" % Events.DURATIONS.infection
 	_preview.texture = Data.preview(id)
-	for line in [_track_row, _lap_row]:
-		line.get_node("Previous").disabled = not editable
-		line.get_node("Next").disabled = not editable
+	_lap_row.get_node("Previous").disabled = not editable
+	_lap_row.get_node("Next").disabled = not editable
 
 
 func _cycle_track(direction: int) -> void:
@@ -71,5 +103,5 @@ func _cycle_laps(direction: int) -> void:
 
 
 func compact(enabled: bool) -> void:
-	_preview.visible = not enabled
+	_preview.custom_minimum_size.y = 68 if enabled else 144
 	_caption.visible = not enabled

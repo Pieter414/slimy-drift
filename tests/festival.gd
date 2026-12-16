@@ -279,7 +279,8 @@ func _replay() -> void:
 	_check(not race.watching_replay(), "close replay")
 	_app._quit_race()
 	_menu._home()
-	_app._replays()
+	_menu._studio()
+	_menu.find_child("Replays", true, false).pressed.emit()
 	_app._load_replay(tape)
 	race = await _loaded()
 	_check(race.watching_replay() and _profile.career.totals.races == total, "library grants no credit")
@@ -297,4 +298,11 @@ func _replay() -> void:
 		"long ghost target fits below mirror")
 	_app._quit_race()
 	_app._back()
-	_check(_menu._page == "home" and not _app._library, "return home from library")
+	# Back also works while a saved recording is still being validated.
+	for frame in 120:
+		if not _app._library:
+			break
+		await process_frame
+	_check(_menu._page == "studio" and not _app._library, "one Back returns to Studio")
+	_app._back()
+	_check(_menu._page == "home", "return home from Studio")

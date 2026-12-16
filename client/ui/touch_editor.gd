@@ -150,6 +150,7 @@ func _layout() -> void:
 	_zones = Layout.zones(size, safe, _bounds)
 	_stock = Layout.areas(_bounds, _mode)
 	_buttons = Layout.customized(_bounds, _zones, _mode, _draft)
+	_display.manual = Profile.transmission != 0
 	_display.layout(_layer, _buttons, _bounds[0].size.x / Layout.WIDTH, _stock)
 	for key in _buttons:
 		_display.update(key, true, false, Vector2.ZERO, Crew.ALL, Vector2.ZERO)

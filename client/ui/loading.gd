@@ -6,46 +6,44 @@ signal cancel_requested
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const SLIME := preload("res://client/ui/art/mascot.svg")
-const STARS := preload("res://client/ui/art/lagoon.svg")
 const BOOT := preload("res://client/boot.png")
+const Events := preload("res://client/driving/events.gd")
+const Rules := preload("res://client/game/rules.gd")
 const TIPS := [
 	"Tap the handbrake to slide. Hold it with a turn to spin.",
 	"Countersteer to catch a slide. Letting go won’t stop it.",
-	"Solo rivals match your top speed and acceleration.",
 	"Missed the road? Recover at the last ring. The clock keeps running.",
-	"Line up straight. Reach the target speed before the gap.",
-	"Heavy cars get an extra push at the ramp.",
-	"The jump sign turns green when you’re fast enough.",
 	"Each car has its own horn. Try them in the Garage.",
-	"A heavy car can shove a lighter rival off the road.",
-	"Brake before the corner. On ice, lifting off barely slows you.",
-	"Trust Fall swaps your jobs every 15 seconds. Let go before the countdown hits zero.",
-	"A red jump sign means your suspension is about to meet the scenery.",
-	"Fuel low? Stop on mint beside a ring. Hold the handbrake for two seconds.",
-	"The horn is a rescue tool with Tow Rescue on. Honk again to let go.",
+	"Your co-driver would like to point out that the cliff is not a shortcut.",
 	"There are no guardrails. That complaint has been forwarded to the ocean.",
-	"Try a different answer to a crash in Replay Studio’s What If?",
-	"Your co-driver wants you to know that the cliff was not a shortcut.",
-	"Lost the steering? In a shared car, check which buttons have your color.",
-	"Open the Field Guide to see a rule in motion before you choose it.",
 ]
+const MOD_TIPS := {
+	Rules.FUEL: "Fuel low? Stop on mint beside a ring and hold the handbrake for two seconds.",
+	Rules.TOW: "Tap your horn to rescue a stranded car. Honk again to let go.",
+	Rules.BLOWOUT: "A damaged tire can burst at speed. Slow down and look for a pit.",
+	Rules.WIND: "Watch the wind direction. Leave extra room on the downwind side.",
+	Rules.BREAKAWAY: "Keep moving over a cracked road. The next car might need a different line.",
+}
+var _course: Dictionary
 var _image: Texture2D
 var _booting := false
-var _name := ""
+var _event := ""
 var _description := ""
 var _tip := ""
 var _progress := 0.0
 var _stage := ""
 var _time := 0.0
-var _panel := UI.shape(UI.INK, 26, 4)
-var _track := UI.shape(Color("574384"), 10)
+var _track := UI.shape(Color("524576"), 10)
 var _fill := UI.shape(UI.HONEY, 10)
+var _tag := UI.shape(UI.MINT, 10)
 var _cancel: Button
+var _safe := Vector4.ZERO
+var _help := UI.icon("help")
+var _title := UI.STYLE.get_font("font", "Heading")
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
-	_panel.border_color = Color("9372df")
 	focus_mode = FOCUS_ALL
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_cancel = UI.button("Cancel", cancel_requested.emit, "Quiet", 54)
@@ -54,8 +52,15 @@ func _ready() -> void:
 	_cancel.size = Vector2(116, 54)
 	_cancel.hide()
 	add_child(_cancel)
-	_cancel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 46)
+	resized.connect(_layout)
+	_layout()
 	hide()
+
+
+func _layout() -> void:
+	_safe = Profile.safe_insets(self)
+	_cancel.position = Vector2(size.x - _safe.z - 152, _safe.y + 31)
+	queue_redraw()
 
 
 func warm_menu(caption := "") -> void:
@@ -74,83 +79,118 @@ func warm_menu(caption := "") -> void:
 	hide()
 
 
-func begin(id: String, laps: int, model: String, allow_cancel := true) -> void:
+func begin(id: String, laps: int, model: String, allow_cancel := true, event := "", mods := 0) -> void:
 	_booting = false
 	_cancel.visible = allow_cancel
-	var course: Dictionary = Data.route(id)
+	_course = Data.route(id, bool(mods & Rules.REVERSE))
 	_image = Data.preview(id)
-	_name = course.name
-	_description = "%.2f km   ·   %d %s   ·   %s" % [
-		course.distance * 0.001, laps, "lap" if laps == 1 else "laps", Data.cars[model].name]
-	_tip = TIPS.pick_random()
+	_event = Events.title(event)
+	_description = "%.2f km    /    %d %s    /    %s" % [
+		_course.distance * .001, laps, "lap" if laps == 1 else "laps", Data.cars[model].name]
+	if Events.platform(event):
+		_description = "Arena    /    %s" % Data.cars[model].name
+	elif mods & Rules.REVERSE:
+		_description = "Reverse    /    " + _description
+	_tip = _driving_tip(event, mods)
 	_time = 0.0
+	_progress = 0.0
 	modulate.a = 1.0
 	show()
+	_layout()
 	grab_focus()
-	advance("Loading circuit", 0.09)
+	advance("Loading circuit", .03)
 
 
-func lock_in() -> void:
+func _driving_tip(event: String, mods: int) -> String:
+	if event:
+		return Events.tip(event)
+	var tips := []
+	for bit: int in MOD_TIPS:
+		if mods & bit:
+			tips.append(MOD_TIPS[bit])
+	if tips:
+		return tips.pick_random()
+	tips = TIPS.duplicate()
+	if not _course.ramps.is_empty():
+		tips.append("Line up straight. Reach the target speed before the gap.")
+		tips.append("Heavy cars get an extra push at the ramp.")
+		tips.append("The jump sign turns green when you’re fast enough.")
+	if not mods & Rules.NO_BRAKES:
+		tips.append("Brake before the corner. On ice, lifting off barely slows you.")
+	return tips.pick_random()
+
+
+func lock_in(ready := true) -> void:
 	# Once the grid takes over, the normal race menu handles leaving.
 	_cancel.hide()
-	advance("Lining up the cars", 0.89)
+	if ready:
+		advance("Lining up the cars", 0.96)
 
 
 func advance(message: String, fraction: float) -> void:
 	_stage = message
-	_progress = clampf(fraction, 0.0, 1.0)
+	_progress = clampf(fraction, _progress, 1.0)
 	queue_redraw()
 
 
 func _process(dt: float) -> void:
-	if visible:
+	if visible and not _booting and not Profile.reduced_motion:
 		_time += dt
 		queue_redraw()
 
 
-func _text(value: String, y: float, px: int, color: Color, bold := true) -> void:
-	var font := UI.STYLE.get_font("font", "Heading") if bold else UI.STYLE.default_font
-	var width := size.x - 46
-	var actual := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	if actual > width:
-		px = floori(px * width / actual)
-	draw_string(font, Vector2(23, y + px * 0.34), value, HORIZONTAL_ALIGNMENT_CENTER, width, px, color)
+func _line(value: String, at: Vector2, px: int, color: Color, width: float,
+		align := HORIZONTAL_ALIGNMENT_LEFT, bold := true) -> void:
+	var font := _title if bold else UI.STYLE.default_font
+	var w := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var fit := mini(px, floori(px * width / maxf(1., w)))
+	draw_string(font, at.round(), value, align, width, maxi(1, fit), color)
 
 
 func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), UI.NIGHT)
 	if _booting:
-		draw_rect(Rect2(Vector2.ZERO, size), Color("241b48"))
 		var span := Vector2.ONE * minf(size.x, size.y)
-		draw_texture_rect(BOOT, Rect2((size - span) * 0.5, span), false)
+		draw_texture_rect(BOOT, Rect2((size - span) * .5, span), false)
 		if not _stage.is_empty():
-			_text(_stage, size.y * .91, 25, UI.HONEY)
+			_line(_stage, Vector2(0, size.y * .91), 25, UI.HONEY, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	if not _image:
 		return
-	var portrait := size.y > size.x
-	var mid := size * 0.5
-	var w := minf(656, size.x - 86)
-	var h := w * 0.45
-	var top := mid.y - h * 0.5 - 55
-	var left := mid.x - w * 0.5
-	draw_rect(Rect2(Vector2.ZERO, size), Color("241b48"))
-	draw_texture_rect(STARS, Rect2(Vector2.ZERO, size), false, Color(0.85, 0.8, 1, 0.26))
-	for edge in [0, 1]:
-		for i in range(-2, ceili(size.x / 36.0) + 2):
-			var offset := fmod(_time * 24, 72) * (1 if edge == 0 else -1)
-			var y := -14.0 if edge == 0 else size.y - 58
-			draw_rect(Rect2(i * 36 + offset, y + 36 * posmod(i, 2), 36, 36), Color(1, 1, 1, 0.06))
-	_text(_name, top - 57, 42 if portrait else 48, UI.PAPER)
-	var image_rect := Rect2(left, top, w, h)
-	draw_style_box(_panel, image_rect.grow(14))
-	var crop := Rect2(0, 18, 720, 324)
-	draw_texture_rect_region(_image, image_rect, crop)
-	var bottom := top + h
-	_text(_description, bottom + 46, 20 if portrait else 23, UI.PAPER)
-	var y := bottom + 97
-	draw_style_box(_track, Rect2(left, y, w, 15))
-	draw_style_box(_fill, Rect2(left, y, w * _progress, 15))
-	var axle := Vector2(left + w * _progress, y + 6 + sin(_time * 9) * 3)
-	draw_texture_rect(SLIME, Rect2(axle - Vector2(38, 24), Vector2(76, 44)), false)
-	_text(_stage + ".".repeat(1 + int(_time * 3) % 3), y + 53, 25, UI.HONEY)
-	_text(_tip, y + 93, 19, UI.PAPER, false)
+	# Cover the full bleed without stretching a course on a tablet or ultrawide.
+	var bottom := size.y - _safe.w - 211.
+	var cover := Rect2(0., 0., size.x, bottom + 27.)
+	var image_size := _image.get_size()
+	var crop := cover.size / maxf(cover.size.x / image_size.x, cover.size.y / image_size.y)
+	draw_texture_rect_region(_image, cover, Rect2((image_size - crop) * .5, crop))
+	var top := maxf(30., bottom - 277.)
+	var shade := PackedVector2Array([Vector2(0, top), Vector2(size.x, top), cover.end, Vector2(0, cover.end.y)])
+	draw_polygon(shade, PackedColorArray([Color(UI.NIGHT, 0.), Color(UI.NIGHT, 0.), UI.NIGHT, UI.NIGHT]))
+	draw_colored_polygon(PackedVector2Array([Vector2(0, bottom+22), Vector2(size.x, bottom-20),
+		size, Vector2(0, size.y)]), UI.NIGHT)
+	draw_line(Vector2(0, bottom + 22), Vector2(size.x, bottom - 20), UI.HONEY, 6., true)
+	var room := size.x - _safe.x - _safe.z
+	var width := minf(1320., room - 112.)
+	var x := _safe.x + (room - width) * .5
+	var event_width := 36. + _title.get_string_size(_event, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
+	var tag := Vector2(x, bottom - 174)
+	draw_style_box(_tag, Rect2(tag, Vector2(event_width, 36.)))
+	_line(_event, tag + Vector2(0, 25), 21, UI.NIGHT, event_width, HORIZONTAL_ALIGNMENT_CENTER)
+	var title_pos := Vector2(x - 2., bottom - 65)
+	_line(_course.name, title_pos + Vector2(0, 5), 72, UI.NIGHT, width)
+	_line(_course.name, title_pos, 72, UI.PAPER, width)
+	_line(_description, Vector2(x, bottom - 28), 23, UI.PAPER, width)
+	# Match the driver's real progress. Only the mascot moves while a stage waits.
+	var y := bottom + 82.
+	draw_style_box(_track, Rect2(x, y, width, 15))
+	draw_style_box(_fill, Rect2(x, y, width * _progress, 15))
+	var bounce := absf(sin(_time * 3.6))
+	var spin := smoothstep(.55, 1., fmod(_time * .62, 1.))
+	draw_set_transform(Vector2(x + width * _progress, y - bounce * 13.), TAU * spin)
+	draw_texture_rect(SLIME, Rect2(-40, -26, 80, 46), false)
+	draw_set_transform(Vector2.ZERO)
+	_line(_stage, Vector2(x, y + 56), 25, UI.PAPER, width - 115.)
+	_line("%d%%" % roundi(_progress * 100.), Vector2(x, y + 56), 27, UI.HONEY, width, HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_texture_rect(_help, Rect2(x, y+75., 25., 25.), false, UI.MINT)
+	draw_multiline_string(UI.STYLE.default_font, Vector2(x + 35, y + 95), _tip,
+		HORIZONTAL_ALIGNMENT_LEFT, width - 35., 20, 2, Color("e9e0fd"))

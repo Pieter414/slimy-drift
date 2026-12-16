@@ -27,11 +27,11 @@ static func save(tape: Tape) -> Error:
 
 static func message(status: Error) -> String:
 	match status:
-		OK: return "Replay saved. Find it under Replays."
+		OK: return "Replay saved. Find it in Studio under Replays."
 		FULL: return "Replay library full. Export and delete a replay to make room."
 		ERR_INVALID_DATA: return "This replay is damaged or needs another game version."
 		ERR_FILE_NOT_FOUND: return "This replay is no longer on this device."
-		ERR_FILE_CANT_READ: return "Couldn’t read this file. Choose a .sdr replay up to 8 MiB."
+		ERR_FILE_CANT_READ: return "Couldn’t read this file. Choose a .sdr replay up to %d MiB." % (Tape.MAX_BYTES / 1048576)
 		_: return "Couldn’t save the replay. Check storage and file access."
 
 

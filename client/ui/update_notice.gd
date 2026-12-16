@@ -62,14 +62,16 @@ func _prompt() -> void:
 	center.add_child(card)
 	var lines := UI.column(15)
 	card.add_child(lines)
-	lines.add_child(UI.centered(UI.label("Update available", 35, true)))
+	var title := UI.centered(UI.label("Update available", 35, true, UI.MINT))
+	title.add_theme_stylebox_override("normal", UI.shape(UI.NIGHT, 16, 0, 16))
+	lines.add_child(title)
 	var version := UI.centered(UI.label("v%s    to    %s" % [feed.current.trim_prefix("v"), _pending], 24, true, UI.PURPLE))
 	version.add_theme_stylebox_override("normal", UI.shape(UI.SOFT, 15, 0, 9))
 	lines.add_child(version)
 	_message = UI.centered(UI.label("Playing online? Make sure your friends and the room server use the same version.", 20))
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lines.add_child(_message)
-	var visit := UI.button("Update via GitHub", _visit, "Primary", 58)
+	var visit := UI.symbol(UI.button("Update via GitHub", _visit, "Primary", 58), "online")
 	visit.name = "OpenRelease"
 	lines.add_child(visit)
 	var options := UI.row()

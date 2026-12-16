@@ -1,4 +1,4 @@
-extends CenterContainer
+extends Control
 ## One schedule editor for solo, couch and online. Rules and laps stay in
 ## race setup. Saving an order never mutates a live cup until Apply.
 signal canceled
@@ -9,6 +9,7 @@ const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Data := preload("res://client/game/catalog.gd")
 const UI := preload("res://client/ui/widgets.gd")
+const Gallery := preload("res://client/ui/circuit_gallery.gd")
 const LENGTHS := [3, 5, 10]
 var order: Array = []
 var playlist: Array = []
@@ -27,7 +28,9 @@ var _summary := UI.label("", 17, false, UI.SUBTLE)
 var _label := UI.label("", 18, true, UI.PURPLE)
 var _picture := TextureRect.new()
 var _length: HBoxContainer
-var _course: HBoxContainer
+var _center := CenterContainer.new()
+var _course := UI.button("", _browse, "Quiet", 48)
+var _gallery: Gallery
 var _file: HBoxContainer
 var _load: Button
 var _online := false
@@ -38,10 +41,12 @@ func _ready() -> void:
 	theme = UI.STYLE
 	name = "Championship"
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(_center)
+	_center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var card := PanelContainer.new()
 	card.custom_minimum_size.x = 980
 	card.add_theme_stylebox_override("panel", UI.shape(UI.PAPER, 25, 0, 24))
-	add_child(card)
+	_center.add_child(card)
 	var body := UI.column(8)
 	card.add_child(body)
 	body.add_child(_title)
@@ -66,7 +71,9 @@ func _ready() -> void:
 	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	right.add_child(_picture)
-	_course = UI.arrows("", _change.bind(-1), _change.bind(1))
+	_course.name = "BrowseCircuits"
+	_course.tooltip_text = "Browse circuits for this round"
+	UI.symbol(_course, "map")
 	right.add_child(_course)
 	right.add_child(UI.centered(_label))
 	_event = UI.arrows("", _pick.bind(-1), _pick.bind(1), 18)
@@ -134,7 +141,7 @@ func _refresh() -> void:
 	var id: String = order[_selected]
 	_picture.texture = Data.preview(id)
 	_length.get_node("Value").text = "%d races" % order.size()
-	_course.get_node("Value").text = Data.tracks[id].name
+	_course.text = Data.tracks[id].name + "    ›"
 	_label.text = "Round %d    ·    %s" % [_selected + 1, Data.ROUTES[id]]
 	_event.get_node("Value").text = Events.title(playlist[_selected])
 	_format.disabled = _crew != "classic" or "teams" in playlist or "journey" in playlist
@@ -206,9 +213,30 @@ func _size(direction: int) -> void:
 	_resize(LENGTHS[posmod(LENGTHS.find(order.size()) + direction, LENGTHS.size())])
 
 
-func _change(direction: int) -> void:
-	order[_selected] = Data.next_key(Data.tracks, order[_selected], direction)
-	_refresh()
+func _browse() -> void:
+	if _gallery:
+		return
+	_center.hide()
+	_gallery = Gallery.new()
+	add_child(_gallery)
+	var options := _options.duplicate()
+	options.event = playlist[_selected]
+	_gallery.open(order[_selected], GameSession.laps if _online else Profile.laps, options, true, false, true)
+	_gallery.canceled.connect(_close_gallery)
+	_gallery.selected.connect(func(id: String, _reverse: bool):
+		if id in Data.tracks:
+			order[_selected] = id
+			_refresh()
+		_close_gallery()
+	)
+
+
+func _close_gallery() -> void:
+	_gallery.hide()
+	_gallery.queue_free()
+	_gallery = null
+	_center.show()
+	_course.grab_focus()
 
 
 func _choose(direction: int) -> void:
@@ -248,13 +276,19 @@ func _save() -> void:
 
 
 func gamepad_default() -> Control:
-	return _buttons[_selected]
+	return _gallery.gamepad_default() if _gallery else _buttons[_selected]
 
 
 func gamepad_cycle(direction: int) -> void:
+	if _gallery:
+		_gallery.gamepad_cycle(direction)
+		return
 	_select(posmod(_selected + direction, order.size()))
 	gamepad_default().grab_focus()
 
 
 func back() -> void:
-	canceled.emit()
+	if _gallery:
+		_gallery.back()
+	else:
+		canceled.emit()

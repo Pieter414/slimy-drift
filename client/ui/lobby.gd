@@ -18,6 +18,9 @@ const Chat := preload("res://client/ui/room_chat.gd")
 const Browser := preload("res://client/ui/room_browser.gd")
 const Invites := preload("res://client/ui/room_invites.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
+const Gallery := preload("res://client/ui/circuit_gallery.gd")
+const Ticket := preload("res://client/ui/room_ticket.gd")
+const GridStatus := preload("res://client/ui/room_status.gd")
 const Course := preload("res://client/ui/course_picker.gd")
 const Picker := preload("res://client/ui/rule_picker.gd")
 const Ballot := preload("res://client/ui/room_vote.gd")
@@ -69,9 +72,57 @@ var _friends: Button
 var _room_friends: Button
 var _chat: Button
 var _unread := 0
+var _chat_draft := ""
+var _seat_signature := []
+var _ticket := Ticket.new()
+var _status_strip := GridStatus.new()
+var _host_controls := UI.row(10)
+var _guest_info := UI.centered(UI.label("", 17, true, UI.MINT))
 
 
 func _ready() -> void:
+	_build_entry()
+	_build_setup()
+	_build_roster()
+	_build_history()
+	GameSession.chat_received.connect(_incoming_chat)
+	GameSession.state_changed.connect(_refresh)
+	GameSession.error_received.connect(_error)
+	GameSession.wave_received.connect(_wave_received)
+	GameSession.ping_changed.connect(_ping)
+	GameSession.connections_changed.connect(_links)
+	resized.connect(_layout)
+	set_process(DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD))
+	_refresh()
+
+
+func _layout() -> void:
+	var safe := Profile.safe_insets(self)
+	var room := size - Vector2(safe.x + safe.z, safe.y + safe.w)
+	if room.x <= 0. or room.y <= 0.:
+		return
+	var gap := 18.
+	var width := clampf(room.x, 1060., 1350.)
+	var height := clampf(room.y - 12., 628., 720.)
+	var factor := minf(1., minf(room.x / width, room.y / height))
+	# Honor symmetric phone cutouts without shrinking the controls on wider screens.
+	%Stage.scale = Vector2.ONE * factor
+	%Stage.pivot_offset = size * .5
+	%Layout.add_theme_constant_override("separation", int(gap))
+	if %Room.visible:
+		var left := floorf((width - gap) * .462)
+		%Setup.custom_minimum_size = Vector2(left, height)
+		%Card.custom_minimum_size = Vector2(width - left - gap, height)
+	else:
+		%Hero.custom_minimum_size = Vector2(width * .5 - gap, 530)
+		%Card.custom_minimum_size = Vector2(minf(584., width * .5), 0)
+
+
+func _build_entry() -> void:
+	var panel := UI.STYLE.get_stylebox("panel", "PanelContainer").duplicate() as StyleBoxFlat
+	panel.set_content_margin_all(17)
+	%Setup.add_theme_stylebox_override("panel", panel)
+	%Card.add_theme_stylebox_override("panel", panel)
 	%Server.visible = not OS.has_feature("web") and Endpoint.launch_url().is_empty()
 	if %Server.visible:
 		%Server.text = Endpoint.preferred
@@ -82,26 +133,99 @@ func _ready() -> void:
 			%Server.placeholder_text = "Server   ·   " + default_url
 		%Server.text_changed.connect(func(_value): _notice(""))
 		%Server.text_submitted.connect(func(_value): %PlayerName.grab_focus())
+	%PlayerName.text_changed.connect(func(_value): _notice(""))
+	%PlayerName.text_submitted.connect(_submit_name)
+	%InviteCode.text_changed.connect(_format_code)
+	%InviteCode.text_submitted.connect(func(_value): _join())
+	%InviteCode.placeholder_text = "6-character code"
+	%Entry.add_theme_constant_override("separation", 14)
+	var banner := PanelContainer.new()
+	banner.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 15, 0, 10))
+	%Entry.add_child(banner)
+	%Entry.move_child(banner, 0)
+	var line := UI.row(9)
+	banner.add_child(line)
+	var heading: Label = %Entry.get_node("Heading")
+	heading.reparent(line, false)
+	heading.text = "Multiplayer"
+	heading.add_theme_font_size_override("font_size", 27)
+	heading.add_theme_color_override("font_color", UI.PAPER)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	UI.expand(heading)
+	_friends = UI.symbol(UI.button("Friends & clubs", _show_friends, "", 49), "friends", UI.PAPER)
+	_friends.add_theme_font_size_override("font_size", 17)
+	line.add_child(_friends)
+	%Back.reparent(line, false)
 	%Back.pressed.connect(back)
-	var title := UI.row(8)
+	%Back.add_theme_font_size_override("font_size", 17)
+	%Back.custom_minimum_size = Vector2(74, 49)
+	var entry := UI.row()
+	%Entry.add_child(entry)
+	%Entry.move_child(entry, %Create.get_index())
+	%Create.reparent(entry, false)
+	%Create.text = "Create room"
+	%Create.add_theme_font_size_override("font_size", 21)
+	UI.expand(UI.symbol(%Create, "flag"))
+	_browse = UI.symbol(UI.button("Find a room", _directory, "Quiet", 65), "online")
+	_browse.name = "Browse"
+	_browse.add_theme_font_size_override("font_size", 20)
+	entry.add_child(UI.expand(_browse))
+	%PlayerName.focus_neighbor_bottom = %PlayerName.get_path_to(%Create)
+	%Create.focus_neighbor_bottom = %Create.get_path_to(%InviteCode)
+	%InviteCode.focus_neighbor_top = %InviteCode.get_path_to(%Create)
+	%Create.pressed.connect(_create)
+	%Join.pressed.connect(_join)
+	%Cancel.pressed.connect(GameSession.leave_room)
+	%Leave.pressed.connect(GameSession.leave_room)
+	UI.symbol(%Join, "arrow", UI.PAPER)
+
+
+func _build_setup() -> void:
+	var title := UI.row(9)
 	%Options.add_child(title)
 	%CourseHeader.reparent(title, false)
 	%CourseHeader.add_theme_font_size_override("font_size", 20)
-	%CourseHeader.custom_minimum_size.x = 210
-	_event = UI.button("", _pick_event, "", 45)
+	%CourseHeader.add_theme_stylebox_override("normal", UI.shape(UI.NIGHT, 12, 0, 9))
+	%CourseHeader.add_theme_color_override("font_color", UI.PAPER)
+	# The game also places the optional FPS counter at the end of this label.
+	%CourseHeader.custom_minimum_size.x = 226
+	_event = UI.button("", _pick_event, "", 48)
 	_event.add_theme_font_size_override("font_size", 17)
 	_event.name = "Event"
+	_event.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.add_child(UI.expand(_event))
 	%Options.add_child(_course)
-	_course._preview.custom_minimum_size.y = 82
+	_course.size_flags_vertical = SIZE_EXPAND_FILL
+	_course._preview.custom_minimum_size.y = 135
+	_course._preview.size_flags_vertical = SIZE_EXPAND_FILL
+	_course._caption.add_theme_font_size_override("font_size", 17)
+	_course.add_theme_constant_override("separation", 6)
 	_course.selected.connect(GameSession.set_circuit)
-	_mode = UI.arrows("", _cycle_mode.bind(-1), _cycle_mode.bind(1))
+	_course.browse.pressed.connect(_browse_circuit)
+	%Options.add_child(_host_controls)
+	_mode = UI.arrows("", _cycle_mode.bind(-1), _cycle_mode.bind(1), 17)
 	_mode.name = "Mode"
-	%Options.add_child(UI.labeled("Mode", _mode))
-	var rules := UI.row()
-	_adaptive = UI.button("", _toggle_adaptive, "Quiet", 48)
+	var laps := _course._lap_row.get_parent() as HBoxContainer
+	laps.reparent(_host_controls, false)
+	var mode := UI.labeled("Crew", _mode)
+	_host_controls.add_child(UI.expand(mode))
+	laps.custom_minimum_size.x = 180
+	laps.size_flags_horizontal = SIZE_FILL
+	for field in [laps, mode]:
+		field.add_theme_constant_override("separation", 4)
+		field.get_child(0).custom_minimum_size.x = 48
+		field.get_child(0).add_theme_font_size_override("font_size", 17)
+		field.get_child(1).add_theme_constant_override("separation", 5)
+		for key in ["Previous", "Next"]:
+			field.get_child(1).get_node(key).custom_minimum_size = Vector2(44, 49)
+	_guest_info.name = "RaceDetails"
+	_guest_info.add_theme_stylebox_override("normal", UI.shape(UI.NIGHT, 12, 0, 10))
+	_guest_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	%Options.add_child(_guest_info)
+	var rules := UI.row(8)
+	_adaptive = UI.button("", _toggle_adaptive, "Quiet", 49)
 	_adaptive.name = "Adaptive"
-	_crews = UI.button("", _open_crews, "Quiet", 48)
+	_crews = UI.button("", _open_crews, "Quiet", 49)
 	_crews.name = "Crews"
 	rules.add_child(UI.expand(_adaptive))
 	rules.add_child(UI.expand(_crews))
@@ -111,116 +235,109 @@ func _ready() -> void:
 		_party.attach(GameSession)
 		_party.changed.connect(_refresh)
 		_party.notice.connect(_local_notice)
-		_split = UI.button("Split screen", _show_party, "Quiet", 48)
+		_split = UI.button("Split screen", _show_party, "Quiet", 49)
 		_split.name = "LocalParty"
 		_split.tooltip_text = "Race online with up to four local drivers on this desktop."
 		rules.add_child(UI.expand(_split))
 	%Options.add_child(rules)
-	var actions := UI.row()
-	_rules = UI.button("Race rules", _edit_rules, "Quiet", 48)
+	var actions := UI.row(8)
+	_rules = UI.button("Race rules", _edit_rules, "Quiet", 49)
 	_rules.name = "RaceRules"
-	_vote = UI.button("Vote", _show_vote, "Quiet", 48)
+	_vote = UI.button("Vote", _show_vote, "Quiet", 49)
 	_vote.name = "Vote"
 	actions.add_child(UI.expand(_rules))
 	actions.add_child(UI.expand(_vote))
-	actions.add_child(UI.button("Guide", func(): Guide.open(self, "join"), "Quiet", 48))
+	actions.add_child(UI.symbol(UI.button("Guide", func(): Guide.open(self, "join"), "Quiet", 49), "guide"))
 	%Options.add_child(actions)
 	_connect_actions(actions)
 	_hint = UI.centered(UI.label("", 16, false, UI.SUBTLE))
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint.custom_minimum_size.y = 43
 	%Options.add_child(_hint)
 	%CrewEditor.canceled.connect(_close_crews)
 	%CrewEditor.saved.connect(_save_crews)
-	_car_button = UI.button("Garage", garage_requested.emit, "Quiet", 49)
+	_car_button = UI.symbol(UI.button("Garage", garage_requested.emit, "Quiet", 50), "garage")
+	_car_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_car_button.size_flags_stretch_ratio = 1.05
 	var commons := UI.row(8)
-	_room_friends = UI.button("Friends", _show_friends, "Quiet", 49)
-	_chat = UI.button("Chat", _show_chat, "Quiet", 49)
+	_room_friends = UI.symbol(UI.button("Friends", _show_friends, "Quiet", 50), "friends")
+	_chat = UI.symbol(UI.button("Chat", _show_chat, "Quiet", 50), "chat")
 	for button in [_car_button, _room_friends, _chat]:
-		button.add_theme_font_size_override("font_size", 18)
 		commons.add_child(UI.expand(button))
+	for group in [rules, actions, commons]:
+		for button in group.get_children():
+			button.add_theme_font_size_override("font_size", 17)
 	%Options.add_child(commons)
 	_connect_actions(commons)
-	_start_button = UI.button("Start race", GameSession.start_race, "Primary", 59)
+	_start_button = UI.symbol(UI.button("Start race", GameSession.start_race, "Primary", 59), "flag")
 	_start_button.name = "StartRace"
 	%Options.add_child(_start_button)
-	%PlayerName.text_changed.connect(func(_value): _notice(""))
-	%PlayerName.text_submitted.connect(_submit_name)
-	%InviteCode.text_changed.connect(_format_code)
-	%InviteCode.text_submitted.connect(func(_value): _join())
-	var banner := UI.row()
-	var heading: Label = %Entry.get_node("Heading")
-	%Entry.add_child(banner)
-	%Entry.move_child(banner, 0)
-	heading.reparent(banner, false)
-	heading.add_theme_font_size_override("font_size", 28)
-	UI.expand(heading)
-	_friends = UI.button("Friends & clubs", _show_friends, "Quiet", 46)
-	_friends.add_theme_font_size_override("font_size", 18)
-	banner.add_child(_friends)
-	var entry := UI.row()
-	%Entry.add_child(entry)
-	%Entry.move_child(entry, %Create.get_index())
-	%Create.reparent(entry, false)
-	%Create.add_theme_font_size_override("font_size", 20)
-	UI.expand(%Create)
-	_browse = UI.button("Find a room", _directory, "Quiet", 65)
-	_browse.name = "Browse"
-	_browse.add_theme_font_size_override("font_size", 20)
-	entry.add_child(UI.expand(_browse))
-	_invite = UI.button("Invite", _manage_room, "Quiet", 46)
+
+
+func _build_roster() -> void:
+	var invite: HBoxContainer = %Copy.get_parent()
+	_invite = UI.button("Invite", _manage_room, "", 48)
 	_invite.name = "Manage"
-	_invite.add_theme_font_size_override("font_size", 18)
-	%Copy.get_parent().add_child(_invite)
-	%Copy.get_parent().move_child(_invite, %Copy.get_index())
-	%Create.pressed.connect(_create)
-	%Join.pressed.connect(_join)
-	%Cancel.pressed.connect(GameSession.leave_room)
-	%Leave.pressed.connect(GameSession.leave_room)
+	_invite.size_flags_vertical = SIZE_SHRINK_CENTER
+	_invite.add_theme_font_size_override("font_size", 17)
+	invite.add_child(_invite)
+	invite.move_child(_invite, %Copy.get_index())
+	%Room.add_child(_ticket)
+	%Room.move_child(_ticket, 0)
+	_ticket.build(invite, _manage_room)
+	%Copy.visible = DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
+	%Copy.pressed.connect(_copy_code)
+	%CopyTimer.timeout.connect(func(): %Copy.text = "Copy")
+	%Room.add_child(_status_strip)
+	%Room.move_child(_status_strip, %RosterScroll.get_index())
+	%RosterScroll.custom_minimum_size.y = 150
+	%RosterScroll.size_flags_vertical = SIZE_EXPAND_FILL
+	%Roster.add_theme_constant_override("separation", 4)
+	%Room.size_flags_vertical = SIZE_EXPAND_FILL
+	%Count.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	%Count.add_theme_font_size_override("font_size", 20)
+	%Ping.add_theme_stylebox_override("normal", UI.shape(UI.SOFT, 9, 0, 5))
+	%Wave.custom_minimum_size.x = 128
+	UI.symbol(%Wave, "wave", UI.PAPER)
 	%Wave.pressed.connect(_send_wave)
 	%WaveCooldown.timeout.connect(func(): %Wave.disabled = GameSession.state != "in_room")
 	%Ready.pressed.connect(_ready_pressed)
-	var views := UI.row()
-	_garage = UI.button("Live garage", _show_garage, "Quiet", 48)
+	UI.symbol(%Ready, "check")
+	var views := UI.row(7)
+	_garage = UI.button("Live garage", _show_garage, "Quiet", 49)
 	_garage.name = "LiveGarage"
-	_cup = UI.button("Grand Prix", _show_cup, "Quiet", 48)
+	_cup = UI.button("Grand Prix", _show_cup, "Quiet", 49)
 	_cup.name = "GrandPrix"
-	_practice = UI.button("Practice", GameSession.practice.bind(true), "Quiet", 48)
+	_practice = UI.button("Practice", GameSession.practice.bind(true), "Quiet", 49)
 	_practice.name = "Practice"
 	_practice.tooltip_text = "Take your own car for a spin with other waiting drivers."
-	_edit_track = UI.button("Workshop", _build_together, "Quiet", 48)
+	_edit_track = UI.button("Workshop", _build_together, "Quiet", 49)
 	_edit_track.name = "BuildTogether"
-	for button in [_garage, _practice, _cup, _edit_track]:
+	for button in [_practice, _garage, _edit_track, _cup]:
 		button.add_theme_font_size_override("font_size", 16)
-	views.add_child(UI.expand(_practice))
-	views.add_child(UI.expand(_garage))
-	views.add_child(UI.expand(_edit_track))
-	views.add_child(UI.expand(_cup))
+		views.add_child(UI.expand(button))
 	%Room.add_child(views)
 	%Room.move_child(views, %RosterScroll.get_index() + 1)
+
+
+func _build_history() -> void:
+	%LastCircuit.add_theme_font_size_override("font_size", 26)
+	%LastCircuit.add_theme_color_override("font_color", UI.PAPER)
+	%LastCircuit.add_theme_stylebox_override("normal", UI.shape(UI.NIGHT, 15, 0, 12))
+	%LastCircuit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	%HistoryRows.custom_minimum_size.y = 343
 	_history = UI.button("Last race", _show_history, "Quiet", 54)
 	_history.name = "LastRace"
 	_history.add_theme_font_size_override("font_size", 18)
 	%Ready.get_parent().add_child(_history)
 	%Ready.get_parent().move_child(_history, %Ready.get_index())
 	_history.hide()
-	_done = UI.button("Back to room", _hide_history, "Primary")
+	_done = UI.symbol(UI.button("Back to room", _hide_history, "Primary"), "back")
 	var history_actions := UI.row(10)
 	%HistoryRows.get_parent().add_child(history_actions)
-	_report_button = UI.button("Friendship report", _toggle_report, "Quiet")
+	_report_button = UI.symbol(UI.button("Friendship report", _toggle_report, "Quiet"), "friends")
 	history_actions.add_child(UI.expand(_report_button))
 	history_actions.add_child(UI.expand(_done))
-	%Copy.visible = DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
-	%Copy.pressed.connect(_copy_code)
-	%CopyTimer.timeout.connect(func(): %Copy.text = "Copy")
-
-	GameSession.chat_received.connect(_incoming_chat)
-	GameSession.state_changed.connect(_refresh)
-	GameSession.error_received.connect(_error)
-	GameSession.wave_received.connect(_wave_received)
-	GameSession.ping_changed.connect(_ping)
-	GameSession.connections_changed.connect(_links)
-	set_process(DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD))
-	_refresh()
 
 
 func back() -> void:
@@ -301,6 +418,7 @@ func _show_history() -> void:
 	UI.clear(%HistoryRows)
 	_report_button.visible = not report.is_empty()
 	_report_button.text = "Friendship report"
+	_report_button.icon = UI.icon("friends")
 	%LastCircuit.text = "Final standings   ·   " + _last_circuit
 	var board := Board.new()
 	%HistoryRows.add_child(board)
@@ -321,6 +439,7 @@ func _toggle_report() -> void:
 	sheet.populate(report)
 	%HistoryRows.add_child(sheet)
 	_report_button.text = "Final standings"
+	_report_button.icon = UI.icon("flag")
 
 
 func _hide_history() -> void:
@@ -332,6 +451,24 @@ func _hide_history() -> void:
 
 func _toggle_adaptive() -> void:
 	GameSession.set_rules(GameSession.mode, not GameSession.adaptive)
+
+
+func _browse_circuit() -> void:
+	var gallery := Gallery.new()
+	_open_page(gallery, _course.browse)
+	gallery.open(GameSession.track_id, GameSession.laps, GameSession.options, GameSession.is_host())
+	gallery.selected.connect(func(id: String, reverse: bool):
+		_dismiss_page()
+		if not GameSession.is_host():
+			return
+		var draft := GameSession.options.duplicate()
+		draft.mods = draft.mods | Rules.REVERSE if reverse else draft.mods & ~Rules.REVERSE
+		# Options carry a revision. Send them before the independent course packet.
+		if draft != GameSession.options:
+			GameSession.set_options(draft)
+		if id != GameSession.track_id:
+			GameSession.set_circuit(id, GameSession.laps)
+	)
 
 
 func _pick_event() -> void:
@@ -437,6 +574,8 @@ func _dismiss_page() -> void:
 		return
 	if _page is SocialHub:
 		social_notice()
+	if _page is Chat and GameSession.state in ["reconnecting", "in_room"]:
+		_chat_draft = _page._draft.text
 	_page.hide()
 	_page.queue_free()
 	_page = null
@@ -456,7 +595,7 @@ func _refresh_page() -> void:
 		if _page_revision != GameSession.revision or not GameSession.is_host():
 			_dismiss_page()
 			_notice("Room updated. Review the running order.")
-	elif _page is Picker or _page is EventPicker:
+	elif _page is Picker or _page is EventPicker or _page is Gallery:
 		if _page_revision != GameSession.revision or _page.editable != GameSession.is_host():
 			_dismiss_page()
 			_notice("Room updated. Check the new rules.")
@@ -553,6 +692,13 @@ func is_preparing() -> bool:
 	return _preparing
 
 
+func open_friends() -> void:
+	if GameSession.state == "idle" and not _page:
+		_show_friends()
+		if not _page and %Server.visible:
+			%Server.grab_focus()
+
+
 func _show_friends() -> void:
 	var entry := GameSession.state == "idle"
 	if entry and not _select_server():
@@ -579,13 +725,19 @@ func _join_friend(code: String) -> void:
 func _show_chat() -> void:
 	_unread = 0
 	_chat.text = "Chat"
+	_chat.theme_type_variation = "Quiet"
+	UI.tint(_chat, UI.INK)
 	_open_page(Chat.new(), _chat)
+	_page._draft.text = _chat_draft
+	_page._draft.caret_column = _chat_draft.length()
 
 
 func _incoming_chat() -> void:
 	if _page is not Chat:
 		_unread = mini(50, _unread + 1)
 		_chat.text = "Chat · %d" % _unread
+		_chat.theme_type_variation = ""
+		UI.tint(_chat, UI.PAPER)
 
 
 func social_notice() -> void:
@@ -689,7 +841,7 @@ func _refresh() -> void:
 	if %History.visible and not _history.visible:
 		_hide_history()
 	%Room.visible = GameSession.state == "in_room" or reconnecting
-	%Card.custom_minimum_size.x = 550 if %Room.visible else 456
+	_layout()
 	%Setup.visible = %Room.visible
 	%Hero.visible = not %Room.visible
 	%Back.visible = not %Room.visible and not connecting
@@ -705,11 +857,17 @@ func _refresh() -> void:
 	_chat.disabled = reconnecting or _preparing
 	if GameSession.state == "idle":
 		_unread = 0
+		_chat_draft = ""
+		_seat_signature.clear()
+		_status_strip.clear()
+		_ticket.clear()
+		%RosterScroll.scroll_vertical = 0
 		_chat.text = "Chat"
+		_chat.theme_type_variation = "Quiet"
+		UI.tint(_chat, UI.INK)
 	social_notice()
 	_invite.disabled = reconnecting or _preparing
-	_invite.text = "Public" if GameSession.listed else "Invite"
-	_invite.tooltip_text = "Share a QR code, list this room or save your rules."
+	_invite.tooltip_text = "Share a QR code, list this room or save your rules." if GameSession.is_host() else "Share a QR code or save these rules."
 	%Cancel.visible = connecting
 	%Leave.text = "Cancel" if reconnecting else "Leave"
 	%Wave.disabled = reconnecting or not %WaveCooldown.is_stopped()
@@ -717,7 +875,7 @@ func _refresh() -> void:
 	_notice("")
 	if connecting:
 		_notice("Connecting…")
-	elif reconnecting:
+	elif reconnecting and GameSession.phase != "lobby":
 		_notice("Connection lost. Reconnecting…")
 	# Duplicate names are legal. Distinguish them in both views without
 	# rewriting the authoritative player names or a saved driver profile.
@@ -736,7 +894,10 @@ func _refresh() -> void:
 			%CrewEditor.update_people(_seats)
 	if not %Room.visible:
 		%Copy.text = "Copy"
-	%RoomCode.text = GameSession.room_code
+	else:
+		_ticket.refresh(GameSession.room_code, GameSession.listed, _invite.disabled)
+		if GameSession.phase == "lobby":
+			_status_strip.update_grid(_seats, GameSession.player_id, not reconnecting)
 	_ping(GameSession.ping_ms)
 	var cars := Crew.cars(_seats)
 	if %Room.visible:
@@ -750,6 +911,7 @@ func _refresh() -> void:
 			%Ready.disabled = true
 			_start_button.disabled = true
 			_notice(waiting)
+	%Ready.theme_type_variation = "Quiet" if _is_ready else "Primary"
 	if _preparing:
 		%Ready.text = "Loading…"
 	_refresh_page()
@@ -766,7 +928,6 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	var players := GameSession.players
 	var shared := GameSession.mode != "classic"
 	var editable := not reconnecting and not _preparing and GameSession.phase == "lobby"
-	%RosterScroll.custom_minimum_size.y = clampi(players.size() * (66 if shared else 49), 100, 294)
 	%Count.text = "Players  %d / %d" % [players.size(), GameSession.capacity]
 	var rivals := GameSession.bots.size()
 	var entries := car_count + rivals
@@ -776,7 +937,13 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 		%Count.text += "   ·   " + ("Co-op" if car_count == 1 else "%d cars" % car_count)
 	_course.display(GameSession.track_id, GameSession.laps, host and editable,
 		Rules.minimum_laps(GameSession.options), GameSession.options.get("event", ""))
-	%CourseHeader.text = "Setup" if host else "Details"
+	_course.browse.disabled = not editable
+	%CourseHeader.text = "Host setup" if host else "Race info"
+	_host_controls.visible = host
+	_guest_info.visible = not host
+	_start_button.visible = host
+	_adaptive.visible = host
+	_edit_track.visible = host or not GameSession.sheet.is_empty()
 	var event_id: String = GameSession.options.get("event", "")
 	_event.text = Events.title(event_id) + "  ›"
 	_event.tooltip_text = Events.tip(event_id)
@@ -808,6 +975,14 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	if Events.platform(event_id):
 		_adaptive.text = "Adaptive  ·  N/A"
 		_adaptive.tooltip_text = "Platform events have no course progress. Your setting returns on circuits."
+	var length := "%d %s" % [GameSession.laps, "lap" if GameSession.laps == 1 else "laps"]
+	var info := [Crew.mode_name(GameSession.mode)]
+	if not Events.platform(event_id):
+		info.append(length)
+		info.append("Adaptive on" if GameSession.adaptive else "Adaptive off")
+	if GameSession.options.mods & Rules.REVERSE:
+		_course._caption.text = "Reverse   ·   " + _course._caption.text
+	_guest_info.text = "    ·    ".join(info)
 	_crews.text = "Edit crews" if host else "View crews"
 	_crews.visible = shared
 	if _split:
@@ -815,6 +990,7 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 		_split.disabled = not editable or _party.max_seats() < 2
 		_split.text = "Split screen" if _party.guests.is_empty() else "Local  ·  %d" % (_party.guests.size() + 1)
 		_practice.text = "Practice" if _party.guests.is_empty() else "P1 practice"
+	_adaptive.get_parent().visible = host or shared or (_split and _split.visible)
 	_crews.disabled = not editable or not shared or players.size() < 2
 	_hint.text = "Trailing cars gain grip, steering and speed."
 	if not GameSession.adaptive:
@@ -894,6 +1070,11 @@ func _refresh_players(cars: Array[Dictionary]) -> void:
 	for i in cars.size():
 		var car := cars[i]
 		var number := i + 1 if GameSession.mode != "classic" else 0
+		# Crew.cars returns its own arrays in seat order. Keep the elected
+		# captain at the top of this group even after swapping seats.
+		if number and car.members.front() != car.id:
+			car.members.erase(car.id)
+			car.members.push_front(car.id)
 		for id: int in car.members:
 			var player: Dictionary = people[id]
 			if not _rows.has(id):
@@ -907,15 +1088,28 @@ func _refresh_players(cars: Array[Dictionary]) -> void:
 				if slot >= 0:
 					_rows[id].mark_local(slot + 1)
 			if player.local:
+				var location := [id, car.id, number, GameSession.mode, player.get("controls", Crew.ALL)]
+				if location != _seat_signature:
+					_seat_signature = location
+					_reveal_local(_rows[id])
 				_is_ready = player.ready
 				%Ready.text = "Unready" if _is_ready else "Ready"
 				var model: String = Data.cars[player.car].name
-				_car_button.text = ("Garage" if id == car.id else "My garage") + "   ·   " + model
+				_car_button.text = "Garage" if id == car.id else "My garage"
+				_car_button.tooltip_text = "Change your car   ·   " + model
 	for id in _rows.keys():
 		if id not in members:
 			_rows[id].queue_free()
 			_rows.erase(id)
 	_links()
+
+
+func _reveal_local(row: Control) -> void:
+	# Reveal a new assignment once. Repeated snapshots and readiness updates
+	# must not fight the user when inspecting a different crew's ping.
+	await get_tree().process_frame
+	if is_instance_valid(row) and row.is_inside_tree() and is_inside_tree():
+		%RosterScroll.ensure_control_visible(row)
 
 
 func _send_wave() -> void:

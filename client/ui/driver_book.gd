@@ -80,7 +80,7 @@ func open(showroom: Showroom, tab := 0) -> void:
 		var reset := _action("Reset style", _reset)
 		reset.name = "ResetStyle"
 		footer.add_child(reset)
-		_save = _action("Save style", _apply, "Primary")
+		_save = UI.symbol(_action("Save style", _apply, "Primary"), "check")
 		_save.name = "SaveStyle"
 		footer.add_child(UI.expand(_save))
 		add_child(footer)
@@ -210,7 +210,7 @@ func _refresh(lock: Dictionary = {}) -> void:
 			label.add_theme_stylebox_override("normal", UI.shape(tint.lightened(.18), 12, 0, 3))
 	var tip: String = TIPS[_tab]
 	if _tab == 2 and not Profile.effects:
-		tip = "Turn on Tire effects in Display to see these colors during races."
+		tip = "Turn on Tire effects in Graphics to see these colors during races."
 	if not lock.is_empty():
 		tip = "Preview only  ·  " + lock.goal + " to unlock."
 	if _pad:

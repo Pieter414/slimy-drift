@@ -32,31 +32,26 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 
-[node name="Layout" type="BoxContainer" parent="Stage"]
+[node name="Layout" type="HBoxContainer" parent="Stage"]
 unique_name_in_owner = true
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 52
 
-[node name="Hero" type="VBoxContainer" parent="Stage/Layout"]
+[node name="Hero" type="Control" parent="Stage/Layout"]
 unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 4
-size_flags_vertical = 4
-theme_override_constants/separation = -32
-alignment = 1
+mouse_filter = 2
 
 [node name="Logo" type="Control" parent="Stage/Layout/Hero"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(540, 275)
-layout_mode = 2
+layout_mode = 0
 mouse_filter = 2
 script = ExtResource("5_logo")
 
 [node name="Car" type="SubViewportContainer" parent="Stage/Layout/Hero"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(540, 350)
-layout_mode = 2
+layout_mode = 0
 stretch = true
 script = ExtResource("4_show")
 

@@ -2,31 +2,37 @@ extends RefCounted
 ## Every configurable field links here using its profile key. The descriptions
 ## are available offline even on hardware that cannot change that setting.
 const PAGES := {
-	"Display": {
+	"Graphics": {
 		"quality": ["Graphics", "Set the overall detail level.", "Low favors a steady frame rate. Balanced is a good starting point. High adds detail for faster devices. Shadows, reflections and particles can be set separately."],
 		"resolution": ["3D resolution", "Change the number of pixels drawn for the road and cars.", "Choose 65% for speed, 80% for a middle ground or 100% for the sharpest road. Menus and the race HUD stay at full resolution."],
 		"auto_resolution": ["Auto resolution", "Let the game reduce 3D detail during busy moments.", "Uses your resolution choice as a ceiling and can drop to 50%. The target is 60 frames per second, or 30 if you set a 30 FPS cap."],
 		"frame_limit": ["FPS limit", "Choose how many frames the game tries to draw each second.", "30 saves power. 60 is a useful starting point. Try 90, 120 or Off for a high refresh display. Online physics still runs at 60 steps per second."],
 		"vsync": ["VSync", "Sync desktop frames with your display.", "Try On if the screen tears across the middle in turns. Off can reduce steering delay. VSync and your monitor can still limit an uncapped game."],
 		"fullscreen": ["Fullscreen", "Fill the desktop display.", "Turn this off for a movable window. Phones and browser builds use their own display controls."],
-		"show_fps": ["Show FPS", "Show the current rendering speed near the edge of the screen.", "If it drops when many cars appear, lower 3D resolution or mirror detail. A low FPS reading concerns your device. Ping measures the connection."],
-		"diagnostics": ["Network details", "Show extra connection readings during an online race.", "Ping is a round trip. Jitter measures uneven arrivals. Age is time since the last update. Queue counts unconfirmed steps. Corr is the correction distance. Gaps count skipped updates. Read five seconds left to right. Yellow means uneven timing, red a gap or long pause."],
-		"palette": ["Color assist", "Change the colors used to tell important markers apart.", "Try Protan or Deutan for red and green, Tritan for blue and yellow, or Contrast for more separation. The standings still identify each driver by name."],
 		"shadows": ["Shadows", "Choose how much detail passing shadows have.", "Select Auto to follow Graphics. Off reduces work on a phone. High sharpens the shadows near your car at the cost of more GPU time."],
 		"reflections": ["Reflections", "Adjust reflected scenery on shiny surfaces.", "Auto follows Graphics. Choose a lower setting if shiny cars or wet roads slow things down. Mirror detail is a separate control."],
 		"particles": ["Particles", "Set the amount of spray, smoke and other small effects.", "Auto follows Graphics. Use Low or Off for less visual clutter or a cooler phone. Weather still affects every driver."],
 		"effects": ["Tire effects", "Show the marks and smoke left by sliding wheels.", "Use this to see where you start a slide. Turn it off if smoke hides nearby rivals. Grip stays the same."],
 		"check_updates": ["Check at launch", "Look for newer stable releases on GitHub.", "Update opens the official release page. Later checks again on the next launch. Skip ignores that release. You can still check manually and race offline."],
 	},
-	"Driving": {
-		"camera": ["Camera", "Choose the view you start with.", "Chase follows from behind. Close fills more of the screen with the car. Wide shows more road. Cockpit puts the wheel and instruments in front of you. The Camera control cycles views during a race."],
+	"Race HUD": {
+		"hud_preset": ["Dashboard layout", "Choose how much information appears while driving.", "Minimal keeps the essentials and nearby positions. Standard shows full standings. Detailed adds live driving feedback and jump margins. Try each layout in the preview. Blind drivers stay blind."],
 		"mirror": ["Rear-view mirror", "Show live traffic behind you.", "Keep it on to spot cars about to make contact. Turn it off for more screen space or performance. A blind driver’s view stays restricted."],
 		"mirror_quality": ["Mirror detail", "Set the sharpness of the mirror separately.", "Auto follows Graphics. If the game slows down when someone is close behind, lower mirror detail before lowering the whole display."],
+		"show_fps": ["Show FPS", "Show the current rendering speed near the edge of the screen.", "If it drops when many cars appear, lower 3D resolution or mirror detail. A low FPS reading concerns your device. Ping measures the connection."],
+		"diagnostics": ["Network details", "Show extra connection readings during an online race.", "Ping is a round trip. Jitter measures uneven arrivals. Age is time since the last update. Queue counts unconfirmed steps. Corr is the correction distance. Gaps count skipped updates. Read five seconds left to right. Yellow means uneven timing, red a gap or long pause."],
+	},
+	"Accessibility": {
+		"reduced_motion": ["Reduced motion", "Calm menu movement and the race camera.", "Turn this on for a steadier view during races. The car, checkpoints and controls keep working. Camera shake stays off while reduced motion is on."],
+		"shake": ["Camera shake", "Add a jolt to impacts and hard landings.", "Turn off if movement makes you uncomfortable or you need a steadier view. Controller and phone vibration have separate strength sliders."],
+		"palette": ["Color assist", "Change the colors used to tell important markers apart.", "Try Protan or Deutan for red and green, Tritan for blue and yellow, or Contrast for more separation. The standings still identify each driver by name."],
+	},
+	"Driving": {
+		"camera": ["Camera", "Choose the view you start with.", "Chase follows from behind. Close fills more of the screen with the car. Wide shows more road. Cockpit puts the wheel and instruments in front of you. The Camera control cycles views during a race."],
 		"sensitivity": ["Steering", "Adjust how strongly the wheels respond.", "Start at 100%. Lower it if small corrections keep turning into spins. Raise it if you have trouble reaching full steering in tight bends."],
 		"countersteer": ["Countersteer", "Control assistance for catching a slide.", "Standard helps straighten the car. Strong offers more help. Off leaves corrections to you. Try steering against the direction the rear is swinging."],
 		"suspension": ["Suspension", "Choose how the car transfers weight.", "Soft shifts more weight in a bend. Stiff reacts quickly and bounces higher with Bouncy Suspension. Standard is the middle choice. The gas seat normally chooses the crew’s tune."],
 		"transmission": ["Transmission", "Let the car shift or take control of five forward gears.", "Manual drivers shift up near the top of each gear and down for climbs. On touch, swipe up or down on Gas. Brake to reverse in either mode."],
-		"shake": ["Camera shake", "Add a jolt to impacts and hard landings.", "Turn off if movement makes you uncomfortable or you need a steadier view. Controller and phone vibration have separate strength sliders."],
 		"show_ghost": ["Best-time ghost", "See your fastest eligible run in a solo time trial.", "Chase the translucent car to compare lines. It cannot hit you. You need a saved run for the same route and rules first."],
 		"adaptive": ["Adaptive rivals", "Help cars that have fallen far behind close the gap.", "A runaway leader loses a little grip, steering and speed. Trailing cars gain some. Close battles and time trials stay fixed. In a room the host decides."],
 	},
@@ -56,7 +62,7 @@ const PAGES := {
 		"voice_mode": ["Proximity chat", "Choose Off, Listen or Hold to talk.", "Nearby drivers within 60 m can hear you, including rivals. Hold the talk control to send mic audio through the room server. Others can record it. Replays exclude voices."],
 		"voice_level": ["Voice level", "Set how loudly you hear nearby drivers.", "Lower it for loud rooms. In a room, mute an individual talker from the driver list. Proximity chat must be enabled to hear anyone."],
 	},
-	"Saves": {
+	"Account & saves": {
 		"save": ["Backup and restore", "Move a local driver profile to another device.", "Export before removing an older Android build. Import and review the preview before confirming. Keep the backup private. Export favorite replays separately."],
 		"cloud": ["Cloud saves", "Back up a profile on a room server that offers storage.", "Keep your private save key separate from board invites. If the server copy has changed, review it before replacing it. Local backups work without a server."],
 		"undo": ["Preview and undo", "Inspect the incoming name and progress before you replace a save.", "Import your own profile backup on the home screen. If it is the wrong one, use Undo before another transfer. Replays, login keys and room membership stay separate."],

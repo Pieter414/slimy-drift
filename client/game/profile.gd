@@ -40,6 +40,12 @@ var style: int:
 		_styles[model] = career.wearable(value, model)
 var track := "tide"
 var circuits: Array[String] = []
+var favorite_cars: Array[String] = []
+var favorite_tracks: Array[String] = []
+var quick_race := {}
+var hud_preset := 1
+var reduced_motion := false
+var defaults := {}
 var draft := ""
 var championships := {}
 var cup_events := {}
@@ -102,7 +108,7 @@ var _sample_time := 0
 
 # Bounds also describe the on-disk settings schema. Unknown entries survive upgrades.
 const LIMITS := {
-	"garage_scene": [0, 3],
+	"garage_scene": [0, 3], "hud_preset": [0, 2],
 	"license_title": [0, 7], "license_color": [0, 4], "paint": [0, 8], "laps": [1, 5], "rivals": [0, Crew.MAX_CARS - 1], "difficulty": [0, 2],
 	"shadows": [0, 3], "reflections": [0, 3], "particles": [0, 3], "mirror_quality": [0, 3],
 	"rumble": [0, 100], "handheld_rumble": [0, 100], "palette": [0, 4], "quality": [0, 2], "resolution": [0, 2], "frame_limit": [0, 4],
@@ -113,7 +119,7 @@ const LIMITS := {
 }
 const TOGGLES := [
 	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive",
-	"diagnostics", "share_license", "tutorial_seen", "auto_resolution", "check_updates",
+	"diagnostics", "reduced_motion", "share_license", "tutorial_seen", "auto_resolution", "check_updates",
 ]
 
 
@@ -132,6 +138,8 @@ func _ready() -> void:
 	if OS.has_feature("mobile") or OS.has_feature("web"):
 		resolution = 1
 		quality = 0
+	for key in LIMITS.keys() + TOGGLES:
+		defaults[key] = get(key)
 	_timer = Timer.new()
 	_timer.one_shot = true
 	_timer.timeout.connect(save)
@@ -181,6 +189,9 @@ func _ready() -> void:
 				circuits.append(id)
 	if track not in circuits and not Data.tracks.has(track):
 		track = "tide"
+	favorite_cars = clean_favorites(_saved.get_value("driver", "favorite_cars", []), true, circuits)
+	favorite_tracks = clean_favorites(_saved.get_value("driver", "favorite_tracks", []), false, circuits)
+	quick_race = preload("res://client/game/quick_race.gd").read(_saved.get_value("driver", "quick", {}), circuits)
 	career.load_from(_saved)
 	crews.read(_saved.get_value("career", "crews", []))
 	for car: String in Data.cars:
@@ -372,6 +383,9 @@ func save() -> bool:
 	_saved.set_value("driver", "server", Endpoint.preferred)
 	_saved.set_value("driver", "model", model)
 	_saved.set_value("driver", "track", track)
+	_saved.set_value("driver", "favorite_cars", favorite_cars)
+	_saved.set_value("driver", "favorite_tracks", favorite_tracks)
+	_saved.set_value("driver", "quick", quick_race)
 	_saved.set_value("workshop", "circuits", circuits)
 	_saved.set_value("workshop", "draft", draft)
 	_saved.set_value("workshop", "championships", championships)
@@ -385,6 +399,28 @@ func save() -> bool:
 		push_warning("Could not save driver settings")
 		return false
 	return true
+
+
+static func clean_favorites(source: Variant, car: bool, custom: Array) -> Array[String]:
+	var result: Array[String] = []
+	var known := Data.cars if car else Data.tracks
+	if source is Array and source.size() <= known.size() + (0 if car else custom.size()):
+		for id in source:
+			if id is String and (id in known or (not car and id in custom)) and id not in result:
+				result.append(id)
+	return result
+
+
+func toggle_favorite(id: String, car: bool) -> void:
+	var list := favorite_cars if car else favorite_tracks
+	if id in list:
+		list.erase(id)
+	elif not clean_favorites([id], car, circuits).is_empty():
+		list.append(id)
+	else:
+		return
+	# Starring a preview never commits an unconfirmed race selection.
+	_timer.start(0.35)
 
 
 func add_circuit(id: String) -> bool:

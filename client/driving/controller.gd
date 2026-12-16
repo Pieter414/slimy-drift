@@ -134,6 +134,7 @@ func _release() -> void:
 
 
 func _preferences() -> void:
+	_display.manual = Profile.transmission != 0
 	if not Profile.transmission:
 		_gear = 1
 		_shift_touches.clear()
@@ -420,6 +421,7 @@ func _refresh_controls() -> void:
 	var held := _touches.values()
 	var analog := _analog if _thumb != NO_POINTER else Vector2(_tilt, 0)
 	_display.gyro_caption = Motion.CAPTIONS[gyro.state]
+	_display.manual = Profile.transmission != 0
 	for action in _areas:
 		var active: bool = action in held or (action == "slide" and absf(_tilt) > 0)
 		_display.update(action, _allowed(action), active, analog, actions, _spoke)

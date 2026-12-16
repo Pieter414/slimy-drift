@@ -49,6 +49,7 @@ static func collect(p: Node) -> Dictionary:
 			plans[str(slot)] = p.cup_events[slot]
 	return {
 		"name": p.driver_name, "car": p.model, "track": p.track,
+		"favorite_cars": p.favorite_cars, "favorite_tracks": p.favorite_tracks, "quick": p.quick_race,
 		"settings": settings, "keys": p.keys, "touch": p.touch_layouts, "styles": p._styles,
 		"pad": p.pad.buttons, "trigger_zone": p.pad.trigger_zone,
 		"crews": p.crews.rows, "history": p.career.history, "totals": p.career.totals, "times": times,
@@ -221,6 +222,16 @@ static func read(p: Node, bytes: PackedByteArray) -> Dictionary:
 			group[counter] = int(group[counter])
 	if not _settings(p, value) or not _workshop(value) or not _career(value):
 		return {}
+	for key in ["favorite_cars", "favorite_tracks"]:
+		var list: Variant = value.get(key, [])
+		var clean: Array = p.clean_favorites(list, key == "favorite_cars", value.circuits)
+		if list is not Array or list.size() != clean.size():
+			return {}
+		value[key] = clean
+	var quick: Variant = value.get("quick", {})
+	value.quick = preload("res://client/game/quick_race.gd").read(quick, value.circuits)
+	if quick is not Dictionary or (not quick.is_empty() and value.quick.is_empty()):
+		return {}
 	return value
 
 
@@ -235,6 +246,9 @@ static func _replace(p: Node, data: Dictionary, rollback := false) -> bool:
 	p.model = data.car
 	p.track = data.track
 	p.circuits.assign(data.circuits)
+	p.favorite_cars.assign(data.favorite_cars)
+	p.favorite_tracks.assign(data.favorite_tracks)
+	p.quick_race = data.quick
 	p.draft = data.draft
 	p.certified = data.certified
 	p.cup_events.clear()

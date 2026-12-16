@@ -36,7 +36,7 @@ func _go() -> void:
 	var observer := {"id": 0, "finish_ms": -1, "place": 0}
 	_panel.results(frame, observer, roster, true, false, extras)
 	await _fits("spectator partial")
-	_check(_panel._column.get_node("Standings").get_child_count() == 11, "Full standings")
+	_check(_panel._column.get_node("Overview/Standings").get_child_count() == 11, "Full standings")
 	_check(_panel._waiting.visible and not _panel._rematch.visible and _panel._replay.visible, "Guest actions")
 	_check(_panel._pages.size() == 4 and _panel._replay.text.contains("partial"), "All tabs and partial warning")
 	_check(_panel.gamepad_default() == _panel._replay, "Guest controller selects replay before exit")

@@ -1,8 +1,9 @@
 extends CanvasLayer
 ## Route controller input to the topmost menu, or to the active driver.
-## Keyboard and pointer events keep Godot's normal GUI handling.
+## A keyboard can traverse a menu before the pointer gives it focus.
 signal device_changed(device: int)
 signal back_requested
+signal navigation_changed(kind: String)
 const Keyboard := preload("res://client/ui/pad_keyboard.gd")
 const DIRECTIONS := {
 	JOY_BUTTON_DPAD_UP: SIDE_TOP, JOY_BUTTON_DPAD_DOWN: SIDE_BOTTOM,
@@ -16,6 +17,9 @@ var _direction := -1
 var _repeat := 0.0
 var _screen: Control
 var _focused := true
+var _last_kind := ""
+var _last_move := 0
+const ARROWS := {KEY_UP: SIDE_TOP, KEY_DOWN: SIDE_BOTTOM, KEY_LEFT: SIDE_LEFT, KEY_RIGHT: SIDE_RIGHT}
 
 
 func _ready() -> void:
@@ -52,6 +56,7 @@ func _select(id: int) -> void:
 	device_changed.emit(id)
 	navigating = id >= 0
 	if not navigating:
+		_navigation("")
 		if _keyboard:
 			_keyboard.close()
 		if had_focus:
@@ -86,6 +91,35 @@ func dismiss_keyboard() -> bool:
 	return true
 
 
+func _navigation(kind: String) -> void:
+	if _last_kind != kind:
+		_last_kind = kind
+		navigation_changed.emit(kind)
+
+
+func _keys(event: InputEventKey) -> void:
+	if event.alt_pressed or event.meta_pressed or event.ctrl_pressed:
+		return
+	var current: Control = _keyboard if _keyboard else scope.call()
+	# Let the binding editor handle shortcuts and explain reserved arrows.
+	if not current or (current.has_method("is_rebinding") and current.is_rebinding()):
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit and _available(focus, current):
+		return
+	var code := event.keycode
+	if code in ARROWS:
+		_move(current, ARROWS[code])
+	elif code in [KEY_PAGEUP, KEY_PAGEDOWN] and current.has_method("gamepad_cycle"):
+		current.gamepad_cycle(-1 if code == KEY_PAGEUP else 1)
+	elif code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		_focus(current)
+		return
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
 func _input(event: InputEvent) -> void:
 	if not _focused:
 		if event is InputEventJoypadButton or event is InputEventJoypadMotion:
@@ -95,6 +129,11 @@ func _input(event: InputEvent) -> void:
 		if event.is_pressed():
 			navigating = false
 			_direction = -1
+			if event is InputEventKey:
+				_navigation("keys")
+				_keys(event)
+			else:
+				_navigation("")
 		return
 	if event is not InputEventJoypadButton and event is not InputEventJoypadMotion:
 		return
@@ -111,6 +150,7 @@ func _input(event: InputEvent) -> void:
 		if device != event.device:
 			_select(event.device)
 		navigating = true
+		_navigation("pad")
 	if not navigating or device != event.device:
 		return
 
@@ -165,7 +205,12 @@ func _press(current: Control, button: JoyButton) -> void:
 	elif button == JOY_BUTTON_A:
 		var chosen := _focus(current)
 		if chosen is Button:
-			chosen.pressed.emit()
+			if Profile.rumble > 0 and device in Input.get_connected_joypads():
+				Input.start_joy_vibration(device, .002 * Profile.rumble, .0005 * Profile.rumble, .036)
+			if chosen is OptionButton:
+				chosen.show_popup()
+			else:
+				chosen.pressed.emit()
 		elif chosen is LineEdit:
 			_keyboard = Keyboard.new()
 			add_child(_keyboard)
@@ -206,6 +251,11 @@ func _focus(current: Control) -> Control:
 
 
 func _grab(target: Control) -> Control:
+	if target != get_viewport().gui_get_focus_owner():
+		var now := Time.get_ticks_msec()
+		if now - _last_move > 90:
+			Sound.effect("select", .10, 1.31)
+			_last_move = now
 	if target is LineEdit:
 		var previous: bool = target.virtual_keyboard_show_on_focus
 		target.virtual_keyboard_show_on_focus = false

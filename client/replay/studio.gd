@@ -39,6 +39,7 @@ func bind(director: Control) -> void:
 	add_child(_meter)
 	_meter.hide()
 	_box.visibility_changed.connect(_show_meter)
+	_box.visibility_changed.connect(_mark_keys)
 	_lens = director._lens
 	_lens.add_child(rig)
 	rig.setup(_lens, _tape.track.path)
@@ -341,8 +342,13 @@ func _act(id: String) -> void:
 		_tip.text = msg
 
 
+func _mark_keys() -> void:
+	_director.mark_camera_keys(rig.rail.keys if _tab == 1 and _box.is_visible_in_tree() else [])
+
+
 func _refresh() -> void:
 	_show_meter()
+	_mark_keys()
 	match _tab:
 		0:
 			_buttons.fly.text = "Follow car" if rig.mode == CameraRig.FREE else "Fly free"
@@ -396,6 +402,9 @@ func _refresh() -> void:
 
 
 func _count(frame: int, limit: int) -> void:
+	_progress.max_value = maxi(1, limit)
+	_progress.value = frame
+	_progress.show()
 	_frames.text = "Saving  ·  %.1f s  /  %d s" % [float(frame) / Capture.Writer.FPS, limit / Capture.Writer.FPS]
 
 

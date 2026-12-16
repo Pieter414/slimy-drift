@@ -1,62 +1,124 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://client/ui/settings.gd" id="1"]
-[ext_resource type="Theme" path="res://client/ui/lobby_theme.tres" id="2"]
+[ext_resource type="Theme" path="res://client/ui/lobby_theme.tres" id="1_hj8ts"]
+[ext_resource type="Script" path="res://client/ui/settings.gd" id="2_1ygdy"]
 
-[node name="Settings" type="ColorRect"]
-layout_mode = 3
-anchors_preset = 15
+[node name="Settings" type="ColorRect" unique_id=736758905]
 anchor_right = 1.0
 anchor_bottom = 1.0
-theme = ExtResource("2")
-color = Color(0.09, 0.04, 0.22, 0.76)
-script = ExtResource("1")
+theme = ExtResource("1_hj8ts")
+color = Color(0.0627451, 0.043137256, 0.14509805, 0.7882353)
+script = ExtResource("2_1ygdy")
 
-[node name="Center" type="CenterContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
+[node name="Center" type="CenterContainer" parent="." unique_id=1100868982]
+layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
 
-[node name="Card" type="PanelContainer" parent="Center"]
+[node name="Card" type="PanelContainer" parent="Center" unique_id=550476985]
 unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(646, 626)
-
-[node name="Column" type="VBoxContainer" parent="Center/Card"]
-layout_mode = 2
-theme_override_constants/separation = 18
-
-[node name="Header" type="HBoxContainer" parent="Center/Card/Column"]
+custom_minimum_size = Vector2(1056, 660)
 layout_mode = 2
 
-[node name="Title" type="Label" parent="Center/Card/Column/Header"]
+[node name="Frame" type="HBoxContainer" parent="Center/Card" unique_id=911591531]
 layout_mode = 2
-size_flags_horizontal = 3
+theme_override_constants/separation = 16
+
+[node name="Rail" type="VBoxContainer" parent="Center/Card/Frame" unique_id=1819569307]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(235, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Brand" type="Label" parent="Center/Card/Frame/Rail" unique_id=776310111]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
 theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 31
 text = "Settings"
+horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="Done" type="Button" parent="Center/Card/Column/Header"]
+[node name="Tabs" type="VBoxContainer" parent="Center/Card/Frame/Rail" unique_id=525147133]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(124, 51)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Done" type="Button" parent="Center/Card/Frame/Rail" unique_id=626910400]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 55)
 layout_mode = 2
 theme_type_variation = &"Primary"
 text = "Done"
 
-[node name="Tabs" type="HBoxContainer" parent="Center/Card/Column"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_constants/separation = 7
-
-[node name="Scroll" type="ScrollContainer" parent="Center/Card/Column"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
-follow_focus = true
-
-[node name="Controls" type="VBoxContainer" parent="Center/Card/Column/Scroll"]
+[node name="Paper" type="PanelContainer" parent="Center/Card/Frame" unique_id=1428347752]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+
+[node name="Column" type="VBoxContainer" parent="Center/Card/Frame/Paper" unique_id=1812649846]
+layout_mode = 2
+theme_override_constants/separation = 13
+
+[node name="Header" type="HBoxContainer" parent="Center/Card/Frame/Paper/Column" unique_id=996284192]
+layout_mode = 2
 theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Card/Frame/Paper/Column/Header" unique_id=643923321]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 32
+text = "Graphics"
+vertical_alignment = 1
+
+[node name="Guide" type="Button" parent="Center/Card/Frame/Paper/Column/Header" unique_id=2011308723]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 49)
+layout_mode = 2
+theme_type_variation = &"Quiet"
+text = "Field guide"
+
+[node name="Scroll" type="ScrollContainer" parent="Center/Card/Frame/Paper/Column" unique_id=1143784804]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="Gutters" type="MarginContainer" parent="Center/Card/Frame/Paper/Column/Scroll" unique_id=1776694055]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 5
+theme_override_constants/margin_top = 5
+theme_override_constants/margin_right = 11
+theme_override_constants/margin_bottom = 6
+
+[node name="Controls" type="VBoxContainer" parent="Center/Card/Frame/Paper/Column/Scroll/Gutters" unique_id=1295221710]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Footer" type="HBoxContainer" parent="Center/Card/Frame/Paper/Column" unique_id=2092343909]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Note" type="Label" parent="Center/Card/Frame/Paper/Column/Footer" unique_id=972585569]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 17
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Reset" type="Button" parent="Center/Card/Frame/Paper/Column/Footer" unique_id=56391564]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(142, 48)
+layout_mode = 2
+theme_type_variation = &"Quiet"
+text = "Reset page"

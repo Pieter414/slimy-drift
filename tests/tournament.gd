@@ -37,7 +37,15 @@ func _run() -> void:
 	planner._select(1)
 	await process_frame
 	await process_frame
-	_check(planner.get_child(0).size.y <= 720, "fit the planner")
+	_check(planner._center.get_child(0).size.y <= 720, "fit the planner")
+	planner._course.pressed.emit()
+	planner._gallery._preview("sakura")
+	planner.back()
+	_check(not planner._gallery and planner.order[1] == "puncak", "back keeps the draft round")
+	planner._course.pressed.emit()
+	planner._gallery._preview("puncak")
+	planner._gallery._apply.pressed.emit()
+	_check(not planner._gallery and planner._center.visible, "select returns to championship")
 	_check(not planner._allowed("double") and not planner._allowed("teams"), "unsupported brackets")
 	planner._save()
 	var saved := Archive.read(profile, Archive.pack(Archive.collect(profile)))

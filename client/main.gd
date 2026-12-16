@@ -28,10 +28,12 @@ var _grid_cache := GridCache.new()
 var _update := UpdateNotice.new()
 var _series: Series
 var _library: ReplayLibrary
+var _library_selection := ""
 var _replay: Tape
 var _challenge := 0
 var _recorded_online := false
 var _online_rewards := PackedStringArray()
+var _online_xp := {}
 var _lobby: Control
 var _race: Node
 var _options: Control
@@ -46,6 +48,7 @@ var _reported := false
 var _loading_laps := 0
 var _loading_revision := 0
 var _fps_home := Vector2.ZERO
+var _last_hover := 0
 
 
 func _ready() -> void:
@@ -62,6 +65,7 @@ func _ready() -> void:
 	add_child(pulse)
 	pulse.start()
 	_gamepad.scope = _controller_screen
+	_gamepad.navigation_changed.connect($Menu.navigation)
 	_gamepad.back_requested.connect(_back)
 	_gamepad.device_changed.connect(_device_changed)
 	add_child(_gamepad)
@@ -74,6 +78,10 @@ func _ready() -> void:
 	%Loading.warm_menu()
 	$Menu.play_solo.connect(_begin.bind(false))
 	$Menu.play_online.connect(_online_menu)
+	$Menu.open_friends.connect(func():
+		_online_menu()
+		_lobby.open_friends()
+	)
 	$Menu.open_replays.connect(_replays)
 	$Menu.open_settings.connect(_settings)
 	$Menu.open_guide.connect(_guide)
@@ -116,6 +124,8 @@ func _can_prompt() -> bool:
 func _replays() -> void:
 	$Menu/Stage.hide()
 	_library = ReplayLibrary.new()
+	_library.reopen = _library_selection
+	_library_selection = ""
 	$Overlay.add_child(_library)
 	_library.closed.connect(_close_library)
 	_library.play.connect(_load_replay)
@@ -126,10 +136,11 @@ func _close_library() -> void:
 	_library.queue_free()
 	_library = null
 	$Menu/Stage.show()
-	UI.focus($Menu.find_child("Replays", true, false))
+	UI.focus($Menu.find_child("Replays", true, false) if $Menu._page == "studio" else $Menu.find_child("Solo", true, false))
 
 
 func _load_replay(tape: Tape, driver_id := 0) -> void:
+	_library_selection = _library.reopen
 	_close_library()
 	_replay = tape
 	_challenge = driver_id
@@ -153,7 +164,7 @@ func _edit_track() -> void:
 		_workshop.queue_free()
 		_workshop = null
 		$Menu/Stage.show()
-		UI.focus($Menu.find_child("Workshop", true, false))
+		UI.focus($Menu.find_child("Workshop", true, false) if $Menu._page == "studio" else $Menu.find_child("Solo", true, false))
 	)
 	_workshop.trial.connect(func(id: String):
 		var config: Dictionary = $Menu.race_config()
@@ -195,12 +206,54 @@ func _guide() -> void:
 
 
 func _wire_click(child: Node) -> void:
-	if child is Button and not child.pressed.is_connected(_click):
-		child.pressed.connect(_click)
+	if child is not Button or child.pressed.is_connected(_click):
+		return
+	child.pressed.connect(_click.bind(child))
+	if child.focus_mode == Control.FOCUS_ALL:
+		child.mouse_entered.connect(_hover.bind(child))
+		child.button_down.connect(_press.bind(child))
 
 
-func _click() -> void:
-	Sound.effect("select", 0.33, randf_range(0.96, 1.06))
+func _hover(button: Button) -> void:
+	# A modal can slide under a stationary pointer. It should stay quiet.
+	if button.disabled or Profile.handheld or Input.get_last_mouse_velocity().length_squared() < 81.:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_hover > 100:
+		Sound.effect("select", .085, 1.28)
+		_last_hover = now
+
+
+func _press(button: Button) -> void:
+	if Profile.reduced_motion or button.disabled or not button.is_visible_in_tree():
+		return
+	# Animate only the ink. Transforming a live button changes the nearest
+	# focus neighbour, which can send a quick D-pad press to the wrong row.
+	var halo := Panel.new()
+	halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stroke := UI.shape(Color.TRANSPARENT, 13, 3)
+	stroke.border_color = UI.MINT if button.theme_type_variation != &"Quiet" else UI.PURPLE
+	halo.add_theme_stylebox_override("panel", stroke)
+	button.add_child(halo, false, Node.INTERNAL_MODE_BACK)
+	halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	halo.pivot_offset = button.size * .5
+	var pop := halo.create_tween()
+	pop.set_parallel()
+	pop.tween_property(halo, "scale", Vector2(1. + 12. / maxf(1., button.size.x), 1.14), .23).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	pop.tween_property(halo, "modulate:a", 0., .23)
+	pop.chain().tween_callback(halo.queue_free)
+
+
+func _click(button: Button) -> void:
+	var tone := 1.
+	if is_instance_valid(button):
+		if button.text in ["Back", "Close", "Cancel"]:
+			tone = .83
+		# Gamepad clicks emit pressed directly without a pointer-down event.
+		if _gamepad.navigating and button.focus_mode == Control.FOCUS_ALL:
+			_press(button)
+	_last_hover = Time.get_ticks_msec()
+	Sound.effect("select", .33, tone * randf_range(.96, 1.06))
 
 
 func _layout() -> void:
@@ -230,13 +283,21 @@ func _show_fps() -> void:
 func _process(_delta: float) -> void:
 	var fps: Label = $Overlay/FPS
 	var in_lobby: bool = is_instance_valid(_lobby) and _lobby.visible and not %Loading.visible
-	fps.visible = not in_lobby or not _lobby.get_node("%CrewEditor").visible
+	var modal: bool = is_instance_valid(_options) or _update.visible or get_tree().has_group(Guide.GROUP)
+	if in_lobby:
+		modal = modal or _lobby.get_node("%CrewEditor").visible or is_instance_valid(_lobby._page)
+	elif not %Loading.visible:
+		modal = modal or not $Menu/Stage.is_visible_in_tree()
+	fps.visible = not modal
 	if not fps.visible:
 		return
 	fps.text = "%d FPS" % Engine.get_frames_per_second()
 	if in_lobby and _lobby.get_node("%CourseHeader").is_visible_in_tree():
 		var header: Rect2 = _lobby.get_node("%CourseHeader").get_global_rect()
 		fps.position = Vector2(header.end.x - fps.size.x, header.get_center().y - fps.size.y * 0.5)
+	elif not %Loading.visible and $Menu.is_visible_in_tree() and $Menu._page == "solo" and is_instance_valid($Menu._course):
+		# The setup card fills the top-left inset on a short landscape display.
+		fps.position = $Menu._course.browse.get_global_rect().position + Vector2(12, 12)
 	else:
 		fps.position = _fps_home
 
@@ -299,6 +360,15 @@ func _two_way() -> bool:
 	return Events.two_way(options.get("event", ""), options.mods)
 
 
+func _event_id() -> String:
+	if _replay:
+		return _replay.event
+	if GameSession.phase == "practice" and not _series:
+		return ""
+	var options: Dictionary = _series.config if _series else GameSession.options
+	return options.get("event", "")
+
+
 func _modifiers() -> int:
 	if _replay:
 		return _replay.mods
@@ -348,7 +418,7 @@ func _build_stage(track_id: String, laps: int) -> void:
 	_loading_laps = laps
 	_loading_revision = GameSession.revision
 	var selection := _selected_car()
-	%Loading.begin(track_id, laps, selection.car, not (_online and _opening))
+	%Loading.begin(track_id, laps, selection.car, not (_online and _opening), _event_id(), _modifiers())
 	_stage = Preparation.new()
 	_stage.cache = _grid_cache
 	_stage.warm_models = _stage_models(track_id)
@@ -435,6 +505,7 @@ func _connection() -> void:
 		_recorded_online = false
 		_reported = false
 		_online_rewards = PackedStringArray()
+		_online_xp = {}
 	if _stage and _lobby and not _opening:
 		# A cold renderer can block polling long enough to miss a heartbeat.
 		# Keep an unfinished Ready request until we can validate the new roster.
@@ -510,10 +581,13 @@ func _credit_online(snapshot: Dictionary) -> void:
 		label = "Shared car"
 	elif GameSession.options.mods:
 		label = "Custom race"
+	var xp_before := Profile.career.xp()
 	_online_rewards = Profile.log_race(GameSession.track_id, GameSession.laps, snapshot.cars[index],
 		cars[slot], cars.size(), true, label)
+	_online_xp = {"before": xp_before, "after": Profile.career.xp()}
 	if _online and _race:
 		_race.online_rewards = _online_rewards
+		_race.online_xp = _online_xp
 
 
 func _error(message: String) -> void:
@@ -546,10 +620,10 @@ func _begin(is_online: bool) -> void:
 			# has loaded. Give them the same staged warmup as a starting seat.
 			_build_stage(GameSession.track_id, GameSession.laps)
 		elif _stage.complete:
-			%Loading.begin(GameSession.track_id, GameSession.laps, _selected_car().car, false)
+			%Loading.begin(GameSession.track_id, GameSession.laps, _selected_car().car, false, _event_id(), _modifiers())
 			_enter_race()
 		else:
-			%Loading.lock_in()
+			%Loading.lock_in(false)
 	elif _replay and not _challenge:
 		_build_stage(_replay.track.id, _replay.laps)
 	else:
@@ -574,6 +648,7 @@ func _enter_race() -> void:
 	_race.rivalries = _rivalries
 	_race.online_report = _recap.current if _online and _reported else {}
 	_race.online_rewards = _online_rewards
+	_race.online_xp = _online_xp
 	_race.series = _series
 	_race.replay = _replay
 	_race.challenge = _challenge
@@ -592,6 +667,11 @@ func _enter_race() -> void:
 	add_child(_race)
 	_show_fps()
 	_race.get_node("%Controls").use_gamepad(_gamepad.device)
+	if not _online and not _replay and _series and _series.current == 0:
+		var remembered := preload("res://client/game/quick_race.gd").capture(_series.config, Profile.circuits)
+		if remembered and remembered != Profile.quick_race:
+			Profile.quick_race = remembered
+			Profile.update()
 	var starting := _race
 	_race.set_physics_process(false)
 	_race.get_node("%Controls").enable(false)
@@ -679,6 +759,10 @@ func _controller_screen() -> Control:
 		return _update
 	if _library:
 		return _library
+	if $Menu.visible and $Menu.gallery:
+		return $Menu.gallery
+	if $Menu.visible and $Menu._browser:
+		return $Menu._browser
 	if $Menu.visible and $Menu.drill_page:
 		return $Menu.drill_page
 	if $Menu.visible and $Menu.event_picker:
@@ -717,7 +801,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if page is Guide:
 				page.back()
 			else:
-				Guide.open(page)
+				Guide.open(page, "first", true)
 		return
 	if event.is_action_pressed("ui_cancel") or (
 		event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed

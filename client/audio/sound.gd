@@ -136,6 +136,13 @@ func play_music(song: String) -> void:
 	_loop(_music, load("res://client/audio/" + song + ".ogg"))
 
 
+func end_music_preview(id: String) -> void:
+	# A host can start a race while a guest is listening to the same song.
+	# Never replace the race score when the old gallery leaves the tree.
+	if not _racing and _track == id:
+		play_music("menu")
+
+
 func track_title(id: String) -> String:
 	if id not in Catalog.tracks:
 		return ""

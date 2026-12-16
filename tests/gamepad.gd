@@ -50,6 +50,17 @@ func _press(keys: Array) -> void:
 		await process_frame
 
 
+# Dispatch through the viewport so menu shortcuts and the active control
+# see the same events they would receive from a physical keyboard.
+func _key(code: Key, echo := false) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = down
+		event.echo = down and echo
+		root.push_input(event, true)
+
+
 func _axis(key: JoyAxis, value: float, id := PAD) -> void:
 	var event := InputEventJoypadMotion.new()
 	event.device = id
@@ -260,19 +271,27 @@ func _menus() -> void:
 	await _press([DOWN])
 	_check(_focus() == "gas", "keyboard follows gamepad controls")
 	await _press([A])
-	var key := InputEventKey.new()
-	key.pressed = true
-	key.keycode = KEY_E
-	key.echo = true
-	_game._options._input(key)
+	_key(KEY_E, true)
 	_check(_profile.keys.gas == KEY_W and _game._options._rebinding == "gas", "held key captured as new binding")
-	key.echo = false
-	key.keycode = KEY_UP
-	_game._options._input(key)
-	_check(_game._options._active_button.text == "Reserved key" and _profile.keys.gas == KEY_W,
-		"reserved arrows showed no feedback or changed a binding")
+	_key(KEY_UP)
+	_check(_focus() == "gas" and _game._options._active_button.text == "Reserved key" and _profile.keys.gas == KEY_W,
+		"reserved arrows moved focus, showed no feedback or changed a binding")
 	await _press([B])
 	_check(_game._options and _game._options._rebinding.is_empty(), "cancel keyboard rebinding")
+	await _press([A])
+	_key(KEY_PAGEDOWN)
+	_check(_game._options._page == 2 and _profile.keys.gas == KEY_PAGEDOWN, "page shortcut stole a binding")
+	await _press([A])
+	_key(KEY_W)
+	_check(_profile.keys.gas == KEY_W and _focus() == "gas", "restore accelerate key")
+	var previous_field := root.gui_get_focus_owner()
+	_key(KEY_F1)
+	var guide := get_first_node_in_group("field_guide")
+	_check(guide and guide.is_ancestor_of(root.gui_get_focus_owner()), "F1 left focus behind the field guide")
+	_key(KEY_TAB)
+	_check(guide and guide.is_ancestor_of(root.gui_get_focus_owner()), "Tab left the guide")
+	_key(KEY_F1)
+	_check(not has_group("field_guide") and previous_field.has_focus(), "F1 restores the active setting")
 	await _press([B, LEFT, A, RB])
 	_check(menu._page == "garage" and _profile.model == "sprint", "garage shoulder shortcut")
 	for i in 4:
@@ -322,6 +341,18 @@ func _lobby() -> void:
 	await _press([DOWN, A])
 	var lobby: Control = _game._lobby
 	_check(_focus() == "PlayerName", "online focus")
+	# Public room filters use OptionButtons. A normal Button signal does
+	# not open a popup. Exercise it here without contacting a server.
+	var crews := OptionButton.new()
+	crews.add_item("Any crew")
+	crews.add_item("Pairs")
+	lobby.add_child(crews)
+	crews.grab_focus()
+	await _press([A])
+	_check(crews.get_popup().visible, "A opens a crew filter")
+	crews.get_popup().hide()
+	crews.queue_free()
+	lobby.get_node("%PlayerName").grab_focus()
 	await _press([A, A, RIGHT, A, JOY_BUTTON_X, JOY_BUTTON_Y, A, START])
 	_check(lobby.get_node("%PlayerName").text == "Ab" and _focus() == "Create", "name entry")
 	await _press([DOWN, A, A, B])

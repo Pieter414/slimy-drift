@@ -1,4 +1,4 @@
-extends CenterContainer
+extends Control
 ## Edit a private copy. The host commits every rule in one versioned command.
 signal saved(options: Dictionary)
 signal canceled
@@ -75,7 +75,10 @@ var _initial_rounds := 1
 var _online := false
 var _crew_online := false
 var _page := 0
+var _panel := PanelContainer.new()
+var _summary := UI.label("", 15, true, UI.MINT)
 var _tabs: Array[Button] = []
+var _explanations: Array[Label] = []
 var _rules: GridContainer
 var _damage: VBoxContainer
 var _presets: Array[Button] = []
@@ -95,85 +98,168 @@ var _cards: Array[Button] = []
 
 func _ready() -> void:
 	theme = UI.STYLE
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size.x = 998
-	add_child(panel)
-	var content := UI.column(13)
-	panel.add_child(content)
-	var header := UI.row(7)
-	header.add_child(UI.expand(UI.label("Rules", 23, true)))
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(_panel)
+	var surface := UI.STYLE.get_stylebox("panel", "PanelContainer").duplicate() as StyleBoxFlat
+	surface.set_content_margin_all(17)
+	_panel.add_theme_stylebox_override("panel", surface)
+	var content := UI.column(10)
+	_panel.add_child(content)
+	_add_header(content)
+	var tabs := UI.row(8)
 	for i in PAGES.size():
-		var tab := UI.button(PAGES[i], _show_page.bind(i), "Quiet", 48)
+		var tab := UI.button(PAGES[i], _show_page.bind(i), "Quiet", 49)
 		tab.name = "Page%d" % i
-		tab.add_theme_font_size_override("font_size", 16)
-		header.add_child(tab)
+		tab.add_theme_font_size_override("font_size", 17)
+		tabs.add_child(UI.expand(tab))
 		_tabs.append(tab)
-	_swap = UI.button("", _toggle_swap, "Quiet", 48)
+	_swap = UI.button("", _toggle_swap, "Quiet", 49)
 	_swap.name = "HotSwap"
 	_swap.add_theme_font_size_override("font_size", 17)
 	_swap.tooltip_text = "Rotate teammates’ controls three seconds after each lap."
-	header.add_child(_swap)
-	content.add_child(header)
-	var settings := UI.row(22)
-	_mode = UI.arrows("", _rounds.bind(-1), _rounds.bind(1), 19)
-	_counts = UI.arrows("", _bots.bind(-1), _bots.bind(1), 19)
-	_level = UI.arrows("", _difficulty.bind(-1), _difficulty.bind(1), 19)
-	_mode.name = "Series"
-	_counts.name = "Bots"
-	_level.name = "Level"
-	var series := UI.labeled("Series", _mode, 64)
-	series.size_flags_stretch_ratio = 1.33
-	settings.add_child(UI.expand(series))
-	settings.add_child(UI.expand(UI.labeled("Bots", _counts, 47)))
-	settings.add_child(UI.expand(UI.labeled("Style", _level, 51)))
-	content.add_child(settings)
-	_hint = UI.centered(UI.label("", 17, true, UI.SUBTLE))
-	_hint.clip_text = true
+	tabs.add_child(_swap)
+	content.add_child(tabs)
+	_hint = UI.centered(UI.label("", 17, true, UI.PURPLE))
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint.custom_minimum_size.y = 52
+	_hint.accessibility_live = AccessibilityServer.LIVE_POLITE
 	content.add_child(_hint)
 	_rules = GridContainer.new()
 	_rules.columns = 2
 	_rules.add_theme_constant_override("h_separation", 14)
-	_rules.add_theme_constant_override("v_separation", 11)
+	_rules.add_theme_constant_override("v_separation", 9)
 	content.add_child(_rules)
 	for i in Rules.TITLES.size():
 		_add_card(i)
 	_add_damage(content)
-	var bottom := UI.row(11)
-	_random = UI.button("Randomize", _shuffle, "", 54)
+	var bottom := UI.row(10)
+	_random = UI.symbol(UI.button("Randomize", _shuffle, "", 54), "bolt", UI.PAPER)
 	_random.name = "Randomize"
 	_random.tooltip_text = "Try a mix of two to four modifiers. Review before applying."
 	_clear = UI.button("Clear modifiers", _clear_mods, "Quiet", 54)
 	_cancel = UI.button("Cancel", back, "Quiet", 54)
-	_apply = UI.button("Apply", _save, "Primary", 54)
+	_apply = UI.symbol(UI.button("Apply rules", _save, "Primary", 54), "check")
 	_apply.name = "Apply"
-	var guide := UI.button("Field guide", func(): Guide.open(self, "damage" if _page == DAMAGE_PAGE else "bots"), "Quiet", 54)
-	for button in [_random, _clear, guide, _cancel, _apply]:
+	var guide := UI.button("Field guide", _guide, "Quiet", 54)
+	UI.symbol(guide, "guide")
+	for button: Button in [_random, _clear, guide, _cancel, _apply]:
 		button.add_theme_font_size_override("font_size", 18)
 		bottom.add_child(UI.expand(button))
 	content.add_child(bottom)
+	resized.connect(_fit_to_screen)
+	_panel.minimum_size_changed.connect(_fit_to_screen)
 	hide()
 
 
+func _fit_to_screen() -> void:
+	if not is_inside_tree() or not visible:
+		return
+	var safe: Vector4 = get_node("/root/Profile").safe_insets(self)
+	var room := size - Vector2(safe.x + safe.z, safe.y + safe.w)
+	if room.x <= 0. or room.y <= 0.:
+		return
+	_panel.size = Vector2(clampf(room.x - 26., 1030., 1180.), 0.)
+	var factor := minf(1., minf(room.x / _panel.size.x, room.y / maxf(1., _panel.size.y)))
+	_panel.scale = Vector2.ONE * factor
+	_panel.position = (Vector2(safe.x, safe.y) + (room - _panel.size * factor) * .5).round()
+
+
+func _add_header(content: VBoxContainer) -> void:
+	var banner := PanelContainer.new()
+	banner.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 15, 0, 12))
+	content.add_child(banner)
+	var header := UI.row(13)
+	banner.add_child(header)
+	var icon := TextureRect.new()
+	icon.texture = UI.icon("rules")
+	icon.custom_minimum_size.x = 35
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.modulate = UI.HONEY
+	header.add_child(icon)
+	var titles := UI.column(0)
+	titles.custom_minimum_size.x = 155.
+	titles.add_child(UI.label("Race rules", 25, true, UI.PAPER))
+	titles.add_child(_summary)
+	header.add_child(UI.expand(titles))
+	_mode = UI.arrows("", _rounds.bind(-1), _rounds.bind(1), 18)
+	_counts = UI.arrows("", _bots.bind(-1), _bots.bind(1), 18)
+	_level = UI.arrows("", _difficulty.bind(-1), _difficulty.bind(1), 18)
+	_header_option(header, _mode, "Series", 116)
+	_header_option(header, _counts, "Bots", 42)
+	_header_option(header, _level, "Style", 61)
+
+
+func _header_option(header: HBoxContainer, picker: HBoxContainer, label: String, width: int) -> void:
+	picker.name = "Level" if label == "Style" else label
+	var value: Label = picker.get_node("Value")
+	value.add_theme_color_override("font_color", UI.HONEY)
+	value.custom_minimum_size.x = width
+	for step in ["Previous", "Next"]:
+		picker.get_node(step).accessibility_name = step + " " + label.to_lower()
+	var field := UI.row(8)
+	field.add_child(UI.label(label, 17, true, UI.PAPER))
+	field.add_child(picker)
+	header.add_child(field)
+
+
+func _guide() -> void:
+	if _page == DAMAGE_PAGE:
+		Guide.open(self, "damage")
+		return
+	# Lead with a rule the player enabled on this page. The help next to
+	# each card is still available, even for unavailable rules and guests.
+	for i in range(_page * PER_PAGE, (_page + 1) * PER_PAGE):
+		if _draft.mods & Rules.flag(i):
+			Guide.open(self, "rule/%d" % i)
+			return
+	Guide.open(self, "bots" if _page == 0 and _online else "rule/%d" % (_page * PER_PAGE))
+
+
 func _add_damage(content: VBoxContainer) -> void:
-	_damage = UI.column(8)
-	_damage.custom_minimum_size.y = 248
+	_damage = UI.column(11)
+	_damage.custom_minimum_size.y = 331
 	_damage.alignment = BoxContainer.ALIGNMENT_CENTER
 	content.add_child(_damage)
-	_damage.add_child(UI.label("Vehicle damage", 24, true))
 	var row := UI.row(12)
 	_damage.add_child(row)
 	for i in Rules.DAMAGE_LEVELS.size():
-		var button := UI.button(Rules.DAMAGE_LEVELS[i], _set_damage.bind(i), "Quiet", 56)
+		var button := UI.button("", _set_damage.bind(i), "Quiet", 174)
 		button.name = Rules.DAMAGE_LEVELS[i]
 		button.tooltip_text = DAMAGE_INFO[i]
+		button.accessibility_description = DAMAGE_INFO[i]
 		row.add_child(UI.expand(button))
+		var words := UI.column(5)
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		button.add_child(words)
+		words.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		words.offset_left = 15
+		words.offset_right = -15
+		var icon := TextureRect.new()
+		icon.modulate = UI.INK
+		icon.texture = UI.icon(["garage", "workshop", "bolt"][i])
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.custom_minimum_size.y = 29
+		words.add_child(icon)
+		words.add_child(UI.centered(UI.label(Rules.DAMAGE_LEVELS[i], 23, true)))
+		var description := UI.centered(UI.label(DAMAGE_INFO[i], 16))
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		description.custom_minimum_size.y = 78
+		words.add_child(description)
+		for item in button.find_children("*", "Control", true, false):
+			item.mouse_filter = MOUSE_FILTER_IGNORE
 		_presets.append(button)
-	_damage_note = UI.label("", 18)
-	_damage.add_child(_damage_note)
-	_damage.add_child(UI.label("Pit stop", 20, true))
-	_pit_note = UI.label("", 17)
-	_damage.add_child(_pit_note)
+	var service := PanelContainer.new()
+	service.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 15, 0, 15))
+	_damage.add_child(service)
+	var advice := UI.column(2)
+	service.add_child(advice)
+	_damage_note = UI.label("", 20, true, UI.MINT)
+	advice.add_child(_damage_note)
+	_pit_note = UI.label("", 17, false, UI.PAPER)
+	_pit_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	advice.add_child(_pit_note)
 
 
 func _set_damage(level: int) -> void:
@@ -185,7 +271,7 @@ func _set_damage(level: int) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.12, 0.07, 0.27, 0.77))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(UI.NIGHT, .86))
 
 
 func _add_card(index: int) -> void:
@@ -195,8 +281,10 @@ func _add_card(index: int) -> void:
 	pair.name = "Rule%d" % index
 	_rules.add_child(UI.expand(pair))
 	pair.add_child(UI.expand(toggle))
-	var explain := UI.button("?", func(): Guide.open(self, "rule/%d" % index), "Quiet", 64)
-	explain.custom_minimum_size.x = 47
+	var explain := UI.button("", func(): Guide.open(self, "rule/%d" % index), "Quiet", 64)
+	UI.symbol(explain, "help")
+	explain.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	explain.custom_minimum_size.x = 51
 	explain.accessibility_name = "Preview " + Rules.TITLES[index]
 	explain.name = "Explain%d" % index
 	explain.tooltip_text = explain.accessibility_name
@@ -208,14 +296,15 @@ func _add_card(index: int) -> void:
 	toggle.add_child(layout)
 	var text := UI.column(-2)
 	text.alignment = BoxContainer.ALIGNMENT_CENTER
-	text.add_child(UI.label(Rules.TITLES[index], 22, true))
-	var caption := UI.label(DESCRIPTIONS[index], 15, false, Color("584770"))
+	text.add_child(UI.label(Rules.TITLES[index], 20, true))
+	var caption := UI.label(DESCRIPTIONS[index], 15, false, Color("51436c"))
+	_explanations.append(caption)
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.add_child(caption)
 	layout.add_child(UI.expand(text))
 	var state := UI.centered(UI.label("", 15, true))
 	state.name = "Status"
-	state.custom_minimum_size = Vector2(57, 32)
+	state.custom_minimum_size = Vector2(72, 34)
 	state.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	layout.name = "Caption"
 	layout.add_child(state)
@@ -272,6 +361,7 @@ func open(options: Dictionary, shared: bool, can_edit := true, online := false) 
 	_apply.visible = editable
 	_refresh()
 	show()
+	_fit_to_screen()
 	UI.focus(gamepad_default())
 
 
@@ -287,9 +377,18 @@ func _mask(page: int) -> int:
 func _refresh() -> void:
 	var level := Rules.damage_level(_draft.mods)
 	_damage.visible = _page == DAMAGE_PAGE
-	_damage_note.text = DAMAGE_INFO[level]
-	_pit_note.text = ("No service pads on this platform. Damage lasts until the finish." if Events.platform(_event_id)
-		else "Stop on a mint service pad beside a checkpoint for two seconds to repair your car.")
+	_rules.visible = not _damage.visible
+	var active_count := Rules.names(_draft.mods & Rules.MODIFIER_MASK).size()
+	_summary.text = "%d active   ·   %s" % [active_count, Rules.DAMAGE_LEVELS[level]]
+	if not editable:
+		_summary.text = "Preview only"
+	_damage_note.text = "Repairs   ·   " + Rules.DAMAGE_LEVELS[level] + " damage"
+	if Events.platform(_event_id):
+		_pit_note.text = "No service pads on this platform. Damage lasts until the finish."
+	elif not (_draft.mods & Rules.PADS):
+		_pit_note.text = "Your car keeps its pace. Arcade or Hardcore damage adds service pads near the rings."
+	else:
+		_pit_note.text = "Stop for two seconds on a mint pad beside a checkpoint to repair your car. Recover only moves it."
 	for index in _presets.size():
 		var preset := _presets[index]
 		preset.disabled = not editable or (index > 0 and bool(_unavailable & (index * Rules.ARCADE)))
@@ -301,9 +400,12 @@ func _refresh() -> void:
 	for index in _tabs.size():
 		var tab := _tabs[index]
 		var selected := Rules.names(_draft.mods & _mask(index)).size()
-		tab.text = "%s %d" % [PAGES[index], selected] if index != DAMAGE_PAGE else Rules.DAMAGE_LEVELS[level]
+		tab.text = "%s  ·  %d" % [PAGES[index], selected] if selected and index != DAMAGE_PAGE else PAGES[index]
 		tab.theme_type_variation = &"Primary" if index == _page else &"Quiet"
 		tab.accessibility_name = "%s modifiers, %d enabled" % [PAGES[index], selected]
+		if index == DAMAGE_PAGE:
+			tab.accessibility_name = "Damage, " + Rules.DAMAGE_LEVELS[level]
+		tab.accessibility_description = "Current page" if _page == index else ""
 	_mode.get_node("Value").text = "Single race" if _draft.rounds == 1 else "GP · %d races" % _draft.rounds
 	_counts.get_node("Value").text = str(_draft.bots) if _draft.bots else "Off"
 	_level.get_node("Value").text = LEVELS[_draft.get("level", 1)]
@@ -321,7 +423,7 @@ func _refresh() -> void:
 	if _online:
 		notes.append("Bots fill open grid spots.")
 	if _swap.visible:
-		notes.append("Hot Swap rotates controls every lap.")
+		notes.append("Hot Swap rotates controls each lap." if _draft.swap else "Enable Hot Swap to rotate controls each lap.")
 	if _page == 1 and not _crew_online:
 		notes = PackedStringArray(["Blind Driver needs an online crew. Musical Cars changes models on lap 2."])
 	if _page == 1 and _unavailable & Rules.NO_BRAKES:
@@ -356,7 +458,9 @@ func _refresh() -> void:
 	if _seats < 2 and (_event_id == "relay" or Rules.needs_crew(_draft)):
 		notes = PackedStringArray(["Invite a teammate to share the car. Bots drive their own cars."])
 	if notes.is_empty():
-		notes.append("Mix any modifiers. Each race keeps the same rules until the finish.")
+		notes.append("Toggle a card to change the race. Use its help button to preview the effect.")
+	if not editable and _page == 0:
+		notes = PackedStringArray(["The host sets the rules. Use the help buttons to preview each one."])
 	_hint.text = "  ".join(notes)
 	_clear.disabled = _draft.mods == 0
 	for i in _cards.size():
@@ -372,16 +476,27 @@ func _refresh() -> void:
 		button.theme_type_variation = &"Primary" if active else &"Quiet"
 		button.add_theme_stylebox_override("disabled", UI.shape(UI.HONEY if active else UI.SOFT, 16))
 		var status: Label = button.get_node("Caption/Status")
+		var explanation: String = DESCRIPTIONS[i]
 		status.text = "ON" if active else "OFF"
 		if automatic:
 			status.text = "AUTO"
 		elif locked:
-			status.text = "N/A" if incompatible else ("CREW" if not active else "IDLE")
+			status.text = "LOCKED"
+			if flag == Rules.TELEPHONE:
+				explanation = "Choose Blind trios in an online room."
+			elif flag & (Rules.CREW_EXTRAS | Rules.BLIND_DRIVER) and not _crew_online:
+				explanation = "Share one car in online Pairs or Trios."
+			elif flag == Rules.NO_BRAKES and _crew_online:
+				explanation = "Shared crews need both brake controls."
+			else:
+				explanation = "Unavailable for this event or schedule."
 		elif _one_car() and not active and flag & Rules.RIVAL_MODS:
 			status.text = "2 CARS"
-		status.add_theme_color_override("font_color", Color.WHITE if active else UI.SUBTLE)
+		_explanations[i].text = explanation
+		var tint := UI.MINT if active else (Color("933551") if locked else UI.SUBTLE)
+		status.add_theme_color_override("font_color", tint)
 		status.add_theme_stylebox_override("normal", UI.shape(UI.INK if active else UI.PAPER, 12))
-		button.accessibility_name = "%s %s. %s" % [Rules.TITLES[i], status.text, DESCRIPTIONS[i]]
+		button.accessibility_name = "%s %s. %s" % [Rules.TITLES[i], status.text, explanation]
 
 
 func _show_page(index: int) -> void:
@@ -471,6 +586,8 @@ func back() -> void:
 
 
 func gamepad_default() -> Control:
+	if _page == DAMAGE_PAGE and editable:
+		return _presets[Rules.damage_level(_draft.mods)]
 	for card in _cards:
 		if card.visible and not card.disabled:
 			return card
@@ -478,8 +595,9 @@ func gamepad_default() -> Control:
 
 
 func gamepad_cycle(direction: int) -> void:
-	if editable:
-		var selected := _cards.find(get_viewport().gui_get_focus_owner())
+	var focus := get_viewport().gui_get_focus_owner()
+	if editable and focus not in _tabs and _page != DAMAGE_PAGE:
+		var selected := _cards.find(focus)
 		if selected == -1:
 			selected = _page * PER_PAGE - direction
 		var next := posmod(selected + direction, _cards.size())

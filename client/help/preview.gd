@@ -3,6 +3,7 @@ extends Control
 ## turntable. Previews never start an online session or a gameplay clock.
 const Collection := preload("res://client/help/collection_preview.gd")
 const UI := preload("res://client/ui/widgets.gd")
+const Data := preload("res://client/game/catalog.gd")
 const MINT := Color("62f9c5")
 const GOLD := Color("ffd95a")
 const RED := Color("ff728c")
@@ -16,10 +17,12 @@ var demo := ""
 var seconds := 0.0
 var playing := true
 var _last := -1
+var _pictures: Dictionary = {}
 var _font := UI.STYLE.get_font("font", "Heading")
 
 
 func _ready() -> void:
+	playing = not get_node("/root/Profile").reduced_motion
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size = Vector2(W, H)
@@ -34,6 +37,13 @@ func _visibility() -> void:
 
 func show_demo(key: String) -> void:
 	demo = key
+	_pictures.clear()
+	if key == "navigation":
+		for icon in ["flag", "online", "garage", "studio", "settings"]:
+			_pictures[icon] = UI.icon(icon)
+	elif key == "favorites":
+		for icon in ["star_fill", "star"]:
+			_pictures[icon] = UI.icon(icon)
 	if key.begins_with("car/") or key.begins_with("track/"):
 		if not _collection:
 			_collection = Collection.new()
@@ -45,7 +55,7 @@ func show_demo(key: String) -> void:
 	elif _collection:
 		_collection.hide()
 	_visibility()
-	seconds = 0.0
+	seconds = 0.0 if playing else 2.4
 	_last = -1
 	queue_redraw()
 
@@ -307,10 +317,57 @@ func _teams(t: float) -> void:
 	_badge("CHERRY  %d" % cherry_points, 328, 170, RED)
 
 
+func _menu_demo(t: float) -> void:
+	_box(0, 0, W, H, DARK, 18)
+	match demo:
+		"navigation":
+			var labels := ["Race", "Multiplayer", "Garage", "Studio", "Settings"]
+			var selected := floori(t * 5.)
+			var ids := _pictures.keys()
+			for i in ids.size():
+				var x := 34. + i * 84.
+				var focus := selected == i
+				_box(x, 44, 62, 64, GOLD if focus else Color("533c87"), 13)
+				draw_texture_rect(_pictures[ids[i]], Rect2(x+18, 63, 26, 26), false, DARK if focus else PAPER)
+			_badge(labels[selected], W * .5, 145, GOLD)
+		"favorites":
+			var saved := t > .25
+			_box(70, 35, 328, 79, Color("514083"), 13)
+			_car(130, 74, RED)
+			_car(295, 74, SKY)
+			draw_texture_rect(_pictures["star_fill" if saved else "star"], Rect2(174, 60, 26, 26), false, GOLD)
+			draw_texture_rect(_pictures.star, Rect2(338, 60, 26, 26), false, PAPER)
+			_badge("SAVED TO FAVORITES" if saved else "TAP THE STAR", W * .5, 147, GOLD)
+		"compare_cars":
+			var order := ["grt", "egg"]
+			for i in 2:
+				var x := 23. + 222. * i
+				var ink := MINT if not i else GOLD
+				_car(x + 95, 34, ink)
+				_badge(Data.cars[order[i]].name, x + 95, 78, ink)
+				for j in 2:
+					var metric := "speed" if j == 0 else "grip"
+					var fraction: float = Data.cars[order[i]][metric] / Data.maxima[metric]
+					var y := 112. + 32. * j
+					draw_string(_font, Vector2(x, y + 10.), "Speed" if j == 0 else "Grip",
+						HORIZONTAL_ALIGNMENT_LEFT, -1, 15, PAPER)
+					_box(x+62, y, 130, 10, Color("564679"))
+					_box(x+62, y, maxf(8., 130. * fraction * smoothstep(.0, .22, t)), 10, ink)
+
+
 func _draw() -> void:
 	if _collection and _collection.visible:
 		return
 	var t := seconds / 6.0
+	if demo in ["navigation", "favorites", "compare_cars"]:
+		_menu_demo(t)
+		return
+	if demo == "quick":
+		_track(t, .0, false)
+		_car(48. + 364. * smoothstep(.1, .8, t), 96, GOLD)
+		_badge("CURRENT CAR", 116., 35, GOLD)
+		_badge("LAST SOLO SETUP", 345., 150, MINT)
+		return
 	var wave := sin(t * TAU)
 	var s := smoothstep(.10, .68, t)
 	var rule := int(demo.trim_prefix("rule/")) if demo.begins_with("rule/") else -1

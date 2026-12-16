@@ -105,7 +105,7 @@ func _run() -> void:
 	var results: Array = _host.snapshot.cars
 	if (
 		not panel.is_visible_in_tree() or not panel._rematch.is_visible_in_tree() or watch.visible
-		or panel._column.get_node("Standings").get_child_count() != 4
+		or panel._column.get_node("Overview/Standings").get_child_count() != 4
 		or _host.snapshot != _guest.snapshot or _host.snapshot != _third.snapshot
 		or results[0].finish_ms <= 0 or results[1].finish_ms <= results[0].finish_ms
 		or results[2].finish_ms != -1 or results[2].place != 3

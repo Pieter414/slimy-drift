@@ -4,28 +4,31 @@ const UI := preload("res://client/ui/widgets.gd")
 const Stage := preload("res://client/ui/victory_stage.gd")
 var _rows: Array
 var _selected := 0
-var _page := UI.column(4)
+var _page := UI.column(7)
 var _name: HBoxContainer
 var _scene := Stage.new()
 
 
-func populate(claims: Array, mine: int) -> void:
+func populate(claims: Array, mine: int, finishers: Array) -> void:
 	name = "Ceremony"
 	_rows = claims
 	_selected = maxi(0, claims.find_custom(func(row): return row.id == mine))
 	add_theme_constant_override("separation", 14)
-	_scene.rows = _rows.filter(func(row): return row.time > 0).slice(0, 3)
+	_scene.rows = finishers.slice(0, 3)
 	_scene.custom_minimum_size.y = 286
 	_scene.size_flags_stretch_ratio = 1.16
 	add_child(UI.expand(_scene))
 	var receipt := PanelContainer.new()
-	receipt.add_theme_stylebox_override("panel", UI.shape(UI.SOFT, 17, 0, 12))
+	receipt.add_theme_stylebox_override("panel", UI.shape(UI.SOFT, 17, 0, 17))
 	add_child(UI.expand(receipt))
-	var col := UI.column(4)
+	var col := UI.column(10)
 	receipt.add_child(col)
 	_name = UI.arrows("", _change.bind(-1), _change.bind(1), 19)
+	for side in ["Previous", "Next"]:
+		_name.get_node(side).add_theme_stylebox_override("normal", UI.shape(UI.PAPER, 11))
 	col.add_child(_name)
 	col.add_child(_page)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	_change(0)
 
 

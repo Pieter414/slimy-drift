@@ -20,6 +20,7 @@ class Team:
 	var seats: Array[Seat] = []
 	var title := UI.label("", 20, true, UI.PURPLE)
 	var swatch := Panel.new()
+	var surface := UI.shape(UI.SOFT, 14, 0, 10)
 	var model := UI.label("", 17, true)
 
 var revision: int
@@ -38,11 +39,47 @@ var _column := 0  # First button is the driver's name.
 func _ready() -> void:
 	# Leave room for the full control names beside a 16-character driver name.
 	var box := UI.STYLE.get_stylebox("panel", "PanelContainer").duplicate() as StyleBoxFlat
-	box.content_margin_left = 21
-	box.content_margin_right = 21
+	box.set_content_margin_all(17)
 	%Panel.add_theme_stylebox_override("panel", box)
+	var heading: HBoxContainer = %Mode.get_parent()
+	var content := heading.get_parent()
+	var banner := PanelContainer.new()
+	banner.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 15, 0, 11))
+	content.add_child(banner)
+	content.move_child(banner, 0)
+	heading.reparent(banner, false)
+	var icon := TextureRect.new()
+	icon.texture = UI.icon("local")
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	icon.custom_minimum_size.x = 40
+	icon.modulate = UI.HONEY
+	heading.add_child(icon)
+	heading.move_child(icon, 0)
+	heading.get_node("Title").add_theme_color_override("font_color", UI.PAPER)
+	heading.get_node("Title").add_theme_font_size_override("font_size", 28)
+	%Mode.add_theme_color_override("font_color", UI.MINT)
+	%Hint.add_theme_font_size_override("font_size", 17)
+	UI.symbol(%Cancel, "back")
+	UI.symbol(%Save, "check")
+	resized.connect(_fit)
+	%Panel.minimum_size_changed.connect(_fit)
 	%Cancel.pressed.connect(canceled.emit)
 	%Save.pressed.connect(_save)
+
+
+func _fit() -> void:
+	if not is_inside_tree():
+		return
+	var safe: Vector4 = get_node("/root/Profile").safe_insets(self)
+	var room := size - Vector2(safe.x + safe.z, safe.y + safe.w)
+	if room.x <= 0. or room.y <= 0.:
+		return
+	%Panel.custom_minimum_size.x = 654. if _teams.size() == 1 else clampf(room.x - 18., 1054., 1248.)
+	var required: Vector2 = %Panel.get_combined_minimum_size()
+	if required.y <= 0.:
+		return
+	pivot_offset = size * .5
+	scale = Vector2.ONE * minf(1., minf(room.x / required.x, room.y / required.y))
 
 
 func open(players: Array, mode: String, version: int, host: bool, relay := false, twin := false, mods := 0) -> void:
@@ -66,10 +103,10 @@ func open(players: Array, mode: String, version: int, host: bool, relay := false
 	%Save.visible = host
 	var single := _teams.size() == 1
 	%Teams.columns = 1 if single else 2
-	%Panel.custom_minimum_size.x = 590 if single else 1070
 	%Hint.custom_minimum_size.y = 52 if single else 28
 	%CrewScroll.scroll_vertical = 0
-	%CrewScroll.custom_minimum_size.y = 248 if _teams.size() <= 2 else 430
+	%CrewScroll.custom_minimum_size.y = 248 if _teams.size() <= 2 else 414
+	_fit()
 	_display()
 	show()
 
@@ -90,9 +127,7 @@ func _add_team(car: Dictionary) -> void:
 	panel.name = "Car%d" % number
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var box := UI.shape(Color("#fffefa"), 19, 2, 11)
-	box.border_color = Color("#ded1f0")
-	panel.add_theme_stylebox_override("panel", box)
+	panel.add_theme_stylebox_override("panel", group.surface)
 	%Teams.add_child(panel)
 	var seats := UI.column(6)
 	panel.add_child(seats)
@@ -127,6 +162,8 @@ func _add_team(car: Dictionary) -> void:
 				button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			else:
 				button.custom_minimum_size.x = 92
+			if column > 0:
+				button.add_theme_stylebox_override("normal", UI.shape(Color.WHITE, 13))
 			if not editable:
 				button.add_theme_color_override("font_disabled_color", UI.INK)
 				button.add_theme_stylebox_override("disabled", UI.shape(UI.SOFT if column == 0 else UI.PAPER, 15))
@@ -183,8 +220,11 @@ func _display() -> void:
 	captains.sort()
 	for group in _teams:
 		var captain: Dictionary = _people[group.seats[0].id]
+		var local := group.seats.any(func(seat): return _people[seat.id].local)
+		group.surface.bg_color = Color("d8f8ef") if local else UI.SOFT
 		group.title.text = "Car %d" % (captains.find(captain.id) + 1)
 		group.model.text = "%s · %s" % [Data.cars[captain.car].name, Data.PAINT_NAMES[captain.paint]]
+		group.model.tooltip_text = group.model.text
 		group.swatch.add_theme_stylebox_override("panel", UI.shape(Data.PAINTS[captain.paint], 10, 2))
 		for seat in group.seats:
 			_display_seat(seat)
@@ -214,6 +254,11 @@ func _display_seat(seat: Seat) -> void:
 		button.tooltip_text = "%s · %s" % [person, role if i == 0 else button.text]
 		button.accessibility_name = button.tooltip_text
 		button.theme_type_variation = &"Primary" if picked else (&"" if i == 0 else &"Quiet")
+		if i > 0:
+			if picked:
+				button.remove_theme_stylebox_override("normal")
+			elif not button.has_theme_stylebox_override("normal"):
+				button.add_theme_stylebox_override("normal", UI.shape(Color.WHITE, 13))
 		var can_swap := not _selected or picked or (i == 0 and _column == 0)
 		if _selected and _selected != seat and seat.car == _selected.car:
 			can_swap = can_swap or (i > 0 and _column > 0)

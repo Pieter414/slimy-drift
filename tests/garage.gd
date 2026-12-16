@@ -287,16 +287,18 @@ func _browse() -> void:
 	_check(list._ids.front() == "egg", "fastest first")
 	list._preview("egg")
 	await process_frame
-	_check(_profile.model == "grt" and menu.get_node("%Car")._car._spec.id == "egg",
-		"hover preview leaves room car untouched")
-	_check(root.get_visible_rect().encloses(menu.get_node("%Card").get_global_rect()), "car index fits")
-	_check(root.get_visible_rect().encloses(menu._advice.get_global_rect()), "driving advice fits")
+	_check(_profile.model == "grt" and list._stage._car._spec.id == "egg",
+		"3D preview leaves room car untouched")
+	_check(root.get_visible_rect().encloses(list._shell.get_global_rect()), "car index fits")
+	_check(root.get_visible_rect().encloses(list._advice.get_global_rect()), "driving advice fits")
 	menu.back()
 	_check(_profile.paint == 5 and _profile.model == "grt" and menu._from_room and menu._page == "garage",
 		"back restores model, paint and lobby path")
 	menu._browse()
 	menu._browser._sort(1)
 	menu._browser._rows.get_child(0).pressed.emit()
+	_check(_profile.model == "grt" and _profile.paint == 5, "tile previews until confirmed")
+	menu._browser._apply.pressed.emit()
 	_check(_profile.model == "desk" and _profile.paint == int(Data.cars.desk.paint),
 		"select browsed car and its factory color")
 	menu.free()

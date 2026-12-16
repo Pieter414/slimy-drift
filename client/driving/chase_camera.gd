@@ -36,7 +36,7 @@ func _ready() -> void:
 
 
 func hit(power: float, direction := Vector3.UP) -> void:
-	if not Profile.shake or power < _shake:
+	if Profile.reduced_motion or not Profile.shake or power < _shake:
 		return
 	_shake = clampf(power, 0., 1.)
 	_impulse = direction.normalized()
@@ -46,7 +46,7 @@ func hit(power: float, direction := Vector3.UP) -> void:
 
 
 func _jolt(yaw: float, dt: float) -> Vector3:
-	if not Profile.shake or _shake <= 0.:
+	if Profile.reduced_motion or not Profile.shake or _shake <= 0.:
 		_shake = 0.
 		return Vector3.ZERO
 	# Recoil against the local impulse first, then rebound along that same
@@ -130,7 +130,9 @@ func follow(
 	_traffic = clearance.x if snap else lerpf(_traffic, clearance.x, 1.0 - exp(-rate * delta))
 	distance = lerpf(distance, 9.4, _traffic)
 	height = lerpf(height, 5.8, _traffic) + clearance.y
-	var pace := clampf(speed / 31.7, 0.0, 1.0)
+	# Keep the viewing angle and normal follow distance steady in reduced
+	# motion. The rear traffic check must still make room for overtakes.
+	var pace := 0.0 if Profile.reduced_motion else clampf(speed / 31.7, 0.0, 1.0)
 	var goal := clampf(grade, -0.4, 0.4) * (-1.0 if rear else 1.0)
 	_grade = goal if snap else lerpf(_grade, goal, 1.0 - exp(-8.0 * delta))
 	var position_goal := car - direction * (distance + pace * 0.62)
@@ -185,11 +187,11 @@ func _dashboard(s: Dictionary, vehicle: Vehicle, grade: float, dt: float, rear: 
 	if s.air > 0.:
 		pitch = clampf(atan2(s.vy, maxf(speed, 4.)), -.41, .31)
 	_grade = pitch if snap else lerpf(_grade, pitch, 1. - exp(-11. * dt))
-	var roll := float(s.get("roll", 0.))
+	var roll := 0.0 if Profile.reduced_motion else float(s.get("roll", 0.))
 	var orientation := Basis.from_euler(Vector3(_grade * (-1. if rear else 1.) - .048,
 		_yaw, roll * (-1. if rear else 1.)))
 	global_transform = Transform3D(orientation, eye)
-	fov = 74. + 6. * clampf(speed / 33., 0., 1.)
+	fov = 74. if Profile.reduced_motion else 74. + 6. * clampf(speed / 33., 0., 1.)
 	_instruments.visible = not rear
 	if not rear:
 		_instruments.update(s.steer, speed, s.get("heat", 0.), vehicle.color)

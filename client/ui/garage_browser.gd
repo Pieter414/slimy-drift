@@ -1,11 +1,12 @@
-extends VBoxContainer
-## Comparison view. Previewing never changes a saved car or a room seat.
-
+extends "res://client/ui/gallery.gd"
+## A single interactive showroom alongside the stock photo grid. Selecting a
+## preview or pinning a comparison never changes a room seat or saved paint.
 signal previewed(id: String)
 signal picked(id: String)
 
-const UI := preload("res://client/ui/widgets.gd")
-const Data := preload("res://client/game/catalog.gd")
+const Advice := preload("res://client/game/garage_guide.gd")
+const Showroom := preload("res://client/ui/showroom.gd")
+const Specs := preload("res://client/ui/car_specs.gd")
 const SORTS := {
 	"factory": "Garage order",
 	"recent": "Newest first",
@@ -16,128 +17,135 @@ const SORTS := {
 	"grip": "Most grip",
 	"mass": "Heaviest first",
 }
-const PER_PAGE := 8
-const ROW_HEIGHT := 48
-const ROW_GAP := 6
-
-var _order := 0
-var _page := 0
-var _ids := []
-var _sorting: HBoxContainer
-var _paging: HBoxContainer
-var _rows := UI.column(ROW_GAP)
-var _hover := Timer.new()
-var _candidate := ""
-var _shown := ""
+const DRIVES := ["Rear", "Front", "All"]
+const FILTERS := ["All cars", "Rear-wheel", "Front-wheel", "All-wheel"]
+const TILE := Vector2(248, 148)
+const COLUMNS := 6
+var _atlas: Texture2D = load("res://client/ui/art/car_cards.webp")
+var _stage := Showroom.new()
+var _pinned := ""
+var _reference := TextureRect.new()
+var _advice := UI.label("", 18, false, MUTED)
+var _stats := Specs.new()
+var _compare := UI.button("Pin to compare", _pin, "Quiet", 54)
 
 
 func open(id: String) -> void:
-	_shown = id
-	add_theme_constant_override("separation", 9)
-	_sorting = UI.arrows("", _sort.bind(-1), _sort.bind(1), 20)
-	add_child(_sorting)
-	# Keep the page arrows under the thumb on a partially filled last page.
-	_rows.custom_minimum_size.y = ROW_HEIGHT * PER_PAGE + ROW_GAP * (PER_PAGE - 1)
-	add_child(_rows)
-	_paging = UI.arrows("", page.bind(-1), page.bind(1), 20)
-	add_child(_paging)
-	_hover.one_shot = true
-	_hover.timeout.connect(func(): _preview(_candidate))
-	add_child(_hover)
-	_sort(0)
+	name = "GarageBrowser"
+	_start(id, "Car showroom", true, SORTS.values(), FILTERS)
 
 
-func _sort(direction: int) -> void:
-	_order = posmod(_order + direction, SORTS.size())
+func _build_detail() -> void:
+	_apply = UI.button("Choose car", _pick, "Primary", 54)
+	var screen := Control.new()
+	screen.size_flags_vertical = SIZE_EXPAND_FILL
+	screen.custom_minimum_size.y = 165
+	_detail.add_child(screen)
+	screen.add_child(_stage)
+	_stage.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var holder := PanelContainer.new()
+	holder.add_theme_stylebox_override("panel", UI.shape(UI.MINT, 12, 0, 4))
+	holder.mouse_filter = MOUSE_FILTER_IGNORE
+	holder.position = Vector2(0., 5.)
+	screen.add_child(holder)
+	_reference.custom_minimum_size = Vector2(99., 59.)
+	_reference.mouse_filter = MOUSE_FILTER_IGNORE
+	_reference.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_reference.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	holder.add_child(_reference)
+	holder.hide()
+	_detail.add_child(_stats)
+	_advice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_advice.custom_minimum_size.y = 54.
+	_detail.add_child(_advice)
+	var actions := UI.row(9)
+	_compare.name = "Compare"
+	_compare.tooltip_text = "Pin the current preview. Browse another car to compare its numbers."
+	actions.add_child(UI.expand(_compare))
+	_apply.name = "ChooseCar"
+	actions.add_child(UI.expand(_apply))
+	_detail.add_child(actions)
+
+
+func _catalog() -> Array:
+	return Data.cars.keys()
+
+
+func _matches(id: String, group: int) -> bool:
+	return not group or int(Data.cars[id].layout) == group - 1
+
+
+func _drive(id: String) -> String:
+	return DRIVES[int(Data.cars[id].layout)] + "-wheel drive"
+
+
+func _keywords(id: String) -> String:
+	return " ".join([Data.cars[id].name, Data.TYPES[id], _drive(id), id])
+
+
+func _before(a: String, b: String) -> bool:
 	var field: String = SORTS.keys()[_order]
-	_sorting.get_node("Value").text = SORTS[field]
-	_ids = Data.cars.keys()
-	match field:
-		"factory":
-			pass
-		"recent":
-			_ids.reverse()
-		"name":
-			_ids.sort_custom(func(a, b): return Data.cars[a].name.naturalnocasecmp_to(Data.cars[b].name) < 0)
-		_:
-			_ids.sort_custom(func(a, b):
-				if Data.cars[a][field] == Data.cars[b][field]:
-					return Data.cars[a].name < Data.cars[b].name
-				return Data.cars[a][field] > Data.cars[b][field])
-	_page = floori(float(_ids.find(_shown)) / PER_PAGE) if direction == 0 else 0
-	page(0)
+	if field == "recent":
+		return Data.cars.keys().find(a) > Data.cars.keys().find(b)
+	var left: Dictionary = Data.cars[a]
+	var right: Dictionary = Data.cars[b]
+	if field == "name" or left[field] == right[field]:
+		return left.name.naturalnocasecmp_to(right.name) < 0
+	return left[field] > right[field]
 
 
-func page(direction: int) -> void:
-	_hover.stop()
-	_candidate = ""
-	var count := ceili(float(_ids.size()) / PER_PAGE)
-	_page = posmod(_page + direction, count)
-	var first := _page * PER_PAGE
-	var last := mini(first + PER_PAGE, _ids.size())
-	_paging.get_node("Value").text = "Cars %d–%d of %d" % [first + 1, last, _ids.size()]
-	var focus := get_viewport().gui_get_focus_owner()
-	var replace_focus := focus != null and _rows.is_ancestor_of(focus)
-	UI.clear(_rows)
-	var choice: Button
-	for i in range(first, last):
-		var id: String = _ids[i]
-		var current := id == Profile.model
-		var value := _value(Data.cars[id])
-		var title: String = Data.cars[id].name
-		var item := UI.button("", picked.emit.bind(id), "Primary" if current else "Quiet", ROW_HEIGHT)
-		item.name = id
-		item.accessibility_name = "%s, %s" % [title, value]
-		var line := UI.row()
-		item.add_child(line)
-		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
-		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var label := UI.label(title, 19, true)
-		label.clip_text = true
-		line.add_child(UI.expand(label))
-		line.add_child(UI.label(value, 17, false, UI.INK if current else UI.PURPLE))
-		item.focus_entered.connect(_preview.bind(id))
-		item.mouse_entered.connect(_hover_row.bind(id))
-		item.mouse_exited.connect(_leave_row.bind(id))
-		_rows.add_child(item)
-		if current or not choice:
-			choice = item
-	choice.set_meta("gamepad_default", true)
-	if replace_focus:
-		choice.grab_focus()
-	elif direction == 0 and not get_viewport().gui_get_focus_owner():
-		UI.focus(choice)
+func _thumbnail(id: String) -> AtlasTexture:
+	var index := Data.cars.keys().find(id)
+	var picture := AtlasTexture.new()
+	picture.atlas = _atlas
+	picture.filter_clip = true
+	picture.region = Rect2(Vector2(index % COLUMNS, floori(float(index) / COLUMNS)) * TILE, TILE)
+	return picture
 
 
-func _value(car: Dictionary) -> String:
-	match SORTS.keys()[_order]:
-		"speed":
-			return "%d km/h" % roundi(car.speed * 3.6)
-		"accel":
-			return "%.2f m/s²" % car.accel
-		"turn":
-			return "%.2f turn" % car.turn
-		"grip":
-			return "%.2f grip" % car.grip
-		"mass":
-			return "%d kg" % roundi(car.mass * 1000.)
-	return Data.TYPES[car.id]
+func _tile(id: String) -> Tile:
+	var car: Dictionary = Data.cars[id]
+	var field: String = SORTS.keys()[_order]
+	var badge := Specs.value(car, field) if field in Specs.STATS else ""
+	return Tile.new(id, car.name, _thumbnail(id), true, badge, Data.PAINTS[int(car.paint)])
 
 
-func _hover_row(id: String) -> void:
-	# Avoid generating an entire page of meshes when crossing the list.
-	_candidate = id
-	_hover.start(.115)
+func _show_detail(id: String) -> void:
+	var empty := id.is_empty()
+	_apply.disabled = empty
+	_compare.disabled = empty
+	_stats.visible = not empty
+	_stage.visible = not empty
+	_reference.get_parent().visible = not empty and _pinned != ""
+	if empty:
+		_title.text = "No car selected"
+		_subtitle.text = ""
+		_advice.text = ""
+		return
+	var car: Dictionary = Data.cars[id]
+	_title.text = car.name
+	_subtitle.text = "%s   ·   %s" % [Data.TYPES[id], _drive(id)]
+	_advice.text = Advice.TIPS[id]
+	_stats.present(id, _pinned)
+	_stage.display(true, {
+		"car": id, "style": Profile.style_for(id),
+		"paint": Profile.paint if id == Profile.model else int(car.paint),
+	})
+	previewed.emit(id)
 
 
-func _leave_row(id: String) -> void:
-	if _candidate == id:
-		_hover.stop()
-		_candidate = ""
+func _pin() -> void:
+	if not _shown:
+		return
+	_pinned = "" if _pinned else _shown
+	_reference.get_parent().visible = not _pinned.is_empty()
+	_reference.texture = _thumbnail(_pinned) if _pinned else null
+	_compare.text = "Unpin" if _pinned else "Pin to compare"
+	_compare.tooltip_text = "Clear comparison" if _pinned else "Pin this car to compare it with another."
+	_stats.present(_shown, _pinned)
+	_advice.text = "Choose another car to compare with " + _title.text + "." if _pinned else Advice.TIPS[_shown]
 
 
-func _preview(id: String) -> void:
-	_hover.stop()
-	if id != _shown and id in Data.cars:
-		_shown = id
-		previewed.emit(id)
+func _pick() -> void:
+	if _shown in Data.cars:
+		picked.emit(_shown)

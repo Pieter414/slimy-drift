@@ -3,13 +3,19 @@ extends RefCounted
 const UI := preload("res://client/ui/widgets.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Layout := preload("res://client/driving/touch_layout.gd")
-const GLASS := Color(0.105, 0.07, 0.22, 0.74)
-const EDGE := Color(1.0, 0.98, 0.93, 0.84)
-const SHADE := Color(0.075, 0.04, 0.17, 0.48)
-const CORAL := Color("ff977c")
+const GLASS := Color(UI.NIGHT, .69)
+const EDGE := Color(UI.PAPER, .81)
+const SHADE := Color(UI.NIGHT, .43)
+const CORAL := Color("ff988b")
 const ORIGIN := Vector2.ZERO
 
 var scale := 1.0
+var manual := false:
+	set(value):
+		if manual != value:
+			manual = value
+			if _pads.has("gas"):
+				_pads.gas.queue_redraw()
 var gyro_caption := "":
 	set(value):
 		if gyro_caption != value:
@@ -17,16 +23,18 @@ var gyro_caption := "":
 			if _pads.has("gyro"):
 				_pads.gyro.queue_redraw()
 var _font := UI.STYLE.get_font("font", "Heading")
-var _glass := UI.shape(GLASS, 26, 3)
-var _gold := UI.shape(Color(UI.HONEY, 0.94), 26, 3)
-var _pressed := UI.shape(UI.MINT, 26, 3)
-var _shadow := UI.shape(SHADE, 26)
+var _glass := UI.shape(GLASS, 20, 2)
+var _gold := UI.shape(Color(UI.HONEY, .9), 20, 3)
+var _pressed := UI.shape(UI.MINT, 20, 3)
+var _stopping := UI.shape(CORAL, 20, 3)
+var _shadow := UI.shape(SHADE, 20)
 
 # Each target owns its cached draw commands. Only the analog pad also has
 # moving parts, which use canvas transforms rather than new geometry.
 class Pad extends Node2D:
 	var active := false
 	var hints := 0
+	var meter: Node2D
 
 var _pads: Dictionary[String, Pad] = {}
 var _indicator: Node2D
@@ -55,7 +63,15 @@ func layout(parent: Control, areas: Dictionary, factor: float, stock: Dictionary
 		parent.add_child(pad)
 		_pads[key] = pad
 		place(key, area, base)
-		if key in ["slide", "stick", "wheel"]:
+		if key in ["gas", "brake"]:
+			# An analog joystick also lights the pedals. Grow the fill by
+			# transform so a changing throttle never rebuilds the face.
+			pad.meter = Node2D.new()
+			pad.meter.position = Vector2(43., 41.)
+			pad.meter.draw.connect(_fill.bind(pad.meter))
+			pad.add_child(pad.meter)
+			pad.meter.hide()
+		elif key in ["slide", "stick", "wheel"]:
 			_indicator = Node2D.new()
 			_indicator.draw.connect(_draw_indicator.bind(key))
 			pad.add_child(_indicator)
@@ -79,6 +95,12 @@ func update(
 	pad.visible = allowed
 	if not allowed:
 		return
+	if pad.meter:
+		var pressure := 1. if active else clampf(axes.y if key == "gas" else -axes.y, 0., 1.)
+		active = pressure > .04
+		pad.meter.visible = active
+		if active:
+			pad.meter.scale.y = pressure
 	if active != pad.active:
 		pad.active = active
 		pad.queue_redraw()
@@ -120,12 +142,19 @@ func _draw_indicator(key: String) -> void:
 		"stick": _indicator.draw_line(ORIGIN, Vector2.RIGHT * 90, Color(UI.MINT, 0.62), 11, true)
 
 
+func _fill(canvas: Node2D) -> void:
+	canvas.draw_line(ORIGIN, Vector2(0, -78), UI.INK, 5, true)
+
+
 func _draw_pad(pad: Pad, key: String, extent: Vector2) -> void:
 	match key:
 		"stick": _stick(pad, pad.active, pad.hints)
 		"wheel": _wheel(pad, pad.active, pad.hints)
 		"slide": _slide(pad, pad.hints)
-		_: _button(pad, key, extent, pad.active)
+		_:
+			if pad.active and not Profile.reduced_motion:
+				pad.draw_set_transform(Vector2(0, 3))
+			_button(pad, key, extent, pad.active)
 
 
 func _text(canvas: CanvasItem, label: String, at: Vector2, px: int, color: Color) -> void:
@@ -146,12 +175,17 @@ func _button(canvas: CanvasItem, key: String, extent: Vector2, active: bool) -> 
 	var ink := UI.INK if active or key == "gas" else UI.PAPER
 	if not active:
 		canvas.draw_style_box(_shadow, Rect2(pad.position + Vector2(0, 5), extent))
-	canvas.draw_style_box(_pressed if active else (_gold if key == "gas" else _glass), pad)
+	var face := _gold if key == "gas" else _glass
+	if active:
+		face = _stopping if key == "brake" else _pressed
+	canvas.draw_style_box(face, pad)
 	match key:
 		"gyro":
 			_text(canvas, gyro_caption, ORIGIN, 24, ink)
 		"left", "right":
-			_arrow(canvas, ORIGIN, Vector2.LEFT if key == "left" else Vector2.RIGHT, 23, ink)
+			var dir := Vector2.LEFT if key == "left" else Vector2.RIGHT
+			_arrow(canvas, dir * 8., dir, 22, ink)
+			_arrow(canvas, -dir * 13., dir, 14, ink if active else Color(ink, .62))
 		"drift":
 			for x in [-46.0, -35.0]:
 				var trail := PackedVector2Array([
@@ -168,6 +202,11 @@ func _button(canvas: CanvasItem, key: String, extent: Vector2, active: bool) -> 
 				var arm := Vector2(0, 19) if gas else Vector2(21, 0)
 				canvas.draw_line(center - arm, center + arm, color, 6, true)
 			_text(canvas, key.capitalize(), Vector2(0, 27 if gas else 22), 24, ink)
+			if active:
+				canvas.draw_line(Vector2(43, 38), Vector2(43, -40), Color(UI.INK, .25), 5., true)
+			if gas and manual:
+				_arrow(canvas, Vector2(0, -60), Vector2.UP, 8., ink)
+				_arrow(canvas, Vector2(0, 60), Vector2.DOWN, 8., ink)
 		"reset":
 			var pivot := Vector2(-43, 0)
 			canvas.draw_arc(pivot, 10, -2.45, 2.15, 24, ink, 3.5, true)
@@ -188,7 +227,11 @@ func _thumb(canvas: CanvasItem, at: Vector2, active: bool) -> void:
 	canvas.draw_circle(at, 30, UI.MINT if active else UI.HONEY, true, -1, true)
 	for side in [-1, 1]:
 		canvas.draw_circle(at + Vector2(side * 10, -5), 3.5, UI.INK, true, -1, true)
-	canvas.draw_arc(at + Vector2(0, 1), 9, 0.46, PI - 0.46, 12, UI.INK, 3.5, true)
+	if active:
+		canvas.draw_circle(at + Vector2(0, 7), 5.5, UI.INK, true, -1., true)
+	else:
+		canvas.draw_arc(at + Vector2(0, 1), 9, 0.46, PI - 0.46, 12, UI.INK, 3.5, true)
+	canvas.draw_circle(at + Vector2(-5, -20), 3.5, Color(UI.PAPER, .9), true, -1., true)
 
 
 func _base(canvas: CanvasItem, active: bool) -> void:
@@ -199,6 +242,10 @@ func _base(canvas: CanvasItem, active: bool) -> void:
 func _stick(canvas: CanvasItem, active: bool, mask: int) -> void:
 	_base(canvas, active)
 	canvas.draw_arc(ORIGIN, 70, 0, TAU, 64, Color(EDGE, 0.23), 2, true)
+	for i in 16:
+		if i % 4 != 0:
+			var dir := Vector2.from_angle(TAU * i / 16.)
+			canvas.draw_line(dir * 93., dir * 101., Color(EDGE, .54), 2., true)
 	if mask & Crew.LEFT:
 		_arrow(canvas, Vector2.LEFT * 87, Vector2.LEFT, 12, UI.PAPER)
 	if mask & Crew.RIGHT:
@@ -220,7 +267,10 @@ func _wheel(canvas: CanvasItem, active: bool, mask: int) -> void:
 	canvas.draw_arc(ORIGIN, 89, 0, TAU, 80, EDGE, 16, true)
 	for side in [-1, 1]:
 		var middle: float = PI if side < 0 else 0
-		canvas.draw_arc(ORIGIN, 89, middle - 0.42, middle + 0.42, 16, UI.PURPLE, 21, true)
+		canvas.draw_arc(ORIGIN, 89, middle - 0.47, middle + 0.47, 16, UI.PURPLE, 21, true)
+		for i in range(-2, 3):
+			var dir := Vector2.from_angle(middle + i * .16)
+			canvas.draw_line(dir * 83., dir * 95., Color(EDGE, .8), 2., true)
 		if not active and mask & (Crew.LEFT if side < 0 else Crew.RIGHT):
 			_arrow(canvas, Vector2(side * 49, -34), Vector2(side, 0), 9, UI.PAPER)
 	var marker := Vector2.UP
@@ -231,8 +281,9 @@ func _wheel(canvas: CanvasItem, active: bool, mask: int) -> void:
 func _slide(canvas: CanvasItem, mask: int) -> void:
 	canvas.draw_style_box(_glass, Rect2(-132, -62, 264, 124))
 	canvas.draw_line(Vector2(-103, 0), Vector2(103, 0), Color(EDGE, 0.42), 7, true)
-	for x in [-56, 0, 56]:
-		canvas.draw_line(Vector2(x, -13), Vector2(x, 13), EDGE, 3, true)
+	for i in range(-3, 4):
+		var h := 12 if i % 2 == 0 else 6
+		canvas.draw_line(Vector2(i * 22, -h), Vector2(i * 22, h), EDGE, 3, true)
 	if mask & Crew.LEFT:
 		_arrow(canvas, Vector2(-103, 0), Vector2.LEFT, 13, UI.PAPER)
 	if mask & Crew.RIGHT:

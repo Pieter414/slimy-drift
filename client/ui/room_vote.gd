@@ -1,6 +1,10 @@
 extends "res://client/ui/room_page.gd"
 ## Votes are advisory until the host closes the ballot. A vote alone never
 ## cancels another player's preparation, or switches an active circuit.
+const Gallery := preload("res://client/ui/circuit_gallery.gd")
+var _gallery: Gallery
+var _preview: Button
+var _preview_session: Node
 var _cards: Dictionary[String, Button] = {}
 var _tally: Button
 var _random: Button
@@ -15,7 +19,7 @@ func _build() -> void:
 	name = "Ballot"
 	heading.text = "Vote for a circuit"
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = 420
+	scroll.custom_minimum_size.y = 417
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	content.add_child(scroll)
@@ -34,9 +38,7 @@ func _build() -> void:
 		grid.add_child(UI.expand(button))
 		var image := TextureRect.new()
 		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var preview := "res://client/world/previews/%s.png" % id
-		if ResourceLoader.exists(preview):
-			image.texture = load(preview)
+		image.texture = Data.preview(id)
 		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -55,23 +57,64 @@ func _build() -> void:
 		badge.offset_bottom = 40
 		button.add_child(badge)
 		var label := UI.centered(UI.label(Data.tracks[id].name, 18, true))
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		label.offset_top = -36
 		label.offset_bottom = -6
 		button.add_child(label)
 		_cards[id] = button
-	var actions := UI.row(14)
+	var actions := UI.row(9)
 	_voter = UI.button("P1  ›", _next_voter, "Quiet", 55)
 	_voter.name = "Voter"
 	actions.add_child(_voter)
 	_random = UI.button("Random", _vote.bind("random"), "Quiet", 55)
 	_random.name = "Random"
 	_withdraw = UI.button("Withdraw vote", _vote.bind(""), "Quiet", 55)
+	_preview = UI.symbol(UI.button("Preview circuits", _open_gallery, "Quiet", 55), "map")
+	_preview.name = "PreviewCircuits"
 	_tally = UI.button("Use winning circuit", _use_votes, "Primary", 55)
 	_tally.name = "Tally"
-	for button in [_random, _withdraw, _tally]:
+	for button in [_preview, _random, _withdraw, _tally]:
+		button.add_theme_font_size_override("font_size", 18)
 		actions.add_child(UI.expand(button))
 	content.add_child(actions)
+
+
+func _open_gallery() -> void:
+	var sessions := GameSession.local_voters()
+	if _gallery or _voter_slot >= sessions.size() or not _can_vote(sessions[_voter_slot]):
+		return
+	_preview_session = sessions[_voter_slot]
+	var start := _your_vote if _your_vote in _cards else GameSession.track_id
+	_page_frame.hide()
+	_gallery = Gallery.new()
+	add_child(_gallery)
+	_gallery.canceled.connect(_close_gallery)
+	_gallery.selected.connect(func(id: String, _reverse: bool):
+		var current := GameSession.local_voters()
+		# Never transfer a local player's unconfirmed vote to a replacement seat.
+		if _voter_slot < current.size() and current[_voter_slot] == _preview_session:
+			_vote(id)
+		_close_gallery()
+	)
+	_gallery.open(start, GameSession.laps, GameSession.options, true, true)
+
+
+func _close_gallery() -> void:
+	if _gallery:
+		_gallery.hide()
+		_gallery.queue_free()
+		_gallery = null
+		_preview_session = null
+		_page_frame.show()
+		gamepad_default().grab_focus()
+
+
+func back() -> void:
+	if _gallery:
+		_gallery.back()
+	else:
+		super()
 
 
 func _next_voter() -> void:
@@ -90,6 +133,7 @@ func refresh() -> void:
 	_voter_slot = mini(_voter_slot, sessions.size() - 1)
 	var voter := sessions[_voter_slot]
 	var enabled := _can_vote(voter)
+	_preview.disabled = not enabled
 	_voter.visible = sessions.size() > 1
 	_voter.text = "P%d  ›" % (_voter_slot + 1)
 	_voter.tooltip_text = "Switch local voter"
@@ -139,6 +183,8 @@ func refresh() -> void:
 	if _has_selection and total == 0:
 		detail.text = "Ballot cleared   ·   Selected course   " + Data.route(GameSession.track_id).name
 	_has_selection = total > 0
+	if _gallery and (not enabled or voter != _preview_session):
+		_close_gallery()
 
 
 func _vote(id: String) -> void:
@@ -153,6 +199,8 @@ func _use_votes() -> void:
 
 
 func gamepad_default() -> Control:
+	if _gallery:
+		return _gallery.gamepad_default()
 	if _random.disabled:
 		return _voter if _voter.visible else close_button
 	if _your_vote == "random":
@@ -161,11 +209,15 @@ func gamepad_default() -> Control:
 
 
 func gamepad_cycle(direction: int) -> void:
+	if _gallery:
+		_gallery.gamepad_cycle(direction)
+		return
 	var choices := []
 	if _voter.visible:
 		choices.append(_voter)
 	if not _random.disabled:
 		choices.append_array(_cards.values())
+		choices.append(_preview)
 		choices.append(_random)
 	if choices.is_empty():
 		close_button.grab_focus()

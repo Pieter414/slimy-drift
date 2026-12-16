@@ -18,6 +18,7 @@ var _title: Label
 var _device_picker: HBoxContainer
 var _progress: Label
 var _done := false
+var _dots: Array[Panel] = []
 
 
 func _ready() -> void:
@@ -33,16 +34,20 @@ func _ready() -> void:
 	center.add_child(card)
 	var layout := UI.column(14)
 	card.add_child(layout)
-	var header := UI.row()
-	_progress = UI.label("", 18, true, UI.PURPLE)
+	var banner := PanelContainer.new()
+	banner.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 14, 0, 10))
+	layout.add_child(banner)
+	var header := UI.row(13)
+	_progress = UI.label("", 18, true, UI.MINT)
 	header.add_child(UI.expand(_progress))
 	_device_picker = UI.arrows("", _change_device.bind(-1), _change_device.bind(1), 18)
 	_device_picker.custom_minimum_size.x = 258
 	header.add_child(_device_picker)
-	var guide := UI.button("Field guide", func(): Guide.open(self), "Quiet", 46)
+	_device_picker.get_node("Value").add_theme_color_override("font_color", UI.PAPER)
+	var guide := UI.symbol(UI.button("Field guide", func(): Guide.open(self), "Quiet", 46), "guide")
 	header.add_child(guide)
 	header.add_child(UI.button("Skip", close, "Quiet", 46))
-	layout.add_child(header)
+	banner.add_child(header)
 	var row := UI.row(31)
 	layout.add_child(row)
 	_demo.custom_minimum_size = Vector2(330, 356)
@@ -55,6 +60,13 @@ func _ready() -> void:
 	text.add_child(_title)
 	_body = UI.column(12)
 	text.add_child(_body)
+	var steps := UI.row(8)
+	layout.add_child(steps)
+	for i in TITLES.size():
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(54, 7)
+		steps.add_child(dot)
+		_dots.append(dot)
 	var footer := UI.row(16)
 	_back = UI.button("Back", back, "Quiet", 57)
 	_back.custom_minimum_size.x = 180
@@ -89,7 +101,11 @@ func _show_lesson(focus_next := true) -> void:
 	_device_picker.visible = _page != 2
 	_demo.lesson = _page
 	_back.disabled = _page == 0
-	_next.text = "Let’s race!" if _page == 2 else "Next   ›"
+	_next.text = "Let’s race!" if _page == 2 else "Next"
+	_next.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UI.symbol(_next, "flag" if _page == 2 else "arrow")
+	for i in _dots.size():
+		_dots[i].add_theme_stylebox_override("panel", UI.shape(UI.PURPLE if i <= _page else Color("dcd1f2"), 4))
 	var steer := _binding("left", ["Arrows", "Joystick", "Wheel", "Slider", "Tilt"][Profile.mobile_control])
 	if _device == 0:
 		steer += " / " + _binding("right", "")
@@ -120,7 +136,7 @@ func _step(key: String, body: String) -> void:
 	var badge := PanelContainer.new()
 	badge.size_flags_vertical = SIZE_SHRINK_CENTER
 	badge.custom_minimum_size = Vector2(106, 44)
-	badge.add_theme_stylebox_override("panel", UI.shape(UI.SOFT, 13, 0, 6))
+	badge.add_theme_stylebox_override("panel", UI.shape(Color("e8ddff"), 12, 1, 6))
 	var chip := UI.centered(UI.label(key, 18 if key.length() <= 9 else 14, true, UI.PURPLE))
 	chip.clip_text = true
 	chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

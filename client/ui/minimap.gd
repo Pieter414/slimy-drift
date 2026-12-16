@@ -2,7 +2,7 @@ extends Node2D
 ## Record the route once per layout. Moving a marker only changes its transform,
 ## so a gyro sample or a new race time never rebuilds hundreds of line segments.
 const UI := preload("res://client/ui/widgets.gd")
-const STROKE := Color(0.12, 0.08, 0.24, 0.97)
+const STROKE := Color(UI.NIGHT, .96)
 const LIGHT := Color("fdfaf0")
 
 var _route := PackedVector2Array()
@@ -86,6 +86,7 @@ func _draw_mark() -> void:
 func _draw() -> void:
 	if _route.is_empty():
 		return
+	draw_polyline(_route, Color(UI.NIGHT, .26), 13.0, true)
 	draw_polyline(_route, STROKE, 9.0, true)
 	for cut: Dictionary in _shortcuts:
 		var a := _route[int(cut.from)]
@@ -104,13 +105,13 @@ func _draw() -> void:
 
 
 func _draw_target() -> void:
-	_target.draw_circle(Vector2.ZERO, 8.0, STROKE)
-	_target.draw_arc(Vector2.ZERO, 5.8, 0, TAU, 20, UI.HONEY, 3, true)
+	_target.draw_circle(Vector2.ZERO, 10.0, STROKE)
+	_target.draw_arc(Vector2.ZERO, 7., 0, TAU, 24, UI.HONEY, 3.5, true)
 
 
 func _draw_dot(dot: Node2D, color: Color) -> void:
-	dot.draw_circle(Vector2.ZERO, 7.0, STROKE)
-	dot.draw_circle(Vector2.ZERO, 4.6, color)
+	dot.draw_circle(Vector2.ZERO, 7.0, STROKE, true, -1., true)
+	dot.draw_circle(Vector2.ZERO, 4.8, color, true, -1., true)
 
 
 func _draw_arrow() -> void:

@@ -11,10 +11,12 @@ const Disasters := preload("res://client/game/disasters.gd")
 const Events := preload("res://client/driving/events.gd")
 const HUD := preload("res://client/ui/race_hud.gd")
 const Minimap := preload("res://client/ui/minimap.gd")
+const Dial := preload("res://client/ui/drive_dial.gd")
+const GridSignal := preload("res://client/ui/grid_signal.gd")
 const ACCENTS := [UI.HONEY, UI.MINT, Color("ffa9d4"), Color("83ddff")]
 const WEATHER := ["Clear", "Rain", "Snow", "Fog", "Wind"]
 const TAG_SCALE := 0.76
-const DARK := Color(0.09, 0.06, 0.20, 0.87)
+const DARK := Color(UI.NIGHT, .91)
 const ALERT := Color("ff9f82")
 var connection := ""
 var private_objective := ""
@@ -38,7 +40,11 @@ var _gate := ""
 var _jump := ""
 var _target_speed := 0
 var _jump_ok := false
-var _speed := 0
+var _margin := 0
+var _roster := {}
+var _preset := -1
+var _dial := Dial.new()
+var _lights := GridSignal.new()
 var _wrong_time := 0.0
 var _camera := ""
 var _camera_left := 0.0
@@ -59,6 +65,8 @@ func _ready() -> void:
 	_tag_layer.scale = Vector2.ONE * TAG_SCALE
 	add_child(_tag_layer)
 	add_child(_map)
+	add_child(_dial)
+	add_child(_lights)
 	resized.connect(_layout)
 
 
@@ -78,6 +86,7 @@ func setup(index: int, track: Dictionary, players: Array[Dictionary], laps: int,
 		_jumps.append({"lip": lip, "bank": bank, "target": Drive.ramp_target(length)})
 	_names = Crew.display_names(players, true)
 	for player in players:
+		_roster[player.id] = player
 		_colors[player.id] = Data.PAINTS[player.paint]
 		var tag := HUD.NameTag.new(_names[player.id], _colors[player.id])
 		_tag_layer.add_child(tag)
@@ -103,7 +112,30 @@ func _layout() -> void:
 	_map.scale = Vector2.ONE * 0.71
 	_map.layout(Rect2(Vector2.ZERO, bounds.size / _map.scale), _path, _jumps)
 	_map.position = bounds.position + _map.position * _map.scale
+	_layout_dial()
 	queue_redraw()
+
+
+func _layout_dial() -> void:
+	_preset = Profile.hud_preset
+	_dial.scale = Vector2.ONE * (.64 if size.x < 770. else .78)
+	var extent: Vector2 = Dial.EXTENTS[_preset] * _dial.scale
+	var end := size - Vector2(_padding.z, _padding.w)
+	_dial.layout(Rect2(end - extent, extent), _preset)
+
+
+func _sync_dial(velocity: Vector2) -> void:
+	if _preset != Profile.hud_preset:
+		_layout_dial()
+	var model: String = _roster[_view.id].car
+	var speed := velocity.length()
+	var gear := int(_view.get("tune", 0)) % 6
+	var axis := Vector2(-sin(_view.yaw), -cos(_view.yaw))
+	if velocity.dot(axis) < -.6:
+		gear = -1
+	elif gear == 0:
+		gear = Sound.gear_for(speed, model)
+	_dial.sync(_view, roundi(speed * 3.6), gear, model)
 
 
 func announce_camera(mode: int) -> void:
@@ -125,7 +157,8 @@ func sync(driver: Dictionary, target: Dictionary, frame: Dictionary, road: Dicti
 		if car.place > 0 and car.place <= _leaders.size():
 			_leaders[car.place - 1] = car.id
 	var velocity := Vector2(target.vx, target.vz)
-	_speed = roundi(velocity.length() * 3.6)
+	_sync_dial(velocity)
+	_lights.sync(size * Vector2(.5, .39), frame, true, .56 if size.y < 500 else .72)
 	var forward := velocity.dot(road.tangent) * (-1. if target.get("opposite", false) else 1.)
 	_wrong_time = _wrong_time + delta if forward < -3.0 else 0.0
 	_approach(road, forward)
@@ -155,7 +188,8 @@ func _approach(road: Dictionary, forward: float) -> void:
 		if ahead <= 80.0:
 			_target_speed = Drive.jump_kmh(jump.target, _view.mass)
 			_jump = "Jump  %d m" % ceili(ahead)
-			_jump_ok = forward * 3.6 >= _target_speed
+			_margin = floori(forward * 3.6 - _target_speed)
+			_jump_ok = _margin >= 0
 			break
 
 
@@ -196,7 +230,7 @@ func _draw() -> void:
 	var center := (left + right) * .5
 	var compact := right - left < 760.0
 	var width := 144.0 if compact else 174.0
-	var rows := mini(_leaders.size(), _names.size())
+	var rows := 1 if _preset == Dial.MINIMAL else mini(_leaders.size(), _names.size())
 	draw_style_box(_plate, Rect2(left, y, width, 51 + rows * 19))
 	draw_style_box(_identity, Rect2(left + 6, y + 6, 42, 30))
 	_text("P%d" % _seat, Vector2(left + 27, y + 21), 18, UI.INK)
@@ -224,20 +258,17 @@ func _draw() -> void:
 	draw_style_box(_plate, Rect2(right - 152, y, 152, 57))
 	_text(lap, Vector2(right - 76, y + 17), 18)
 	_text(_gate, Vector2(right - 76, y + 39), 14, UI.MINT)
-	draw_style_box(_plate, Rect2(right - 121, bottom - 45, 121, 45))
-	_text(str(_speed), Vector2(right - 83, bottom - 23), 28, _tone)
-	var manual := int(_view.get("tune", 0)) % 6
-	_text(("M%d" % manual) if manual else "km/h", Vector2(right - 31, bottom - 21), 15)
 	if not _jump.is_empty():
-		draw_style_box(_plate, Rect2(right - 121, bottom - 106, 121, 54))
-		_text(_jump, Vector2(right - 60, bottom - 91), 15)
-		_text("%d+ km/h" % _target_speed, Vector2(right - 60, bottom - 69), 17, UI.MINT if _jump_ok else UI.HONEY)
+		var y_jump := _dial.position.y - 34.
+		var center_x := right - 70.
+		draw_style_box(_plate, Rect2(right - 140., y_jump - 27., 140., 54.))
+		_text(_jump, Vector2(center_x, y_jump - 11), 15)
+		var goal := "%d+ km/h" % _target_speed
+		if _preset == Dial.DETAILED:
+			goal += "  (%+d)" % _margin
+		_text(goal, Vector2(center_x, y_jump + 11), 15, UI.MINT if _jump_ok else UI.HONEY)
 	var lane := minf(center - left - width, right - center - 152.0) * 2.0 - 16.0
 	_status(center, y, bottom, lane)
-	if _frame.phase == "countdown":
-		_flag(str(maxi(1, ceili(-_frame.time_ms / 1000.0))), UI.HONEY)
-	elif _frame.phase == "racing" and _frame.time_ms < 690:
-		_flag("GO!", UI.MINT)
 
 
 func _objective() -> String:
@@ -311,13 +342,6 @@ func _badge(value: String, center: Vector2, tint: Color, lane := INF) -> void:
 		width = _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 20
 	draw_style_box(_plate, Rect2(center.x - width * .5, center.y - 15, width, 30))
 	_text(value, center, pixels, tint)
-
-
-func _flag(value: String, color: Color) -> void:
-	var center := Vector2(size.x * .5, size.y * .31)
-	draw_circle(center, 39, DARK, true, -1, true)
-	draw_arc(center, 37, 0, TAU, 56, color, 4, true)
-	_text(value, center, 31 if value.length() > 1 else 43, color)
 
 
 func _text(value: String, center: Vector2, pixels: int, color := UI.PAPER) -> void:

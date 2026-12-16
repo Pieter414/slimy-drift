@@ -1,12 +1,18 @@
 extends Control
 signal play_solo
 signal play_online
+signal open_friends
 signal open_replays
 signal open_settings
 signal open_guide
 signal open_workshop
 signal garage_closed
 
+const Lane := preload("res://client/ui/pit_lane.gd")
+const Ticket := preload("res://client/ui/race_button.gd")
+const Brief := preload("res://client/ui/race_brief.gd")
+const Gallery := preload("res://client/ui/circuit_gallery.gd")
+const Quick := preload("res://client/game/quick_race.gd")
 const CupPlan := preload("res://client/game/cup_plan.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
@@ -49,93 +55,233 @@ var _stats: VBoxContainer
 var _paint_name: Label
 var _advice: PanelContainer
 var _browser: GarageBrowser
+var gallery: Gallery
+var _brief: Brief
+var _choosing_driver := false
+var _driver: Button
+var _assist: Button
+var _quick: Ticket
+var _hero_extra: Control
+var _from_profile := false
+var _sky := ShaderMaterial.new()
+var _fade: Tween
+var _quick_options := {}
+var _favorite: Button
+var _keys := preload("res://client/ui/navigation_strip.gd").new()
+var _input_kind := ""
 
 
 func _ready() -> void:
 	add_child(picker)
+	add_child(_keys)
+	_keys.attach(%Card)
+	$Stage.visibility_changed.connect(_navigation)
 	picker.saved.connect(_save_rules)
 	picker.canceled.connect(_close_rules)
+	_sky.shader = preload("res://client/ui/sunset.gdshader")
+	%Logo.move_to_front()
 	resized.connect(_layout)
+	Profile.changed.connect(_preferences_changed)
 	_home()
 
 
+func navigation(kind: String) -> void:
+	_input_kind = kind
+	_navigation()
+
+
+func _navigation() -> void:
+	_keys.display(_input_kind if $Stage.is_visible_in_tree() else "", _page)
+
+
+func _preferences_changed() -> void:
+	if _page == "home":
+		_layout()
+		if _quick:
+			_quick.queue_redraw()
+
+
 func _layout() -> void:
-	var portrait := size.y > size.x
-	%Layout.vertical = portrait
-	%Layout.add_theme_constant_override("separation", 2 if portrait else 54)
-	%Hero.add_theme_constant_override("separation", -18 if portrait else -38)
-	%Logo.visible = not portrait or _page == "home"
-	%Logo.custom_minimum_size = Vector2(456, 196) if portrait else Vector2(560, 272)
-	%Car.custom_minimum_size = Vector2(456, 268) if portrait else Vector2(560, 365)
-	if _page in ["garage", "browse"]:
-		%Logo.custom_minimum_size.y = 209
-		%Hero.add_theme_constant_override("separation", -17)
+	var safe := Profile.safe_insets(self)
+	var home := _page == "home"
+	var car: Control = %Car
+	var span := minf(size.x - safe.x - safe.z - 30., 1510.)
+	var margin := (size.x - span) * .5
+	var width := clampf(span*.38, 397., 460.) if home else clampf(span*.45, 475., 560.)
+	var gap := 32.
+	var left := span - width - gap
+	var height := minf(680., size.y-safe.y-safe.w)
+	%Layout.add_theme_constant_override("separation", int(gap))
+	%Hero.custom_minimum_size = Vector2(left,height)
+	%Card.custom_minimum_size.x = width
+	%Logo.visible = home
+	if home:
+		var logo_w := minf(.62 * left, 277. if Profile.show_fps else 333.)
+		%Logo.size = Vector2(logo_w,logo_w*.525)
+		%Logo.position = Vector2(6.,42. if Profile.show_fps else 0.)
+		car.position = Vector2(-margin, -(size.y-height)*.5)
+		car.size = size
+		var center := (margin + left*.495)/size.x
+		car.promenade(true, center)
+		_sky.set_shader_parameter("aspect",size.x/size.y)
+		_sky.set_shader_parameter("sun",Vector2(center+.136,.235))
+		if _quick:
+			_quick.position = Vector2(0, height - 81.)
+			_quick.size = Vector2(minf(378., left - 18.), 80.)
+	else:
+		car.position = Vector2(0., height * .03)
+		car.size = Vector2(left, height*.80 if _page in ["garage","solo"] else height*.95)
+		if _advice:
+			_advice.custom_minimum_size = Vector2(left,108.)
+			_advice.set_anchors_preset(PRESET_BOTTOM_WIDE)
+			_advice.offset_left = 0.
+			_advice.offset_right = 0.
+			_advice.grow_vertical = GROW_DIRECTION_BEGIN
+			_advice.offset_top = -108.
+			_advice.offset_bottom = 0.
+		if _hero_extra:
+			_hero_extra.size = Vector2(left,height)
 
 
 func _begin(id: String) -> void:
-	if _advice:
-		%Hero.remove_child(_advice)
-		_advice.queue_free()
-		_advice = null
+	for modal in [_browser, gallery]:
+		if modal:
+			modal.queue_free()
+			$Stage.show()
 	_browser = null
+	_choosing_driver = false
+	gallery = null
+	for old in [_advice,_quick,_hero_extra]:
+		if old:
+			%Hero.remove_child(old)
+			old.queue_free()
+	_advice = null
+	_quick = null
+	_hero_extra = null
+	_quick_options = {}
 	_page = id
+	_navigation()
 	_swatches.clear()
+	_favorite = null
 	UI.clear(%Page)
-	%Page.add_theme_constant_override("separation", 16 if id == "home" else 11)
+	var home := id == "home"
+	var panel := UI.shape(Color.TRANSPARENT,0) if home else UI.STYLE.get_stylebox("panel","PanelContainer")
+	%Card.add_theme_stylebox_override("panel",panel)
+	%Page.add_theme_constant_override("separation", 13 if home else 10)
+	$Background.stretch_mode = TextureRect.STRETCH_SCALE if home else TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	$Background.material = _sky if home else null
+	$Background.modulate = Color.WHITE if home else Color("d1bff6")
+	if not home:
+		%Car.promenade(false)
+	%Car.visible = id != "solo"
 	_layout()
+	if _fade:
+		_fade.kill()
+	%Card.modulate.a = 1.
+	if not Profile.reduced_motion:
+		%Card.modulate.a = .54
+		_fade = create_tween()
+		_fade.tween_property(%Card,"modulate:a",1.,.135)
 
 
 func _home() -> void:
 	_local = false
+	_from_profile = false
 	_begin("home")
+	var theme_id: String = Data.route(Profile.track).get("theme",Profile.track)
+	var colors := Lane.colors(theme_id)
+	for i in 3:
+		_sky.set_shader_parameter(["zenith","horizon","glow"][i],Color(colors[i]))
 	%Car.display()
-	%Page.add_child(UI.centered(UI.label("Let’s race!", 39, true)))
-	var car_name := UI.centered(UI.label(_profile_name(), 20, false, UI.SUBTLE))
-	%Page.add_child(car_name)
-	var solo := _icon_button("Solo race", "flag", _solo, "Primary", 67)
-	solo.name = "Solo"
+	var strip := UI.row(10)
+	var card := Ticket.new("Progress",Profile.driver_name if Profile.driver_name else "Your career",
+		"", "trophy",UI.NIGHT,64,_career)
+	card.show_xp(Profile.career.level(),float(Profile.career.xp()%Profile.career.Progression.LEVEL_XP)/Profile.career.Progression.LEVEL_XP)
+	strip.add_child(UI.expand(card))
+	var friends := Ticket.new("Friends","Friends","","friends",UI.NIGHT,64,open_friends.emit,18)
+	friends.custom_minimum_size.x = 142
+	strip.add_child(friends)
+	%Page.add_child(strip)
+	var separator := Control.new()
+	separator.custom_minimum_size.y = 12.
+	%Page.add_child(separator)
+	var solo := Ticket.new("Solo","Race","Solo, practice and GP" if Profile.handheld else "Solo, local play and GP",
+		"flag",UI.HONEY,105,_solo,39)
 	%Page.add_child(solo)
 	UI.focus(solo)
-	var online := _icon_button("Play online", "globe", play_online.emit, "", 67)
-	online.name = "Online"
+	var online := Ticket.new("Online","Multiplayer","Create or join a room","online",UI.PURPLE,94,play_online.emit,31)
 	%Page.add_child(online)
-	var other := UI.row(12)
-	other.add_child(UI.expand(_icon_button("Garage", "garage", garage, "Quiet", 55)))
-	other.add_child(UI.expand(_icon_button("Settings", "settings", open_settings.emit, "Quiet", 55)))
+	var other := UI.row(11)
+	var bay := Ticket.new("Garage","Garage","","garage",UI.PAPER,72,garage,23)
+	var settings := Ticket.new("Settings","Settings","","settings",UI.PAPER,72,open_settings.emit,23)
+	other.add_child(UI.expand(bay))
+	other.add_child(UI.expand(settings))
 	%Page.add_child(other)
-	var party := UI.row(12)
-	if not Profile.handheld:
-		var couch := _icon_button("Local play", "gamepad", _couch, "Quiet", 55)
-		couch.name = "Local"
-		party.add_child(UI.expand(couch))
-	var replay := _icon_button("Replays", "replay", open_replays.emit, "Quiet", 55)
-	replay.name = "Replays"
-	party.add_child(UI.expand(replay))
-	%Page.add_child(party)
-	var guide := UI.button("How to play", open_guide.emit, "Quiet", 49)
-	guide.name = "Guide"
-	guide.add_theme_font_size_override("font_size", 19)
-	var more := UI.row(12)
-	var workshop := UI.button("Track workshop", open_workshop.emit, "Quiet", 49)
-	workshop.name = "Workshop"
-	workshop.add_theme_font_size_override("font_size", 19)
-	more.add_child(UI.expand(workshop))
-	more.add_child(UI.expand(guide))
-	%Page.add_child(more)
-	var book := UI.button("Field guide    ·    Events & rules", func(): Guide.open(self, "event/"), "Quiet", 48)
-	book.name = "FieldGuide"
-	%Page.add_child(book)
+	%Page.add_child(Ticket.new("Studio","Studio","Replays and track workshop","studio",UI.PAPER,82,_studio,26))
+	var help := UI.row(11)
+	help.add_child(UI.expand(Ticket.new("Guide","How to play","","help",UI.NIGHT,58,open_guide.emit,19)))
+	help.add_child(UI.expand(Ticket.new("FieldGuide","Field guide","","guide",UI.NIGHT,58,_guide,19)))
+	%Page.add_child(help)
+	var recall := _recall()
+	var event := Events.title(recall.event)
+	var caption := "%s  ·  %s" % [Data.route(recall.track).name,event]
+	if recall.rounds > 1:
+		caption = "%s  ·  %d races" % [Data.route(recall.track).name,recall.rounds]
+	_quick = Ticket.new("QuickRace","Quick Race",caption,"bolt",UI.NIGHT,80,_quick_start,25)
+	%Hero.add_child(_quick)
+	_layout()
+	for button in %Page.find_children("*","Button",true,false):
+		button.focus_entered.connect(%Car.react)
+		button.mouse_entered.connect(%Car.react)
+	_quick.focus_entered.connect(%Car.react)
+	solo.focus_neighbor_bottom = solo.get_path_to(online)
+	online.focus_neighbor_top = online.get_path_to(solo)
+	online.focus_neighbor_bottom = online.get_path_to(bay)
+	bay.focus_neighbor_right = bay.get_path_to(settings)
+	settings.focus_neighbor_left = settings.get_path_to(bay)
 
 
-func _profile_name() -> String:
-	return "%s   ·   %s" % [Data.cars[Profile.model].name, Data.PAINT_NAMES[Profile.paint]]
+func _guide() -> void:
+	Guide.open(self, "resume")
 
 
-func _icon_button(title: String, icon_id: String, handler: Callable, kind: String, height: int) -> Button:
-	var b := UI.button(title, handler, kind, height)
-	b.icon = load("res://client/ui/art/" + icon_id + ".svg")
-	b.add_theme_constant_override("h_separation", 12)
-	return b
+func _studio() -> void:
+	_begin("studio")
+	_header("Studio")
+	%Car.display(true)
+	var library := Ticket.new("Replays","Replays","Watch, edit and relive a race","replay",UI.PURPLE,98,open_replays.emit)
+	%Page.add_child(library)
+	%Page.add_child(Ticket.new("Workshop","Track workshop","Build, test and share a circuit","workshop",UI.HONEY,98,open_workshop.emit))
+	UI.focus(library)
+
+
+func _recall() -> Dictionary:
+	var last := Quick.read(Profile.quick_race, Profile.circuits)
+	if last:
+		return last
+	return {"track": Profile.track, "laps": Profile.laps, "bots": Profile.rivals,
+		"level": Profile.difficulty,"adaptive": Profile.adaptive,"event":"","rounds":1,"mods":0}
+
+
+func _quick_start() -> void:
+	if _page != "home":
+		return
+	var last := _recall()
+	_local = false
+	_options = Quick.options(last)
+	Profile.track = last.track
+	Profile.laps = last.laps
+	Profile.rivals = last.bots
+	Profile.difficulty = last.level
+	# Recall race-specific catch-up without silently editing Driving settings.
+	_quick_options = {"adaptive": last.adaptive}
+	play_solo.emit()
+
+
+func _career() -> void:
+	_from_room = false
+	_from_profile = true
+	_book(3)
 
 
 func _header(title: String) -> void:
@@ -187,42 +333,118 @@ func _solo(local := false) -> void:
 			_local_options.mods &= ~Events.blocked(id, _seats.shared)
 		if mode != "classic":
 			_local_options.erase("knockout")
-	_header("Local play" if local else "Solo race")
+	_brief = Brief.new()
+	_hero_extra = _brief
+	%Hero.add_child(_brief)
+	_layout()
 	_course = Courses.new()
-	%Page.add_child(_course)
 	_course.selected.connect(_choose_course)
-	_course._preview.custom_minimum_size.y = 94
-	_event = UI.button("", _events, "", 46)
+	_brief.setup(_course,_browse_circuits)
+	var heading := UI.row(8)
+	heading.add_child(UI.expand(UI.label("Local play" if local else "Solo race",32,true)))
+	if not local and not Profile.handheld:
+		var couch := UI.symbol(UI.button("Local play", _couch, "Quiet", 48), "local", UI.PURPLE)
+		couch.name = "Local"
+		couch.add_theme_font_size_override("font_size",17)
+		heading.add_child(couch)
+	heading.add_child(UI.button("Back", back, "Quiet", 48))
+	%Page.add_child(heading)
+	_section("Event")
+	_event = UI.button("", _events, "", 53)
 	_event.name = "Event"
+	UI.symbol(_event,"flag",UI.PAPER)
 	_event.add_theme_font_size_override("font_size", 20)
-	var event_row := UI.row(7)
+	var event_row := UI.row(9)
 	event_row.add_child(UI.expand(_event))
 	if not local:
-		var drill := UI.button("Practice", _drills, "Quiet", 46)
-		drill.add_theme_font_size_override("font_size", 17)
+		var drill := UI.button("Practice", _drills, "Quiet", 53)
+		drill.add_theme_font_size_override("font_size", 18)
 		drill.name = "Practice"
 		event_row.add_child(drill)
 	%Page.add_child(event_row)
-	_rules = UI.button("Race rules", _edit_rules, "Quiet", 47)
+	_section("Rules")
+	_rules = UI.symbol(UI.button("", _edit_rules, "Quiet", 51),"rules",UI.PURPLE)
 	_rules.name = "RaceRules"
-	_rules.add_theme_font_size_override("font_size", 19)
-	var line := UI.row(8)
+	_rules.add_theme_font_size_override("font_size", 18)
+	var line := UI.row(9)
 	line.add_child(UI.expand(_rules))
-	_plan = UI.button("Plan GP", _plan_cup, "Quiet", 47)
+	_plan = UI.button("Plan GP", _plan_cup, "Quiet", 51)
+	_plan.name = "PlanGP"
 	_plan.add_theme_font_size_override("font_size", 18)
 	line.add_child(_plan)
 	%Page.add_child(line)
+	_section("Drivers")
+	_driver = UI.button("Change seats" if local else Data.cars[Profile.model].name,
+		_couch if local else _select_driver, "Quiet", 50)
+	_driver.name = "Driver"
+	_driver.clip_text = true
+	UI.symbol(_driver,"local" if local else "garage",UI.PURPLE)
+	var seats := UI.row(9)
+	seats.add_child(UI.expand(_driver))
+	_assist = UI.button("", _toggle_assist, "Quiet",50)
+	_assist.name = "Adaptive"
+	_assist.add_theme_font_size_override("font_size",17)
+	seats.add_child(_assist)
+	%Page.add_child(seats)
 	_rivals = UI.arrows("", _change_rivals.bind(-1), _change_rivals.bind(1))
 	%Page.add_child(UI.labeled("Rivals", _rivals))
 	_level = UI.arrows("", _change_level.bind(-1), _change_level.bind(1))
 	%Page.add_child(UI.labeled("Rival style", _level))
-	_best = UI.centered(UI.label("", 18, false, UI.SUBTLE))
+	_best = UI.centered(UI.label("", 17, false, UI.SUBTLE))
+	_best.clip_text = true
 	%Page.add_child(_best)
-	var start := UI.button("Start race", play_solo.emit, "Primary", 63)
+	var start := UI.symbol(UI.button("Start race", play_solo.emit, "Primary", 63),"play")
 	start.name = "Start"
 	%Page.add_child(start)
 	UI.focus(start)
 	_choose_course(Profile.track, Profile.laps)
+
+
+func _section(title: String) -> void:
+	var row := UI.row(10)
+	row.add_child(UI.label(title.to_upper(), 16, true, UI.PURPLE))
+	var line := ColorRect.new()
+	line.color = Color(UI.PURPLE,.18)
+	line.custom_minimum_size.y = 2.
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(UI.expand(line))
+	%Page.add_child(row)
+
+
+func _select_driver() -> void:
+	if not _local:
+		_choosing_driver = true
+		_browse()
+
+
+func _toggle_assist() -> void:
+	Profile.adaptive = not Profile.adaptive
+	_update_rivals()
+
+
+func _browse_circuits() -> void:
+	if gallery:
+		return
+	$Stage.hide()
+	gallery = Gallery.new()
+	add_child(gallery)
+	gallery.canceled.connect(_close_gallery)
+	gallery.selected.connect(_pick_route)
+	gallery.open(Profile.track, Profile.laps, _local_options if _local else _options)
+
+
+func _pick_route(track_id: String, reverse: bool) -> void:
+	var options := _local_options if _local else _options
+	options.mods = options.mods | Rules.REVERSE if reverse else options.mods & ~Rules.REVERSE
+	_choose_course(track_id, Profile.laps)
+	_close_gallery()
+
+
+func _close_gallery() -> void:
+	gallery.queue_free()
+	gallery = null
+	$Stage.show()
+	UI.focus(_course.browse)
 
 
 func _max_rivals() -> int:
@@ -350,9 +572,10 @@ func race_config() -> Dictionary:
 	config.laps = Profile.laps
 	config.bots = _local_rivals if _local else Profile.rivals
 	config.level = Profile.difficulty
-	config.adaptive = Profile.adaptive and not Events.platform(config.get("event", ""))
+	var catch_up: bool = _quick_options.get("adaptive", Profile.adaptive)
+	config.adaptive = catch_up and not Events.platform(config.get("event", ""))
 	if config.get("playlist", []):
-		config.adaptive_requested = Profile.adaptive
+		config.adaptive_requested = catch_up
 	config.shared = _local and _seats.shared
 	config.swap = config.shared and config.swap
 	config.devices = _seats.devices.duplicate() if _local else []
@@ -391,7 +614,13 @@ func _update_rivals() -> void:
 	_course.display(Profile.track, Profile.laps, true, minimum, config.get("event", ""))
 	var bots := int(config.bots)
 	var id: String = config.get("event", "")
-	_event.text = "Event   ·   " + Events.title(id)
+	_event.text = Events.title(id)
+	var font := UI.STYLE.get_font("font","Heading")
+	var span := font.get_string_size(_event.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+	_event.add_theme_font_size_override("font_size", mini(20, floori(20. * 225. / maxf(1., span))))
+	_assist.disabled = Events.platform(id) or (bots == 0 and config.drivers.size() == 1)
+	_assist.text = "Adaptive  " + ("Off" if _assist.disabled or not Profile.adaptive else "On")
+	_assist.tooltip_text = "Trailing cars gain grip, steering and speed."
 	_event.tooltip_text = Events.tip(id)
 	var missing: bool = CupPlan.needs_rival(config) != "" and bots + config.drivers.size() < 2
 	%Page.get_node("Start").disabled = missing
@@ -411,20 +640,21 @@ func _update_rivals() -> void:
 	var names := Rules.names(config.mods)
 	if config.swap:
 		names.append("Hot Swap")
-	_rules.text = "Rules  ·  %s  ·  %s" % [series, "%d active" % names.size() if names else "Classic"]
+	_rules.text = "%s  ·  %s" % [series, "%d active" % names.size() if names else "Classic"]
+	_brief.present(config, adaptive, names, id)
 	_rules.tooltip_text = ", ".join(names)
 	if names:
-		_best.text = "  ·  ".join(names.slice(0, 2)) + ("  +%d" % (names.size() - 2) if names.size() > 2 else "")
+		_best.text = "Custom rules   ·   No lap records"
 	elif _local:
 		_best.text = "%s   ·   %s" % [rule, "Shared car" if config.shared else "Split screen"]
 	else:
-		_best.text = rule + "   ·   " + ("Best " + Data.format_time(record) if record else "Brake early on ice.")
+		_best.text = rule + "   ·   Best " + Data.format_time(record) if record else "Brake early and steer into the slide."
 	if missing:
 		_best.text = "Add a rival for " + CupPlan.needs_rival(config)
 	elif Events.platform(id):
 		_best.text = Events.title(id) + "   ·   Adaptive off"
 	elif id != "":
-		_best.text = Events.title(id) + ("   ·   No lap records" if not _local else "   ·   Local play")
+		_best.text = "No lap records for this event" if not _local else "Local play"
 	Profile.update()
 
 
@@ -481,15 +711,25 @@ func _book(tab: int) -> void:
 	var book := DriverBook.new()
 	%Page.add_child(book)
 	book.open(%Car, tab)
-	book.closed.connect(func(): garage(_from_room))
+	book.closed.connect(func():
+		if _from_profile:
+			_home()
+		else:
+			garage(_from_room)
+	)
 
 
 func garage(from_room := false) -> void:
 	_from_room = from_room
+	_from_profile = false
 	_begin("garage")
 	var header := UI.row()
 	header.add_child(UI.expand(UI.label("Garage", 34, true)))
-	var browse := UI.button("Browse", _browse, "Quiet", 46)
+	_favorite = UI.button("", _toggle_favorite, "Quiet", 48)
+	_favorite.name = "FavoriteCar"
+	_favorite.custom_minimum_size.x = 50.
+	header.add_child(_favorite)
+	var browse := UI.button("Browse", _browse, "Quiet", 48)
 	browse.name = "Browse"
 	header.add_child(browse)
 	header.add_child(UI.button("Back", back, "Quiet", 46))
@@ -512,8 +752,10 @@ func garage(from_room := false) -> void:
 	var listen := UI.row(10)
 	var rev := UI.button("Rev engine", func(): Sound.preview_engine(Profile.model), "Quiet", 47)
 	var horn := UI.button("Test horn", func(): Sound.driver_horn({"car": Profile.model, "style": Profile.style}), "Quiet", 47)
-	listen.add_child(UI.expand(rev))
-	listen.add_child(UI.expand(horn))
+	listen.add_child(UI.expand(UI.symbol(rev, "race", UI.PURPLE)))
+	listen.add_child(UI.expand(UI.symbol(horn, "audio", UI.PURPLE)))
+	horn.pressed.connect(%Car.react)
+	rev.pressed.connect(%Car.react)
 	%Page.add_child(listen)
 	var customize := UI.row()
 	customize.add_child(UI.expand(UI.button("Customize", _book.bind(0), "Quiet", 47)))
@@ -525,54 +767,75 @@ func garage(from_room := false) -> void:
 		button.add_theme_font_size_override("font_size", 18)
 	%Page.add_child(customize)
 	var select := UI.button("Use this car", _choose, "Primary", 59)
-	%Page.add_child(select)
+	%Page.add_child(UI.symbol(select,"check"))
 	UI.focus(select)
 	_refresh_car()
 
 
+func _toggle_favorite() -> void:
+	Profile.toggle_favorite(Profile.model, true)
+	_mark_favorite()
+	%Car.react()
+
+
+func _mark_favorite() -> void:
+	var starred := Profile.model in Profile.favorite_cars
+	_favorite.theme_type_variation = &"Primary" if starred else &"Quiet"
+	UI.symbol(_favorite, "star_fill" if starred else "star")
+	_favorite.accessibility_name = "Remove favorite" if starred else "Add favorite"
+	_favorite.tooltip_text = _favorite.accessibility_name
+
+
 func _browse() -> void:
+	if _browser:
+		return
 	Sound.stop_preview()
-	_begin("browse")
-	_header("Browse cars")
+	$Stage.hide()
+	_page = "browse"
 	_browser = GarageBrowser.new()
-	%Page.add_child(_browser)
-	_browser.previewed.connect(_preview_model)
+	add_child(_browser)
 	_browser.picked.connect(_select_model)
+	_browser.canceled.connect(_select_model.bind(Profile.model))
 	_browser.open(Profile.model)
-	_tip(Profile.model)
-
-
-func _preview_model(id: String) -> void:
-	var paint := Profile.paint if id == Profile.model else int(Data.cars[id].paint)
-	%Car.display(true, {"car": id, "paint": paint, "style": Profile.style_for(id)})
-	_tip(id)
 
 
 func _select_model(id: String) -> void:
+	_browser.queue_free()
+	_browser = null
 	if Profile.model != id:
 		Profile.model = id
 		Profile.paint = int(Data.cars[id].paint)
-	garage(_from_room)
+	$Stage.show()
+	if _choosing_driver:
+		_choosing_driver = false
+		_page = "solo"
+		_driver.text = Data.cars[id].name
+		_update_rivals()
+		_driver.grab_focus()
+	else:
+		garage(_from_room)
 
 
 func _tip(id: String) -> void:
 	if not _advice:
 		_advice = PanelContainer.new()
 		_advice.name = "Advice"
-		_advice.add_theme_stylebox_override("panel", UI.shape(UI.PAPER, 22, 3, 16))
-		_advice.custom_minimum_size.x = 495
+		_advice.size = Vector2(476,108)
+		_advice.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 18, 0, 14))
+		_advice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_advice.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		%Hero.add_child(_advice)
 		var lines := UI.column(3)
 		_advice.add_child(lines)
-		lines.add_child(UI.centered(UI.label("", 19, true, UI.PURPLE)))
-		var tip := UI.centered(UI.label("", 19))
+		lines.add_child(UI.centered(UI.label("", 19, true, UI.MINT)))
+		var tip := UI.centered(UI.label("", 18, false, UI.PAPER))
 		tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lines.add_child(tip)
 	var drive: String = ["Rear", "Front", "All"][int(Data.cars[id].layout)]
 	var text: VBoxContainer = _advice.get_child(0)
 	text.get_child(0).text = "%s   ·   %s-wheel drive" % [Data.cars[id].name, drive]
 	text.get_child(1).text = GarageGuide.TIPS[id]
+	_layout()
 
 
 func _cycle(step: int) -> void:
@@ -599,6 +862,7 @@ func _repaint(index: int) -> void:
 
 
 func _refresh_car() -> void:
+	_mark_favorite()
 	Sound.warm_vehicle(Profile.model, Profile.style_for(Profile.model))
 	%Car.display(true)
 	_tip(Profile.model)
@@ -633,7 +897,12 @@ func _stat(caption: String, fraction: float, value: String) -> void:
 	progress.show_percentage = false
 	progress.add_theme_stylebox_override("background", UI.shape(UI.SOFT, 6))
 	progress.add_theme_stylebox_override("fill", UI.shape(UI.PURPLE, 6))
-	progress.value = fraction * 100
+	if Profile.reduced_motion:
+		progress.value = fraction * 100
+	else:
+		progress.create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).tween_property(
+			progress, "value", fraction * 100, .26
+		)
 	line.add_child(UI.expand(progress))
 	var number := UI.label(value, 18, true)
 	number.custom_minimum_size.x = 92
@@ -652,7 +921,9 @@ func _choose() -> void:
 
 
 func back() -> void:
-	if drill_page:
+	if gallery:
+		gallery.back()
+	elif drill_page:
 		_close_drill()
 	elif event_picker:
 		_close_event()
@@ -660,14 +931,16 @@ func back() -> void:
 		planner.back()
 	elif picker.visible:
 		picker.back()
-	elif _page == "browse":
-		garage(_from_room)
+	elif _browser:
+		_browser.back()
 	elif _page == "license":
 		garage(_from_room)
 	elif _page == "book":
 		%Page.get_child(0).back()
 	elif _page == "solo" and _local:
 		_couch()
+	elif _page == "seats":
+		_solo()
 	elif _page == "garage":
 		_choose()
 	elif _page != "home":

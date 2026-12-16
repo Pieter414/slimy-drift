@@ -23,6 +23,11 @@ floppy slime co-drivers original. There are no guardrails.
   frame times during continuous steering. Never store network credentials
   or tokens in the profile. Keep backups in `client/game/archive.gd`
   private and bounded. Test import, preview and undo.
+  The home screen, garage and setup use the shared theme in `client/ui/`.
+  Test focus return with keys and a controller, safe insets on a narrow
+  display, all three HUD presets and Reduced motion. Keep stars and Quick
+  Race usable offline. `client/game/quick_race.gd` recalls a validated solo
+  setup with the current car. Never resume a room or store seat data there.
 - `client/help/` and `client/ui/field_guide.gd` explain the catalog, events,
   controls, rules, settings and room options. Keep each guide entry, preview,
   contextual `?` and eligibility message aligned with the feature. Test
@@ -96,6 +101,11 @@ floppy slime co-drivers original. There are no guardrails.
   Test custom tracks and moving hazards forward and in reverse.
 - `client/vehicles/` builds meshes. Re-bake stock cars after changes to the
   models. Preserve archive compatibility and keep custom styles procedural.
+  Regenerate garage thumbnails after changes to the car order or meshes.
+  With a graphical renderer, run
+  `godot --path . --audio-driver Dummy --script tools/render_car_cards.gd`.
+  Append `-- --scratch` for a preview. Commit `client/ui/art/car_cards.webp`
+  and its import settings when updating the atlas.
   `tools/compose.py` renders the audio library.
   Preserve licenses for fonts and third-party code. Treat `addons/godot_ai/`
   and `.agents/skills/` as pinned upstream files.

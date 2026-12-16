@@ -11,11 +11,14 @@ signal replay_case(at_ms: int, subject: int)
 const CupPlan := preload("res://client/game/cup_plan.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const Ceremony := preload("res://client/ui/ceremony.gd")
+const VictoryStage := preload("res://client/ui/victory_stage.gd")
+const Preview := preload("res://client/ui/highlight_preview.gd")
 const Court := preload("res://client/ui/crash_court.gd")
 const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Pages := preload("res://client/ui/podium_pages.gd")
+var _center := CenterContainer.new()
 var _card: PanelContainer
 var _column: VBoxContainer
 var _rematch: Button
@@ -41,11 +44,11 @@ var _last_focus: Control
 
 func _ready() -> void:
 	theme = UI.STYLE
-	var center := CenterContainer.new()
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_center)
+	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_card = PanelContainer.new()
-	center.add_child(_card)
+	_center.add_child(_card)
+	_card.minimum_size_changed.connect(_fit)
 	_column = UI.column(10)
 	_card.add_child(_column)
 	resized.connect(_layout)
@@ -54,8 +57,26 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	var width := 1040 if _results else 435
-	_card.custom_minimum_size.x = minf(size.x - 40, width)
+	var safe := Profile.safe_insets(self)
+	var available := size.x - safe.x - safe.z
+	_card.custom_minimum_size.x = clampf(available, 1060., 1210.) if _results else 435.
+	var panel := UI.STYLE.get_stylebox("panel", "PanelContainer").duplicate() as StyleBoxFlat
+	if _results:
+		panel.set_content_margin_all(18)
+	_card.add_theme_stylebox_override("panel", panel)
+	_fit()
+
+
+func _fit() -> void:
+	if not is_inside_tree():
+		return
+	var safe := Profile.safe_insets(self)
+	var room := size - Vector2(safe.x + safe.z, safe.y + safe.w)
+	var required := _card.get_combined_minimum_size()
+	if minf(room.x, room.y) <= 0. or minf(required.x, required.y) <= 0.:
+		return
+	_center.pivot_offset = size * .5
+	_center.scale = Vector2.ONE * minf(1., minf(room.x / required.x, room.y / required.y))
 
 
 func _heading(title: String, subtitle: String) -> void:
@@ -79,13 +100,13 @@ func pause(online: bool, circuit: String) -> void:
 		_crew = UI.column(4)
 		_column.add_child(_crew)
 		_room_changed()
-	var go := UI.button("Resume", resume.emit, "Primary")
+	var go := UI.symbol(UI.button("Resume", resume.emit, "Primary"), "play")
 	go.name = "Resume"
 	_column.add_child(go)
 	if not online:
-		_column.add_child(UI.button("Restart race", retry.emit))
-	_column.add_child(UI.button("Settings", options.emit, "Quiet"))
-	_column.add_child(UI.button("Back to room" if practice else ("Leave room" if online else "Quit race"), leave.emit, "Quiet"))
+		_column.add_child(UI.symbol(UI.button("Restart race", retry.emit), "replay", UI.PAPER))
+	_column.add_child(UI.symbol(UI.button("Settings", options.emit, "Quiet"), "settings"))
+	_column.add_child(UI.symbol(UI.button("Back to room" if practice else ("Leave room" if online else "Quit race"), leave.emit, "Quiet"), "exit"))
 	UI.focus(go)
 
 
@@ -159,9 +180,14 @@ func results(
 	_results_header(title, me, rows, observer or extras.get("split", false))
 	_tabs_row = UI.row(10)
 	_column.add_child(_tabs_row)
+	var finishers := rows.filter(func(row): return row.time_ms > 0)
+	var overview := UI.row(16)
+	overview.name = "Overview"
 	var board := Board.new()
 	board.display(rows)
-	_add_page("Standings", board)
+	overview.add_child(UI.expand(board))
+	_show_winner(overview, finishers, extras, record)
+	_add_page("Standings", overview)
 	var awards: Array = extras.get("awards", [])
 	if not awards.is_empty():
 		_add_page("Awards   %d" % awards.size(), Pages.awards(awards))
@@ -173,7 +199,7 @@ func results(
 		_add_page("Unlocked   %d" % unlocked.size(), Pages.unlocks(unlocked))
 	if extras.has("claims"):
 		var podium := Ceremony.new()
-		podium.populate(extras.claims, me.id)
+		podium.populate(extras.claims, me.id, finishers)
 		_add_page("Podium & bill", podium)
 	if extras.get("report", {}):
 		var report := preload("res://client/ui/friendship_report.gd").new()
@@ -187,12 +213,7 @@ func results(
 			replay_case.emit(at_ms, subject)
 		)
 		_add_page("Crash Court", court)
-	_highlight = UI.button("Highlights", _watch.bind(true), "", 46)
-	_highlight.name = "PlayHighlight"
-	_highlight.add_theme_font_size_override("font_size", 18)
-	_highlight.visible = extras.get("highlight", false)
-	_tabs_row.add_child(UI.expand(_highlight))
-	_tabs_row.visible = _pages.size() > 1 or _highlight.visible
+	_tabs_row.visible = _pages.size() > 1
 	if _tabs_row.get_child_count() >= 6:
 		_tabs_row.add_theme_constant_override("separation", 6)
 		for tab in _tabs_row.get_children():
@@ -200,10 +221,10 @@ func results(
 			if _tabs_row.get_child_count() >= 7:
 				tab.text = tab.text.replace("Grand Prix", "GP").replace("Podium & bill", "Podium").replace("Crash Court", "Court")
 				tab.add_theme_font_size_override("font_size", 15)
-	var height := maxf(300. if extras.has("claims") else 0., board.get_combined_minimum_size().y)
-	if _pages.size() > 1:
-		height = maxf(height, 85.0 * ceili(maxi(awards.size(), unlocked.size()) / 2.0))
-		height = minf(height, maxf(board.get_combined_minimum_size().y, 350))
+	# A stable footer keeps replay and rematch exactly under the same fingers.
+	var height := 340.
+	for page in _pages:
+		height = maxf(height, page.get_combined_minimum_size().y)
 	for page in _pages:
 		page.custom_minimum_size.y = height
 	_select(0)
@@ -227,7 +248,12 @@ func results(
 		again = "New series" if final else "Next race"
 	_rematch = UI.button("Back to room" if online else again, retry.emit, "Primary")
 	_rematch.name = "Retry"
+	_rematch.size_flags_stretch_ratio = 1.3
+	UI.symbol(_rematch, "flag")
 	_actions.add_child(UI.expand(_rematch))
+	UI.symbol(_replay, "replay")
+	UI.symbol(_save, "save")
+	UI.symbol(_exit, "exit" if online else "back")
 	_confirm = UI.row()
 	_confirm.hide()
 	_column.add_child(_confirm)
@@ -236,6 +262,36 @@ func results(
 	_confirm.add_child(UI.expand(_stay))
 	_confirm.add_child(UI.expand(UI.button("Leave", leave.emit, "Quiet")))
 	restore()
+
+
+func _show_winner(overview: HBoxContainer, finishers: Array, extras: Dictionary, record: bool) -> void:
+	var podium := UI.column(8)
+	podium.custom_minimum_size.x = 268
+	overview.add_child(podium)
+	var winner := VictoryStage.new()
+	winner.name = "Winner"
+	winner.compact = true
+	winner.celebrating = not finishers.is_empty() and finishers.front().mine
+	winner.title = "PERSONAL BEST" if record and winner.celebrating else "FIRST PLACE"
+	winner.rows = finishers.slice(0, 1)
+	winner.custom_minimum_size.y = 242
+	winner.size_flags_vertical = SIZE_EXPAND_FILL
+	podium.add_child(winner)
+	_highlight = UI.button("Highlights", _watch.bind(true), "", 78)
+	_highlight.name = "PlayHighlight"
+	_highlight.accessibility_name = "Watch race highlights"
+	_highlight.visible = extras.get("highlight", false)
+	podium.add_child(_highlight)
+	if _highlight.visible and extras.get("tape") and extras.get("highlights"):
+		_highlight.text = ""
+		var preview := Preview.new()
+		_highlight.add_child(preview)
+		preview.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		preview.offset_left = 3.
+		preview.offset_right = -3.
+		preview.offset_top = 3.
+		preview.offset_bottom = -3.
+		preview.populate(extras.tape, extras.highlights)
 
 
 func _results_header(title: String, me: Dictionary, rows: Array[Dictionary], neutral: bool) -> void:
@@ -252,12 +308,22 @@ func _results_header(title: String, me: Dictionary, rows: Array[Dictionary], neu
 			summary += "   ·   %d %s" % [me.recoveries, "recovery" if me.recoveries == 1 else "recoveries"]
 	if neutral and _online and GameSession.prediction.get("settled", false):
 		summary += "   ·   Prediction  %d pts" % GameSession.prediction.points
-	var heading := UI.row(14)
-	_column.add_child(heading)
-	var headline := UI.label(title, 34, true)
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 15, 0, 12))
+	_column.add_child(bar)
+	var heading := UI.row(13)
+	bar.add_child(heading)
+	var badge := TextureRect.new()
+	badge.texture = UI.icon("trophy" if me.finish_ms > 0 and me.place == 1 else "flag")
+	badge.custom_minimum_size.x = 35
+	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	badge.modulate = UI.HONEY
+	heading.add_child(badge)
+	var headline := UI.label(title, 29, true, UI.PAPER)
 	headline.name = "Headline"
 	heading.add_child(headline)
-	var details := UI.label(summary, 18, true, UI.SUBTLE)
+	var details := UI.label(summary, 17, true, UI.MINT)
 	details.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
 	details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -279,12 +345,15 @@ func _select(index: int) -> void:
 	_selected = index
 	for i in _pages.size():
 		_pages[i].visible = i == index
-		_tabs[i].theme_type_variation = &"Primary" if i == index else &"Quiet"
+		_tabs[i].theme_type_variation = &"" if i == index else &"Quiet"
 
 
 func _footer(extras: Dictionary, gp: bool, final: bool, finish_ms: int) -> void:
 	var foot := UI.row()
 	_column.add_child(foot)
+	var xp: Dictionary = extras.get("xp", {})
+	if xp.get("after", 0) > xp.get("before", 0):
+		foot.add_child(Pages.Experience.new(xp))
 	_hint = UI.label("", 16, true, UI.PURPLE)
 	_hint.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -393,14 +462,16 @@ func _ask_leave() -> void:
 	_actions.hide()
 	_tabs_row.hide()
 	_confirm.show()
+	_highlight.disabled = true
 	_stay.grab_focus()
 
 
 func stay() -> void:
 	if _results and _confirm.visible:
 		_confirm.hide()
+		_highlight.disabled = false
 		_actions.show()
-		_tabs_row.visible = _pages.size() > 1 or _highlight.visible
+		_tabs_row.visible = _pages.size() > 1
 		gamepad_default().grab_focus()
 	elif _results and _selected != 0:
 		_select(0)

@@ -10,7 +10,7 @@ const WINDOW := Color("84deff")
 var lesson := 0:
 	set(value):
 		lesson = value
-		_time = 0.0
+		_time = 1.1 if Profile.reduced_motion else 0.0
 		_layout_road()
 		queue_redraw()
 var _time := 0.0
@@ -20,6 +20,11 @@ var _car := UI.shape(BODY, 11, 3)
 var _glass := UI.shape(WINDOW, 8, 3)
 var _tyre := UI.shape(UI.INK, 4)
 var _badge := UI.shape(UI.INK, 12)
+
+
+func _ready() -> void:
+	clip_contents = true
+	set_process(not Profile.reduced_motion)
 
 
 func _process(delta: float) -> void:

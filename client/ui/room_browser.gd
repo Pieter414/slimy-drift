@@ -28,7 +28,7 @@ func _build() -> void:
 	heading.text = "Public rooms"
 	close_button.text = "Back"
 	var filters := UI.row(6)
-	_query.placeholder_text = "Region or route"
+	_query.placeholder_text = "Region, route or room code"
 	_query.accessibility_name = "Filter by region, track or room code"
 	_query.clear_button_enabled = true
 	_query.max_length = 32
@@ -46,8 +46,9 @@ func _build() -> void:
 	for ms in LATENCIES:
 		_latency.add_item("Any ping" if not ms else "≤ %d ms" % ms)
 	for control: OptionButton in [_mode, _event, _seats, _latency]:
-		control.custom_minimum_size = Vector2(132, 48)
+		control.custom_minimum_size = Vector2(145, 51)
 		control.fit_to_longest_item = false
+		control.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		control.clip_text = true
 		control.add_theme_font_size_override("font_size", 17)
 		control.get_popup().add_theme_font_size_override("font_size", 18)
@@ -57,14 +58,14 @@ func _build() -> void:
 	content.add_child(filters)
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
-	scroll.custom_minimum_size = Vector2(916, 311)
+	scroll.custom_minimum_size = Vector2(916, 345)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.add_child(UI.expand(_rows))
 	content.add_child(scroll)
 	var bar := UI.row()
 	var note := UI.label("Ping and region are shared by all rooms on this server.", 18, false, UI.SUBTLE)
 	bar.add_child(UI.expand(note))
-	_retry = UI.button("Refresh", _scan, "Primary", 53)
+	_retry = UI.symbol(UI.button("Refresh", _scan, "Primary", 53), "replay")
 	bar.add_child(_retry)
 	content.add_child(bar)
 	_scan()
@@ -133,7 +134,7 @@ func _render(packet: Dictionary, ping: int) -> void:
 	_packet = packet
 	_ping = ping
 	_filter()
-	if _rows.get_child_count() and _rows.get_child(0).get_child_count():
+	if _rows.get_child_count() and _rows.get_child(0) is HBoxContainer:
 		UI.focus(_rows.get_child(0).get_child(-1))
 
 
@@ -162,20 +163,45 @@ func _filter() -> void:
 		tip.custom_minimum_size.y = 288
 		_rows.add_child(tip)
 	for entry in entries:
-		var line := UI.row(12)
+		var line := UI.row(16)
+		if entry.track != "workshop":
+			var thumbnail := TextureRect.new()
+			thumbnail.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			thumbnail.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			thumbnail.texture = Data.preview(entry.track)
+			thumbnail.custom_minimum_size = Vector2(121, 72)
+			line.add_child(thumbnail)
+		else:
+			var custom := UI.centered(UI.label("Workshop", 17, true, UI.MINT))
+			custom.add_theme_stylebox_override("normal", UI.shape(UI.NIGHT, 12))
+			custom.custom_minimum_size = Vector2(121, 72)
+			line.add_child(custom)
 		var name_text := "Workshop circuit" if entry.track == "workshop" else str(Data.tracks[entry.track].name)
-		var info := UI.column(0)
+		var info := UI.column(1)
+		info.alignment = BoxContainer.ALIGNMENT_CENTER
 		var title := UI.label("%s   ·   %s" % [Events.title(entry.get("event", "")), name_text], 21, true)
 		title.clip_text = true
 		info.add_child(title)
-		var tags := "%s   ·   %d laps   ·   %d CPU   ·   %s" % [
-			Crew.mode_name(entry.mode), entry.laps, entry.bots, Rules.DAMAGE_LEVELS[Rules.damage_level(int(entry.mods))]]
+		var laps := "%d %s" % [entry.laps, "lap" if entry.laps == 1 else "laps"]
+		if Events.platform(entry.get("event", "")):
+			laps = "Timed"
+		var tags := "%s   ·   %s   ·   %d CPU   ·   %s" % [
+			Crew.mode_name(entry.mode), laps, entry.bots, Rules.DAMAGE_LEVELS[Rules.damage_level(int(entry.mods))]]
 		if entry.adaptive:
 			tags += "   ·   Adaptive"
-		info.add_child(UI.label(tags, 16, false, UI.SUBTLE))
+		var summary := UI.label(tags, 16, false, UI.SUBTLE)
+		summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		summary.tooltip_text = tags
+		info.add_child(summary)
 		line.add_child(UI.expand(info))
-		line.add_child(UI.label("%d / %d" % [entry.occupied, entry.capacity], 21, true, UI.PURPLE))
-		var pick := UI.button("Join " + entry.code, chosen.emit.bind(entry.code), "Quiet", 69)
+		var occupancy := UI.centered(UI.label("%d / %d" % [entry.occupied, entry.capacity], 20, true, UI.PURPLE))
+		occupancy.custom_minimum_size.x = 94
+		occupancy.add_theme_stylebox_override("normal", UI.shape(UI.SOFT, 12, 0, 9))
+		occupancy.size_flags_vertical = SIZE_SHRINK_CENTER
+		line.add_child(occupancy)
+		var pick := UI.symbol(UI.button("Join " + entry.code, chosen.emit.bind(entry.code), "", 56), "arrow", UI.PAPER)
+		pick.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pick.size_flags_vertical = SIZE_SHRINK_CENTER
 		pick.name = "Room_" + entry.code
 		pick.add_theme_font_size_override("font_size", 18)
 		line.add_child(pick)

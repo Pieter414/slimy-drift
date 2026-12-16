@@ -52,9 +52,17 @@ func add(cars: Array, roster: Dictionary, location: String) -> void:
 		entry.races += 1
 		entry.name = names[car.id]
 		entry.pair = pair
-		for field in ["contacts", "airtime_ms", "honks", "victims", "distance_m", "race_ms"]:
+		for field in ["contacts", "airtime_ms", "honks", "victims"]:
 			entry[field] += int(car.get(field, 0))
-		entry.speed = entry.distance_m * 3600.0 / maxi(1, entry.race_ms)
+		# Some replays store a finish time and distance without race ticks.
+		# Never count the distance of a run whose duration is unknown.
+		var elapsed := int(car.get("race_ms", 0))
+		if elapsed <= 0:
+			elapsed = car.finish_ms
+		if elapsed > 0 and car.has("distance_m"):
+			entry.distance_m += int(car.distance_m)
+			entry.race_ms += elapsed
+			entry.speed = entry.distance_m * 3600.0 / entry.race_ms
 		if car.finish_ms > 0:
 			entry.finishes += 1
 			entry.clean += int(car.get("hits", 0) == 0 and car.get("recoveries", 0) == 0)

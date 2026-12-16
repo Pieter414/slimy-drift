@@ -18,7 +18,7 @@ var _locked_name := ""
 
 func _ready() -> void:
 	theme = UI.STYLE
-	add_theme_stylebox_override("panel", UI.shape(Color(UI.INK, .95), 20, 0, 8))
+	add_theme_stylebox_override("panel", UI.shape(Color(UI.NIGHT, .96), 18, 0, 8))
 	set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
 	grow_vertical = GROW_DIRECTION_BEGIN
 	grow_horizontal = GROW_DIRECTION_BOTH
@@ -29,6 +29,7 @@ func _ready() -> void:
 	center.custom_minimum_size.x = 243
 	strip.add_child(center)
 	_name.clip_text = true
+	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	center.add_child(_title)
 	center.add_child(_name)
 	_right = _button(strip, "›", _cycle.bind(1), false)
@@ -98,6 +99,9 @@ func sync(frame: Dictionary, watch: Control, target: int, driver_name: String) -
 	_right.visible = _left.visible
 	_action.visible = _left.visible
 	_action.disabled = Time.get_ticks_msec() < _wait
+	var choice := "event" if _director else "stake"
+	_left.accessibility_name = "Previous " + choice
+	_right.accessibility_name = "Next " + choice
 	if _director:
 		var delay := maxi(0, ceili((data.ready - frame.tick) / 60.0))
 		_title.text = "Race Director   ·   %d pts" % data.points

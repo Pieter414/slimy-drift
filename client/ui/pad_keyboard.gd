@@ -10,6 +10,8 @@ var _keys: GridContainer
 var _lower := false
 var _value := ""
 var _masked := false
+var _count := UI.label("", 17, true, UI.MINT)
+var _extra := ""
 
 
 func open(field: LineEdit) -> void:
@@ -34,10 +36,23 @@ func open(field: LineEdit) -> void:
 		title = "Server host"
 	elif title.is_empty():
 		title = "Private key" if _masked else "Edit text"
-	column.add_child(UI.centered(UI.label(title, 30, true)))
-	_preview = UI.centered(UI.label("", 24, true, UI.PURPLE))
+	var head := UI.row(10)
+	var caption := UI.label(title, 27, true)
+	caption.clip_text = true
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	head.add_child(UI.expand(caption))
+	var clear := UI.symbol(UI.button("Clear", _clear, "Quiet", 44), "close")
+	head.add_child(clear)
+	column.add_child(head)
+	var display := PanelContainer.new()
+	display.add_theme_stylebox_override("panel", UI.shape(UI.NIGHT, 14, 0, 11))
+	column.add_child(display)
+	var line := UI.row()
+	display.add_child(line)
+	_preview = UI.label("", 24, true, UI.PAPER)
 	_preview.clip_text = true
-	column.add_child(_preview)
+	line.add_child(UI.expand(_preview))
+	line.add_child(_count)
 	_refresh()
 	_keys = GridContainer.new()
 	_keys.columns = 8
@@ -45,19 +60,20 @@ func open(field: LineEdit) -> void:
 	_keys.add_theme_constant_override("v_separation", 8)
 	column.add_child(_keys)
 	for letter in Protocol.CODE_ALPHABET if code else LETTERS:
-		var key := UI.button(letter, _type.bind(letter), "Quiet", 45)
-		key.custom_minimum_size.x = 45
+		var key := UI.button(letter, _type.bind(letter), "Quiet", 49)
+		key.custom_minimum_size.x = 65
 		_keys.add_child(key)
 	if not code:
 		var row := UI.row()
 		row.add_child(UI.expand(UI.button("Y   Case", _case, "Quiet", 46)))
-		var extra := "/" if field.name == "Server" else " "
-		row.add_child(UI.expand(UI.button("/" if extra == "/" else "Space", _type.bind(extra), "Quiet", 46)))
+		_extra = "/" if field.name == "Server" else " "
+		var shortcut_hint := "RB   /" if _extra == "/" else "RB   Space"
+		row.add_child(UI.expand(UI.button(shortcut_hint, _type.bind(_extra), "Quiet", 46)))
 		column.add_child(row)
 	var footer := UI.row()
 	footer.add_child(UI.expand(UI.button("B   Cancel", close, "Quiet", 51)))
 	footer.add_child(UI.expand(UI.button("X   Delete", _erase, "Quiet", 51)))
-	footer.add_child(UI.expand(UI.button("Done", _save, "Primary", 51)))
+	footer.add_child(UI.expand(UI.button("Start   Done", _save, "Primary", 51)))
 	column.add_child(footer)
 	_keys.get_child(0).grab_focus()
 
@@ -70,6 +86,9 @@ func shortcut(button: JoyButton) -> bool:
 	match button:
 		JOY_BUTTON_B: close()
 		JOY_BUTTON_X: _erase()
+		JOY_BUTTON_RIGHT_SHOULDER:
+			if _extra:
+				_type(_extra)
 		JOY_BUTTON_Y: _case()
 		JOY_BUTTON_START: _save()
 		_: return false
@@ -85,9 +104,15 @@ func _case() -> void:
 
 
 func _type(letter: String) -> void:
-	if _value.length() < _field.max_length:
+	if _field.max_length == 0 or _value.length() < _field.max_length:
 		_value += letter.to_lower() if _lower else letter
 		_refresh()
+
+
+func _clear() -> void:
+	_value = ""
+	_refresh()
+	_keys.get_child(0).grab_focus()
 
 
 func _erase() -> void:
@@ -99,6 +124,7 @@ func _refresh() -> void:
 	# A controller overlay is visible to everyone sharing the display.
 	var suffix := "•".repeat(mini(_value.length(), 22)) if _masked else _value.right(22)
 	_preview.text = ("…" if _value.length() > 22 else "") + suffix + "|"
+	_count.text = "%d / %d" % [_value.length(), _field.max_length] if _field.max_length > 0 else ""
 
 
 func _save() -> void:
