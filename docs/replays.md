@@ -1,12 +1,40 @@
 # Slimmy Drift replays
 
-Use **Replays** to review saved races. The player can seek, change cameras,
-switch drivers and adjust playback speed. See the [playback controls](play.md#save-and-share-a-replay)
-or [race Bean and Nia's recorded laps](sharing.md#try-the-trailer-lap).
-Choose **Studio** in the replay player to frame a photo, fly freely,
-plan a camera move or save a short clip.
-Late spectators can save a partial replay beginning at the first observed
-race sample. Free practice has no recording.
+From home, open **Studio → Replays** to watch a saved race or
+[race a friend’s ghost](sharing.md#try-the-trailer-lap). Choose
+**Studio → Track workshop** to [build a circuit](circuits.md#track-workshop).
+
+| Open Studio from home | Find a saved run in Race replays |
+| :---: | :---: |
+| [![Studio with Replays and Track workshop](media/studio-v09.jpg)](media/studio-v09.jpg) | [![A saved race selected in the replay library](media/library-v09.jpg)](media/library-v09.jpg) |
+
+## Watch a race
+
+On the [results screen](play.md#save-and-share-a-replay), choose
+**Watch replay** to open the player straight away.
+Use **Save replay** to keep a copy on this device. If you joined late,
+**Watch partial** starts with the first sample you received. Free practice
+has no recording.
+
+The library shows four races per page, newest first. Use the arrows or
+controller shoulder buttons to turn the page. Pick a circuit thumbnail
+by its UTC save or import time. The preview shows the duration, lap
+count, number of cars, event and modifiers. Choose **Watch replay**.
+
+- Drag the timeline to seek. Press **Space** to pause or resume. Use
+  **J / L** or **−5 s / +5 s** to skip five seconds in either direction.
+- Tap **1×** to cycle through 2×, 4×, quarter speed and half speed.
+  The camera button cycles through **Chase**, **Orbit** and **Drone**.
+- In a race with several drivers, switch cars with **‹ Car / Car ›**
+  or the controller shoulder buttons.
+- Press **Studio** in the player to [edit the camera](#replay-studio),
+  [inspect a hit](#inspect-a-hit) or [drive the approach again](#try-a-different-line).
+
+[Export a replay](sharing.md#save-and-share-a-race) to let a friend
+choose their own view. For a video they can play outside the game,
+[export a clip](#export-a-clip) on desktop.
+
+### What a replay contains
 
 The `.sdr` file travels independently of the room server. Sharing a file
 shares driver names, cosmetics, driving history and the UTC recording date.
@@ -18,11 +46,13 @@ race. Playback cannot change a result or earn career progress.
 
 ## Replay Studio
 
-Open a full replay from the library or a results board. **Studio** pauses
-the action and opens five tabs. The replay timeline stays available at the
-bottom. **Hide UI** clears the panels and **Show UI** brings them back.
-**Done** closes the editor while keeping the current view. Select the
-camera button beside playback speed to return to Chase.
+During playback, **Studio** pauses the action and opens five tabs.
+Use **Fly** to move freely, **Path** for a camera move, **Photo** for
+lighting, **Save** for framing and exports, or **Hits** to study a crash.
+The timeline stays at the bottom. **Hide UI** clears the panels and
+**Show UI** brings them back. **Done** closes the editor while keeping
+the current view. Select the camera button beside playback speed to
+return to Chase.
 
 | **Camera path** · Two saved poses | **Save** · Portrait framing |
 | :---: | :---: |
@@ -47,6 +77,7 @@ actual recording through network gaps and the final short interval.
 3. Add another key and select **Run path**. Playback moves between your
    poses and pauses on the last key.
 
+With **Path** open, yellow triangles below the timeline mark your keys.
 Use **‹ Key** and **Key ›** to revisit a pose. Adding a key at the same
 timestamp replaces it. Use **Delete key** to remove that pose. Up to 24
 keys stay in the current replay session. Save a video before you leave
@@ -58,13 +89,15 @@ to keep the move. Editing never rewrites the original recording.
 Adjust exposure with **EV −** and **EV +**. Cycle **Blur** to soften
 nearby and distant objects. Focus follows your selected car until you
 choose a manual distance with **Nearer** or **Farther**. Select the
-distance to switch back to automatic focus.
+distance to switch back to automatic focus. **Reset look** restores the
+original lighting, exposure, blur and focus.
 
 | **Photo** · Focus on one driver | **Saved image** · Controls hidden |
 | :---: | :---: |
 | [![Studio adding warm light and focus to the blue bajaj](media/studio-photo-v07.jpg)](media/studio-photo-v07.jpg) | [![Exported image of the race at Tidepool Bay](media/studio-export-v07.jpg)](media/studio-export-v07.jpg) |
 
-**Save photo** renders a clean PNG. The Web build requests a download.
+**Photo → Save photo** and **Save → Save PNG** both render a clean
+image without controls. The Web build requests a download.
 Native builds use the system file picker when available. If the device
 has no supported file picker, hide the controls and use a screenshot.
 
@@ -143,8 +176,9 @@ less of the scene at the sides than the resulting file.
 - Video exports use **Motion JPEG AVI** at **24 fps**. They contain
   the rendered world without controls, name tags or overlays.
   The desktop writer streams to a temporary file beside the destination
-  and caps each video at 30 seconds and 256 MiB. Canceling removes the
-  unfinished copy. A shorter clip uses less storage.
+  and caps each video at 30 seconds and 256 MiB. Watch the progress bar
+  during export or press **Cancel** to remove the unfinished copy.
+  A shorter clip uses less storage.
 
 ## Capture and highlights
 

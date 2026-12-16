@@ -3,8 +3,8 @@
 <a id="slimmy-drift-multiplayer-protocol-v7"></a>
 <a id="slimmy-drift-multiplayer-protocol-v6"></a>
 
-Slimmy Drift 0.8.0 uses **protocol 8**. Use the same build on every device
-and the server. Earlier protocol versions receive `version_mismatch`.
+Slimmy Drift 0.9.0 and 0.8.0 both use **protocol 8**. The new interface
+keeps the same room messages, physics, roster and crew permissions. Earlier protocol versions receive `version_mismatch`.
 Each human seat has its own WebSocket. The Go server owns membership,
 inputs, simulation time, collisions, progression, scores and results.
 The host chooses the rules and starts each race. A host change leaves

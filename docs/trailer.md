@@ -1,16 +1,16 @@
 # Watch Slimmy Drift
 
-**[Play Trust Issues](#trust-issues)** · [Watch from the beginning](../README.md#full-trailer) ·
+**[Play Glow Up](#glow-up)** · [Watch from the beginning](../README.md#full-trailer) ·
 [Get the game](../README.md#start-playing)
 
-Turn on the sound to hear every engine and horn. Watch the six new
-clips here on GitHub or download one continuous film. The **18m 38s**
-edition keeps all 208 previous chapters in order and adds 105 more.
+Turn on the sound for four short films you can play here. The full
+**21m 37s** edition keeps all 313 earlier chapters and adds 54 more.
 
-[Download Trust Issues (900p MP4, 278 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Trust-Issues-v0.8.0.mp4) ·
-[Download all 313 chapters (900p MP4, 1.22 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Trailer-v0.8.0.mp4) ·
-[Media checksums](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/MEDIA-SHA256SUMS.txt)
+[Download Glow Up (900p MP4, 106 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Glow-Up-v0.9.0.mp4) ·
+[Download all 367 chapters (900p MP4, 1.33 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Trailer-v0.9.0.mp4) ·
+[Media checksums](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/MEDIA-SHA256SUMS.txt)
 
+[Trust Issues](#trust-issues) ·
 [Wrong Way!](#wrong-way) ·
 [No Insurance](#no-insurance) ·
 [Friendship Destroyer](#friendship-destroyer) ·
@@ -19,6 +19,92 @@ edition keeps all 208 previous chapters in order and adds 105 more.
 [Crews and garage](#crews-and-garage) ·
 [Platforms and controls](#platforms-and-controls) ·
 [Race guide](#race-guide)
+
+## Glow Up
+
+**2m 58s · v0.9.0**. Try a new car on yesterday’s grid. Spot the next
+jump in the flyover. Leave a little space for that bus in the mirror.
+
+### First lap
+
+**1 · 41 seconds.** A slime bails out over Tidepool Bay. Choose a ride,
+take the first corner on Sakura Ridge and compare notes at the podium.
+
+https://github.com/user-attachments/assets/e552be5f-ab6c-454b-b454-ffce8ff8a155
+
+[Set up a race](play.md#solo-race) · [Read the dashboard](play.md#read-the-dashboard)
+
+### Garage and grid
+
+**2 · 46 seconds.** Try a hat and a different car. Filter favorites,
+compare two engines, listen to a route’s music and see what each rule
+does before you commit.
+
+https://github.com/user-attachments/assets/586725b4-9192-4e7f-8f84-805b415b3992
+
+[Compare two cars](garage.md#compare-two-cars) · [Pick a circuit](circuits.md#choose-a-circuit)
+
+### Crew night
+
+**3 · 45 seconds.** Scan the code, check each driver’s ping and see how
+three friends split one car. Agree on a route. Settle the repair bill.
+
+https://github.com/user-attachments/assets/9e029407-9c74-49b4-8146-485243ed638a
+
+[Host a room](play.md#host-a-room) · [Split the controls](play.md#share-a-car) · [See the results](play.md#read-the-results)
+
+### Cockpit and Studio
+
+**4 · 46 seconds.** Choose which instruments stay on screen. Try
+the mobile wheel, find Reduced motion and follow Sari around the
+night market in the replay editor.
+
+https://github.com/user-attachments/assets/70c3a56f-1ca2-4aeb-801a-756323e689d4
+
+[Try the controls](controls.md) · [Open a recording](sharing.md) ·
+[Edit a clip](replays.md#replay-studio)
+
+### Glow Up chapter times
+
+| Scene | In Glow Up | In the complete film |
+| --- | ---: | ---: |
+| Slime on the loose | 0:00 | 18:38 |
+| Slimmy Drift • Glow Up | 0:02 | 18:40 |
+| Pick your ride | 0:05 | 18:43 |
+| 40 circuits, 80 routes | 0:12 | 18:50 |
+| Sakura Ridge • Lights out | 0:18 | 18:56 |
+| Six hands. One wheel. | 0:26 | 19:05 |
+| See you on the podium | 0:34 | 19:12 |
+| Quick Race | 0:40 | 19:18 |
+| Dress for impact | 0:43 | 19:21 |
+| Pin a car for comparison | 0:51 | 19:29 |
+| Set up a solo race | 0:55 | 19:33 |
+| Preview the circuit | 1:02 | 19:41 |
+| 22 events | 1:10 | 19:48 |
+| 40 modifiers | 1:14 | 19:52 |
+| Stuck on a rule? | 1:18 | 19:56 |
+| Behind the grid • Loading | 1:22 | 20:00 |
+| Invite your friends | 1:26 | 20:05 |
+| Up to 20 players | 1:33 | 20:12 |
+| Split the controls | 1:37 | 20:16 |
+| Pick the next circuit | 1:49 | 20:28 |
+| Over the line | 1:59 | 20:37 |
+| Still friends? | 2:09 | 20:47 |
+| How to play | 2:12 | 20:50 |
+| Try each HUD in Settings | 2:15 | 20:53 |
+| Thumbstick | 2:28 | 21:07 |
+| A steadier camera | 2:34 | 21:13 |
+| Studio | 2:37 | 21:16 |
+| Track workshop | 2:40 | 21:19 |
+| Race replays | 2:43 | 21:22 |
+| Edit a highlight | 2:50 | 21:29 |
+| Slimmy Drift • See you on the ice | 2:55 | 21:33 |
+
+The game footage uses the 0.9.0 interface, scripted driving and a saved
+Pasar Malam race. Room codes, connection readings, unlocks and career
+progress are staged examples. The impact and falling bridge shots come
+from the earlier stunt reel. Titles, music and effects were mixed for
+the trailer.
 
 ## Trust Issues
 

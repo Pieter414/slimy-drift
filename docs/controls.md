@@ -1,10 +1,61 @@
 # Tune your controls
 
-See the [driving defaults](play.md#controls) and [split-screen keyboard layouts](play.md#local-play). A gamepad can drive a car on any supported platform that recognizes it. Phones and tablets keep one player per screen, even with a keyboard or controller connected.
+[Driving defaults](play.md#controls) · [Local keyboard seats](play.md#local-play) · [Gamepad](#gamepad) · [Touch](#touch) · [Dashboard](play.md#read-the-dashboard)
+
+Choose **Settings** from home. For a quick first adjustment, start with
+the problem you're trying to solve.
+
+| What happens | Where to look |
+| --- | --- |
+| My car turns or creeps with my hands off the pad | **Controls → Controller setup → Calibration**. Check the live meters and [adjust the deadzones](#calibration). |
+| Full steering takes too much thumb travel | **Driving → Steering**. Raise the sensitivity a little and try the same corner again. |
+| My phone buttons sit too close to the edge | **Mobile → Edge spacing**. Increase it, then use **Edit & try controls** to fine-tune individual buttons. |
+| I want less movement or clearer colors | **Accessibility → Reduced motion** steadies the camera. Try the **Color assist** samples to find a readable palette. |
+| I want fewer gauges or more driving data | **Race HUD → HUD preset**. Preview **Minimal**, **Standard** or **Detailed**. |
+
+## Menus and text entry
+
+Use the sidebar in Settings, **Page Up / Page Down** on a keyboard or
+**LB / RB** on a pad. Touch players can swipe sideways across a label to
+change pages or scroll vertically. Each page remembers its scroll position
+while Settings stays open. Choose **?** for help with an option.
+
+| Menu action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Move between items | Arrows | D-pad or left stick |
+| Select | Enter or Space | A |
+| Go back | Esc | B |
+| Cycle cars, gallery pages or settings tabs | Page Up / Page Down | LB / RB |
+
+To enter text with a controller, highlight the field and press **A**.
+Use the D-pad or stick to select a character and **A** to type it.
+**X** deletes one character and **Clear** empties the field. **Y**
+switches case and **RB** inserts a space, or a slash in the server field.
+The room-code keyboard offers only valid characters. **Start** keeps the
+entry and **B** cancels it. After entering a code, choose **Join**.
+
+### Keyboard
+
+In **Settings → Controls**, scroll to **Keyboard**. Select the key beside
+an action and press its replacement. A key already in use swaps jobs.
+**Esc** cancels the change. The arrow keys always drive, and the
+[split-screen keyboard seats](play.md#local-play) keep their fixed layouts.
+
+**Reset keyboard** asks before restoring all keyboard bindings. If a
+reset or swap moves your talk key, check **Audio → Proximity chat** and
+choose **Hold to talk** again when you're ready. **Reset page** on
+Controls restores only the stick deadzone and gamepad vibration.
 
 ## Gamepad
 
-Open **Settings → Controls → Controller setup**. Choose the controller above the diagram. Press a button to wake a connected controller, especially in a browser. The diagram uses standard A/B/X/Y positions. Your pad may have different names printed on those buttons.
+A gamepad works on any supported platform that recognizes it. Press a
+button to wake a connected pad, especially in a browser. Phones and
+tablets keep one player per screen, even with a keyboard or controller.
+
+Open **Settings → Controls → Controller setup**. Choose the controller
+above the diagram. **LB / RB** switches between **Driving buttons** and
+**Calibration**. The diagram uses standard A/B/X/Y positions. Your
+controller may have different labels.
 
 ![Controller setup with the driving actions and live meters for steering, LT and RT](media/controller-v08.png)
 
@@ -28,7 +79,11 @@ Open **Settings → Controls → Controller setup**. Choose the controller above
 
 **Button pedals** is a one-tap starting layout. **Reset buttons** brings back the standard assignments. You can use A, X, Y, LB, RB, LT, RT, L3, R3, D-pad left, right or down, and any rear paddles the device reports as P1–P4. Triggers give proportional input for gas, brake and steering. For a one-press action such as the horn, release the trigger between presses.
 
-The left stick always steers. Navigation stays familiar even after remapping. **A** selects in menus, **B** goes back, **Start** pauses and the bumpers switch tabs. The right stick and Back button support crew calls. D-pad up stays reserved for push to talk online. Remapping never grants a teammate's driving actions.
+The left stick always steers. **Start** opens the race menu. The right
+stick and **Back / Select** handle [crew calls](play.md#share-a-car) and
+[reactions](play.md#react-to-other-cars). D-pad up stays reserved for
+[push to talk](play.md#talk-to-nearby-drivers) online. Menu controls
+stay fixed. Remapping preserves each teammate’s assigned driving actions.
 
 ### Calibration
 
@@ -45,7 +100,15 @@ The deadzones apply to every local pad. Travel is measured separately per contro
 
 ## Touch
 
-In **Settings → Mobile**, choose a steering style and adjust **Edge spacing** first. The status below the preview shows the platform, whether race touch is active, the number of pads, the logical canvas size and its safe margins. The canvas is measured in game layout units. The left and right margins match so a screen cutout stays clear in either landscape direction.
+Hold your device in landscape. Under **Settings → Mobile**, start with
+**Touch controls → Auto** for a detected touchscreen or **On** to show
+the buttons in races. Use **Off** if you drive with a gamepad and want
+the buttons hidden. Choose a **Layout**, then adjust **Edge spacing**.
+The preview shows how the controls fit around the dashboard.
+
+The status below the preview shows your platform, whether race touch is
+active, connected pads and the canvas size in game layout units. Matching
+side margins leave room for a cutout in either landscape direction.
 
 | Steering style | Try this |
 | --- | --- |
@@ -55,16 +118,65 @@ In **Settings → Mobile**, choose a steering style and adjust **Edge spacing** 
 | Slide | Drag sideways. Distance from center sets steering strength. |
 | Gyro | Lower one edge of the phone to turn. Use the slider for a quick override or if motion access is unavailable. |
 
-**Edit & try controls** opens a separate layout for each steering style. Drag a control into either thumb area, step it with the arrows or resize it from 70% to 140%. **Swap sides** moves both groups and keeps the steering arrows in reading order. If the dashboard leaves less room on one side, the editor tries to fit the controls and tells you if it shrank any. A layout that will not fit leaves your previous arrangement in place.
+Press **Drift** or hold the open road between the controls. The buttons
+light up on contact. The pedal bars show how much gas or brake you're
+applying, including when you move the joystick. Shared crews see the
+driving controls for their current job. Everyone can honk.
+
+![Mobile controls and dashboard in landscape](media/touch-v09.jpg)
+
+### Fit and test the layout
+
+**Edit & try controls** opens a separate layout for each steering style.
+Drag a control into either thumb area, nudge it with the arrows or resize
+it from 70% to 140%. **Swap sides** moves both groups and keeps the
+steering arrows in reading order. If the dashboard leaves less room on one
+side, the editor tries to fit the controls and tells you if it shrank any.
+A layout that will not fit leaves your previous arrangement in place.
 
 **Undo** and **Redo** keep 32 edits during this visit. A drag counts once. **Reset control** restores the selected button when its original space is free. **Reset layout** starts this steering style over. Both resets can be undone.
 
-![The touch trial showing full gas, partial steering, manual second gear and a held drift](media/touch-trial-v08.png)
+Choose **Try controls** to check the draft. Hold gas, turn and press
+Drift together. Tap Horn and Recover to check their feedback. The test
+uses the same inputs as a race, works even when race touch is off and
+keeps inputs on this device. **Back to edit** returns to the layout.
+**Save** keeps it and **Cancel** discards changes.
 
-Choose **Try controls** to check the draft before saving. Hold gas, turn and press Drift together. In Manual, swipe up or down while holding gas to shift, returning your thumb between shifts. The model responds to the same touch inputs as a race. You can also tap Horn and Recover for visual feedback. No lap starts and no input goes to a room. Gyro centering in this test expires when you leave it.
+For manual gears, set **Settings → Driving → Transmission → Manual**.
+Swipe up or down while holding the gas pedal. Return your thumb to the
+starting point between shifts. In a shared car the teammate on gas
+usually shifts. In [Remote Mechanic](play.md#crew-challenges), helpers
+shift for the driver.
 
-Use **Back to edit** to adjust the layout. **Save** keeps it and **Cancel** discards changes. The trial works even when race touch is off. If the buttons disappear in a race, set **Touch controls** to **On**, or use **Auto** on a detected touchscreen. Shared crews see only the controls for their current role, plus shared actions such as the horn.
+### Gyro
+
+Choose **Mobile → Layout → Gyro**. Hold your phone comfortably in
+landscape, tap **Center gyro** and tilt left and right while watching
+the preview. In a browser, choose **Enable gyro** and allow motion
+access if prompted. The horizontal slider can override tilt and keeps
+steering available if your device has no motion signal.
+
+**Full turn** sets how far to tilt for maximum steering. Start with 28°
+and adjust between 12° and 50°. A higher value makes a small tilt gentler.
+Motion readings stay on the device. Centering during **Try controls**
+lasts only for that test.
+
+### Vibration
+
+On a phone or tablet use **Mobile → Impact vibration** for short pulses
+on hits and landings. Set **Controls → Gamepad vibration** separately
+for a connected controller. Pads can also respond to slides and rough
+shoulders. Each split-screen pad follows its own car. Set a slider to
+zero to mute that device's feedback. Support varies by device and browser.
 
 ## Verification
 
-The automated checks cover [controller bindings, calibration, focus changes and local seats](../tests/gamepad.gd), [layout history, live trials and dashboard clearance](../tests/touch_editor.gd), [multi-touch and tilt](../tests/touch.gd), [Web motion](../tests/web_motion.mjs) and [save validation](../tests/archive.gd). Real-device checks should include trigger travel and vibration on the target controller, both landscape orientations on a phone, a blocked motion permission and a disconnect during a race.
+Automated checks cover [controller bindings and calibration](../tests/gamepad.gd),
+[settings navigation, dashboard presets and reset behavior](../tests/dashboard.gd),
+[layout history and live trials](../tests/touch_editor.gd),
+[multi-touch and tilt](../tests/touch.gd), [Web motion](../tests/web_motion.mjs)
+and [save validation](../tests/archive.gd).
+
+For real-device checks, test trigger travel and vibration on the target
+controller, both landscape orientations on a phone, a blocked motion
+permission and a disconnect during a race.

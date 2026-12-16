@@ -2,13 +2,21 @@
 
 The game runs on one Go process with a WebSocket at `/ws`. A single HTTPS
 site serves the browser files and proxies that path and the `/api/sync` and `/api/social` APIs. Native players type
-the same hostname in **Play online**. No hostname is selected in this repo.
+the same hostname in **Multiplayer**. No hostname is selected in this repo.
 The examples below are a runbook for a future deployment. GitHub Actions
 and the local test commands do not connect to a VPS.
 
-## Upgrade to 0.8.0
+<a id="upgrade-to-080"></a>
 
-Use [**protocol 8**](protocol.md) on the server and every racing client. Mixed versions can
+## Upgrade to 0.9.0
+
+The visual update keeps the 0.8.0 protocol, server and race data.
+Quick Race, favorites and dashboard presets live on each device.
+Existing room hosts on protocol 8 can keep the server running during a
+client update. For a new installation, use the matching release bundle.
+
+
+Use [**protocol 8**](protocol.md) on the server and every racing client. Different protocol versions can
 fail with `version_mismatch` or `invalid_message` if an older server receives
 new fields. Plan the switch between events. Restarting the server discards
 all rooms, reservations and Grand Prix standings. Keep the previous server

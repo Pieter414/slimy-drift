@@ -1,18 +1,75 @@
 # Circuit guide
 
-[Twelve master circuits](#twelve-master-circuits) · [Ten expert circuits](#ten-expert-circuits) · [Racing both ways](#racing-both-ways) · [Compare all 40](#compare-the-routes) · [Build a track](#track-workshop) · [Soundtrack](#music-and-scenery)
-
-[![An 18-second tour from Puncak Panic to Slime’s Digestive System](media/circuits-v08.webp)](media/circuits-v08.webp)
-
-Watch the [twelve new circuits with sound](trailer.md#twelve-master-circuits) or
-[fly over the original 18 circuits](#watch-the-circuit-tour).
+[Choose a circuit](#choose-a-circuit) · [Twelve master circuits](#twelve-master-circuits) · [Ten expert circuits](#ten-expert-circuits) · [Racing both ways](#racing-both-ways) · [Compare all 40](#compare-the-routes) · [Build a track](#track-workshop) · [Soundtrack](#music-and-scenery)
 
 **First time on ice?** Learn to catch a slide on the wide turns of
 Tidepool Bay. For a bumper fight, try Bali Breakers and its 17 turns
 sharper than a right angle. For a game of chicken with a train, bring
 a friend to Swiss Cheese.
 
+## Choose a circuit
+
+Open **Race → Browse circuits** or tap the circuit photo. The **Circuit
+gallery** has thumbnails of all 40 built-in tracks and your saved Workshop
+layouts. For **Last Car Standing** and **Hide and Seek**, choose **Browse
+scenery**. Those events take place on a platform above the selected circuit.
+
+[![Circuit thumbnails and the selected route with distance, elevation, jumps and hazards](media/circuits-v09.jpg)](media/circuits-v09.jpg)
+
+- Search by name, scenery or difficulty. Try **harbor** or **expert**.
+  The arrows beside **All circuits** filter by difficulty, **With hazards**
+  or **Workshop**. **Beginner** has up to three jumps. **Sport**, **Hard**,
+  **Expert** and **Master** step up to four, five, six and seven jumps.
+- Use the arrows beside **Tour order** to sort by name, distance, jumps,
+  elevation or hazards. **Distance** covers one lap. **Elevation** measures
+  the difference between the highest and lowest points on the road,
+  including ramp lips.
+- Swipe across the cards, use the mouse wheel or press a shoulder button
+  to turn the page. Tap the star beside a name to save a local favorite.
+  **Favorites** shows your picks. Room votes and Community ratings stay
+  separate. If no cards match your filters, press **Show all** to reset
+  the search.
+
+### Scout the road
+
+Follow the yellow dot around the route. Mint dots mark checkpoint rings,
+yellow triangles mark jumps and coral diamonds mark hazards. On built-in
+tracks, add a second car to activate those hazards. Workshop obstacles
+can move even when you drive alone.
+
+**Flyover** shows the scenery, road and starting grid in 3D. Use
+**End view** to return to the photo. For Workshop tracks the thumbnail
+shows the chosen theme and the flyover shows the road you drew.
+**Settings → Accessibility → Reduced motion** stops the moving dot.
+You can still play a flyover.
+
+**Music** plays a sample and displays the song title. Press **Stop** to
+see your **Time trial best** for the selected lap count again. Reverse
+races have no lap records. Platform events show their time limit instead.
+The book icon opens a guide to the selected circuit or the Workshop.
+
+Switch **Forward** to **Reverse** to preview the opposite direction, then
+press **Select circuit**. **Back** keeps the current race setup. If any
+round requires a forward grid, the direction stays locked.
+
+### Choose with friends
+
+Everyone in a room can open the circuit photo. The host sets the course.
+To suggest one, open **Vote for map** (shown as **Map votes** after the
+first vote), then **Preview circuits → Vote for circuit**. The host can
+apply the result with **Use winning circuit**.
+
+In **Plan GP**, select a round and press the circuit name below the photo.
+Choose **Use for this round**. Finish with **Use schedule** to keep the
+lineup. Set the direction for the entire series in **Race rules**. Ballots
+and individual Grand Prix rounds use built-in circuits.
+
 ## Twelve master circuits
+
+[![An 18-second tour from Puncak Panic to Slime’s Digestive System](media/circuits-v08.webp)](media/circuits-v08.webp)
+
+Watch the [twelve new circuits with sound](trailer.md#twelve-master-circuits) or
+[fly over the original 18 circuits](#watch-the-circuit-tour).
 
 Each lap covers about 2.7 km, with **seven jumps, two narrow shortcuts,
 six timed hazards and at least 25 turns sharper than 90°**. Learn the route
@@ -123,8 +180,8 @@ Watch the first 18 circuits with their songs below. Jump to
 
 https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
-[Download the full 40-circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Circuit-Tour-v0.8.0.mp4) ·
-[Download the 40-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Soundtrack-v0.8.0.m4a)
+[Download the full 40-circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Circuit-Tour-v0.9.0.mp4) ·
+[Download the 40-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Soundtrack-v0.9.0.m4a)
 · [Player guide](play.md)
 
 | **1:02 · Aurora Fjord** | **1:08 · Caldera Run** |
@@ -140,9 +197,11 @@ https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
 ## Compare the routes
 
-Open **Race rules → Reverse Circuit** for a second version of each
-circuit. All 40 have ramps facing the new direction of travel, landing
-zones and checkpoints in the new order. A jump warning shows the speed
+Try **Race → Browse circuits** and switch **Forward** to **Reverse**.
+You can also open the current setup under **Rules**, enable **Reverse
+Circuit** on the **Classic** page and press **Apply rules**. All 40 routes
+have ramps facing the new direction of travel, landing zones and
+checkpoints in the new order. A jump warning shows the speed
 needed for your current car. Brake before the bend and start building
 speed again before the climb.
 
@@ -205,7 +264,7 @@ early you brake and who shoves you off the road.
 
 ## Track workshop
 
-Open **Track workshop → Examples** to start with a working layout.
+Open **Studio → Track workshop → Examples** to start with a working layout.
 **Storm train** combines a tunnel, a jump, crossing traffic and a train.
 Choose **3D preview** to fly around the whole route. **Next spot** moves
 to the next bridge, crossing, tunnel, obstacle or landmark. Use **Grid**
@@ -274,26 +333,28 @@ before you can share that new version.
 
 [![Community circuits with a weekly pick, author search, favorites, ratings and a route preview](media/community-v08.png)](media/community-v08.png)
 
-Open **Share → Community circuits** to see this server’s weekly pick.
-Search by track or author, browse top ratings and inspect any layout in
-3D. **Add & open** saves a local copy. You can browse without an account.
-Sign in under **Play online → Friends** on that server to save favorites,
-rate other drivers’ circuits or publish a verified layout under a public
-name. Changing your score replaces the previous vote.
+Open **Studio → Track workshop → Share → Community circuits** to see this
+server’s weekly pick. Search by track or author, browse top ratings and
+inspect any layout in 3D. **Add & open** saves a local copy. You can browse
+without an account.
+
+Sign in under **Multiplayer → Friends & clubs** on that server to save
+Community favorites, rate other drivers’ circuits or publish a verified
+layout under a public name. Changing your score replaces the previous vote.
 
 Before listing a circuit, the server checks both directions with an expert
 bot. If the bot gets stuck, ease the approach to the jump or give it more
 room to dodge a moving obstacle. **Mine → Withdraw** removes a public
 listing. Copies already downloaded stay playable.
 
-Saved tracks follow the built-in circuits in solo, local play and the
-room host’s track picker. The host shares the selected layout automatically.
-Votes, random draws and planned Grand Prix rounds use built-in tracks.
+Use the **Workshop** filter in the circuit gallery to find saved tracks in
+solo, local play or a room you host. Choosing a layout shares it with the
+room automatically. Random draws use built-in tracks.
 
 ### Drive the trailer circuit
 
-Open **Track workshop → Share**, paste this code and choose **Import
-circuit**. It's the 830 m canyon loop with one jump shown in the
+Open **Studio → Track workshop → Share**, paste this code and choose
+**Import circuit**. It's the 830 m canyon loop with one jump shown in the
 [No Insurance trailer](trailer.md#no-insurance).
 
 ```text
@@ -304,9 +365,11 @@ SD6050604040404040447220e5a13126e30586e581458620f455a0c2a
 
 ## Music and scenery
 
-Each built-in circuit has its own original stereo loop. The flyover shows the
-song title when music is enabled. Listen to the full tracks below or use
-the [composer](../tools/compose.py) to regenerate them.
+Each built-in circuit has its own original stereo loop. Choose **Music** in
+the [circuit gallery](#choose-a-circuit) to preview it. Workshop tracks use
+the song for their scenery. The race intro shows the title when music is on.
+Listen to the full tracks below or use the [composer](../tools/compose.py)
+to regenerate them.
 
 | Circuit | Song | Listen for |
 | --- | --- | --- |

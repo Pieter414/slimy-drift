@@ -1,49 +1,60 @@
 # Playing Slimmy Drift
 
-[Overview](../README.md) · [Solo](#solo-race) · [Events](#choose-an-event) · [Local play](#local-play) · [Online](#host-a-room) · [Blind crews](#blind-pairs-and-trios) · [Voice](#talk-to-nearby-drivers) · [Controls](#controls) · [Replays](#save-and-share-a-replay) · [Cloud](#cloud-saves-and-friends)
+[Overview](../README.md) · [First race](#solo-race) · [Events](#choose-an-event) · [Local play](#local-play) · [Online](#host-a-room) · [Blind crews](#blind-pairs-and-trios) · [Voice](#talk-to-nearby-drivers) · [HUD](#read-the-dashboard) · [Controls](#controls) · [Settings](#tune-the-view-and-sound) · [Studio](#save-and-share-a-replay) · [Saves](#move-your-save)
 
 ## Start playing
 
 **[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)**
-and open **Assets** for your platform. This guide covers **0.8.0** in the
-source tree. If your download is an earlier version, use the guide at its
-tag. To play online, everyone needs the same release and a matching server.
-Solo works offline on every platform. Local multiplayer needs a desktop.
+and open **Assets** for your platform. This guide covers **v0.9.0**.
+For an older download, open the guide at its release tag. Solo works
+offline on every platform. Local multiplayer needs a desktop. For
+online play, choose the same release and room server as your friends.
 
 | Platform | Get on the grid |
 | --- | --- |
 | Windows | Extract the entire ZIP. Run `SlimmyDrift.exe` with `SlimmyDrift.pck` beside it. |
 | Linux | Extract the archive and launch `SlimmyDrift.x86_64` alongside its PCK. If needed, run `chmod +x SlimmyDrift.x86_64`. |
 | macOS | Extract the universal app. The release build is unsigned. |
-| Android | Install the APK for your release. [Back up your profile](#move-your-save) and export any replays before replacing an older installation. |
+| Android | Install the official APK. If you already have the v0.8.0 release, accept the update without uninstalling. |
 | Web | Serve the extracted Web folder over HTTP locally or HTTPS online. See [Browser preview](#browser-preview). |
 | iOS | Open your group's Web version in a browser or [export and sign a native build](builds.md#ios) on a Mac with Xcode. |
 
-The official v0.8.0 APK introduces [release signing](builds.md#android).
-If you have a previous debug version, make a [profile backup](#move-your-save)
-and save individual replays **outside the app** before uninstalling. Removing
-the app erases local progress, including personal-best ghosts. Install the
-new APK and import your backup. Future updates signed with the same key
-can install over it. Profile backups start with v0.6.0. On v0.5.0, export
-any replays you want to keep before uninstalling.
+**Upgrading Android from the official v0.8.0 release?** Install the
+official v0.9.0 APK over it. Both use the same app ID and
+[release key](builds.md#android), so Android can update in place and
+keep local progress. For an extra copy, open **Settings → Saves → Files**
+in v0.8.0 and export your profile. In v0.9.0, look under
+**Settings → Account & saves → Files**.
 
-To play from
-source, open `project.godot` in Godot 4.7.2 and press **F5**. A fresh
-checkout can generate scenery on demand.
+**Coming from a debug build or an APK signed with a different key?**
+Before uninstalling, [back up your profile](#move-your-save) and
+[export individual replays](#save-and-share-a-replay) **outside the app**.
+Uninstalling erases local data, including best-time ghosts. Install the
+official APK, then import your backup. Profile backups start with v0.6.0.
+On v0.5.0, export any replays you want to keep.
 
-| Android home | Touch tutorial |
-| :---: | :---: |
-| [![Solo race and Play online on a landscape phone](media/android-startscreen-v08.png)](media/android-startscreen-v08.png) | [![The tutorial shows which buttons to press](media/android-tutorial-v08.png)](media/android-tutorial-v08.png) |
+To play from source, open `project.godot` in Godot 4.7.2 and press **F5**.
+A fresh checkout can generate scenery on demand.
+
+### Find your way
+
+![Home screen showing the current car and the Quick Race shortcut](media/home-v09.jpg)
+
+| I want to… | Start here |
+| --- | --- |
+| Race with the car on screen | **Quick Race** starts your [last compatible solo setup](#solo-race). |
+| Choose a circuit, rivals or rules | **Race** opens solo setup. On desktop you can also choose [Local play](#local-play) here. |
+| Join friends | **Multiplayer** opens [room setup](#host-a-room). **Friends** goes directly to [friends, parties and clubs](#friends-clubs-and-chat). |
+| Change car or check progress | **Garage** opens your collection. Your driver card at the top opens **Career**. |
+| Change the camera, controls or dashboard | **Settings** has [eight pages](#tune-the-view-and-sound). |
+| Watch a race or build a track | **Studio** opens [Replays](#save-and-share-a-replay) and [Track workshop](circuits.md#track-workshop). |
 
 The three first-launch lessons cover steering, jumps and the race HUD.
-Skip them or open **How to play** from the home screen anytime.
-Use **Field guide · Events & rules** for a specific question. Search for
-an event, control or setting, then open its card to see what changes,
-how to use it and related choices. Press **F1** in setup for help.
+Skip them or reopen **How to play** from home. For a specific question,
+open **Field guide**, search for an event, control or setting and choose
+its card. Look for **?** beside an option or press **F1** during setup.
 
-| First race preview | Search for an event |
-| :---: | :---: |
-| [![A Field guide card shows the first glowing ring](media/android-fieldguide-v08.png)](media/android-fieldguide-v08.png) | [![Searching for boss finds the Boss Race guide](media/guide-search-v08.png)](media/guide-search-v08.png) |
+![Field guide with a preview and tips for the selected topic](media/guide-v09.jpg)
 
 ### Get updates
 
@@ -51,34 +62,33 @@ Release builds check GitHub for a newer stable release at launch. A notice
 waits for the home screen. **Update via GitHub** opens the release page,
 where you choose the download and install it yourself. **Remind me later**
 dismisses the notice for this session. **Skip this version** hides it for
-that release. Open **Settings → Display** to turn off **Check at launch**
+that release. Open **Settings → Graphics** to turn off **Check at launch**
 or use **Check for updates** manually. You can still race offline.
 
 ### Move your save
 
-![Export, import and clipboard choices in Settings](media/saves-v06.jpg)
-
-From the main menu open **Settings → Saves**. Use **Export .sdsave** to
-save a backup to a file or **Copy backup** to transfer the full code,
-depending on the device. Keep it private. It includes your driver name,
-career, garage, times, controls, settings, workshop and GP presets.
-Your gamepad bindings and deadzones travel with the save. Each controller's
-calibration and your best-time ghosts stay on the device.
+From home, open **Settings → Account & saves → Files**. Use **Export .sdsave**
+to save a file or **Copy backup** to transfer the full code, depending on
+the device. Keep it private. It includes your driver name, career, garage,
+times, controls, settings, Workshop circuits, GP presets, favorites and
+Quick Race setup. Gamepad bindings and deadzones travel with the save.
+Controller calibration and best-time ghosts stay on the device.
 [Export replays separately](#save-and-share-a-replay).
 
 On the other device choose **Import .sdsave** or **Paste backup**.
 Check the driver, car and totals before choosing **Replace profile**.
 Your previous progress stays available under **Restore previous profile**.
-The server address, voice settings and license sharing stay on each device.
-If a backup changes the talk key, **Hold to talk** switches to **Listen**
-until you turn speaking back on.
+The server address, voice settings, license sharing, fullscreen and
+launch update preference stay on each device. If a backup changes the
+talk key, **Hold to talk** switches to **Listen** until you turn speaking
+back on.
 
 ### Cloud saves and friends
 
-**Settings → Saves → Cloud** uses the selected game server. Its operator
-can read your backup, so choose a server you trust. Sync is optional.
-If your server has it [disabled](deployment.md#configuration), use **Files**
-for backups instead.
+**Settings → Account & saves → Cloud** uses the selected game server.
+Its operator can read your backup, so choose a server you trust. Sync is
+optional. If your server has it [disabled](deployment.md#configuration),
+use **Files** for backups instead.
 
 1. Choose **Create cloud save** and confirm. Copy the private `S-` key
    somewhere safe. Anyone who knows it can fetch, change or delete your
@@ -91,10 +101,11 @@ for backups instead.
    stale upload. Export a local backup, use **Fetch latest** and decide
    which profile to keep. **Delete cloud save** removes the remote copy.
 
-For a private leaderboard, unlock your cloud save, go to **Friends** and
-choose **New board**. Share only the **`B-` invite**. Friends can enter it,
-press **Open** and choose **Post times** to share a display name and standard
-solo records. Recoveries count. The board keeps your fastest posted time
+For a private leaderboard, unlock your cloud save. Stay in **Account & saves**,
+open **Friends** and choose **New board**. This tab is separate from the
+[Friends button on the home screen](#friends-clubs-and-chat). Share only
+the **`B-` invite**. Friends can enter it, press **Open** and choose
+**Post times** to share a display name and standard solo records. Recoveries count. The board keeps your fastest posted time
 for each course and lap count. Use the course and lap arrows to compare runs. These boards
 take players at their word. They are for friends, with no prize or global
 rank. A board holds up to 20 members. A save can belong to eight boards.
@@ -103,14 +114,25 @@ remove their entry and the owner can disband the board.
 
 ## Garage and career
 
-Pick one of [60 cars](garage.md#all-60-cars) in **Garage**. Drag the car to spin it,
-try a paint color, then use **Rev engine** and **Test horn**. The Nassin
-GRT is a good first car. Try the Skool Bas for a heavier shove or the
-Chairman GT if you’ve always wanted to drift an office chair.
-Open **Browse** to sort the garage by name, release or stats. Try the
-Truk Oleng with its shifting cargo or the duck-covered Odong Odong GT.
-Switch to [Cockpit](garage.md#ride-with-your-co-driver) on the road to
-see the shift lights and the co-driver hanging on through every bend.
+Open **Garage**, drag the car to spin it, try a paint color and press
+**Rev engine** or **Test horn**. Try the Nassin GRT for a first race,
+the Skool Bas for a heavier shove or the Chairman GT if you’ve always
+wanted to drift an office chair.
+
+1. Choose **Browse** to see [all 60 cars](garage.md#all-60-cars). Search
+   by name or type, filter by drivetrain or sort by speed, acceleration,
+   steering, grip or weight.
+2. Select a car and press **Pin to compare**. Pick another to see how its
+   stats differ. **Unpin** clears the comparison. Tap the star beside a
+   name to keep that car under **Favorites**.
+3. Press **Choose car** to take the preview back to the garage. Pick your
+   paint, then **Use this car**. On the road, try
+   [Cockpit](garage.md#ride-with-your-co-driver) to see the shift lights
+   and co-driver.
+
+| Pick a paint color | Compare two cars |
+| :---: | :---: |
+| [![Car in the garage with its stats and paint swatches](media/garage-v09.jpg)](media/garage-v09.jpg) | [![A second car compared with a pinned model](media/compare-v09.jpg)](media/compare-v09.jpg) |
 
 Open **Customize** to pick a livery, decal and race number under **Body**.
 Dress the co-driver under **Slime**. **Effects** changes tire smoke, skid
@@ -136,10 +158,28 @@ wins and rams. [See the license and car specs](garage.md#show-your-racing-licens
 
 ## Solo race
 
-For your first run, choose **Solo race → Tidepool Bay**, one lap and
-**Rivals → Time trial**. Cross the line, aim for the glowing rings and
-brake before every sharp bend. When you're ready for traffic, add up to
-nine rivals and choose **Chill**, **Quick** or **Wild**.
+For a first lap without traffic, open **Race** from home. The **Solo race**
+screen shows your selected circuit, event and rules together.
+
+1. Choose **Circuit** under **Event**. Use **Browse circuits** to pick
+   **Tidepool Bay**, check the direction says **Forward** and press
+   **Select circuit**.
+2. Set **Laps** to 1. For a time trial, use **Single · Classic** under
+   **Rules** and turn **Rivals** down to **Time trial**. Pick your car
+   under **Drivers**, then press **Start race**.
+3. Cross the line, aim for the glowing rings and brake before each sharp
+   bend. For traffic, add up to nine rivals and choose **Chill**,
+   **Quick** or **Wild** under **Rival style**.
+
+![Solo race setup with the course preview, event, rules and drivers](media/setup-v09.jpg)
+
+**Quick Race** on the home screen starts the last compatible solo setup
+with **your current garage car**. It remembers the opening circuit,
+laps, rivals, difficulty, adaptive setting, event, rules and series.
+A Grand Prix starts again at round one. Practice drills, local play,
+online rooms, Workshop tests and replays leave this shortcut alone.
+Without a saved setup, Quick Race starts a Circuit race with your current
+solo settings.
 
 - **Personal bests** use the circuit and lap count. Time trials, fixed
   races against bots and adaptive races each have their own times.
@@ -151,11 +191,11 @@ nine rivals and choose **Chill**, **Quick** or **Wild**.
   [try the two trailer laps](sharing.md#try-the-trailer-lap).
 - Open **Rules** to mix [modifiers](#set-up-the-grid) or choose **Plan GP**
   to build a [Grand Prix](#run-a-grand-prix). For a new route, try your
-  own jumps in the [Track workshop](circuits.md#track-workshop).
+  own jumps under **Studio → [Track workshop](circuits.md#track-workshop)**.
 
 ### Practice one corner
 
-Choose a circuit under **Solo race** and press **Practice**. Pick a
+Choose a circuit under **Race** and press **Practice**. Pick a
 starting ring, a section one to seven rings long and a rolling speed of
 0, 30, 60 or 90 km/h. Follow the mint route. Finishing the section starts
 another attempt. **Recover** discards the attempt and puts you back at
@@ -171,16 +211,18 @@ standard race. The host can change events between games. Try **Wrong Way**
 on Shibuya Meltdown with two teams of friends, or take a tiny car to
 Bedroom Grand Prix for **Hide and Seek**.
 
-Tap any event to watch its animated example. **Pause preview** freezes
-the action. Only **Select** changes your setup. Guests can explore every
-event while the host picks the next race.
+Choose any event to see its example and a driving tip. **Pause** freezes
+the action and **Play** resumes it. **Select event** applies your choice.
+If an event says **Unavailable**, read the note under the preview for
+the crew or screen requirement. Guests can explore every event while
+the host picks the next race.
 
 | Kiri Bang! | Road Sabotage |
 | :---: | :---: |
 | [![The first passenger waits at ring one](media/guide-kiri-v08.png)](media/guide-kiri-v08.png) | [![A marked lane turns into a trap on lap two](media/guide-sabotage-v08.png)](media/guide-sabotage-v08.png) |
 
-All 22 events are listed below. For the ten new events, follow the title
-to see the HUD, exact win conditions and a driving tip.
+All 22 events are listed below. Follow the linked titles for
+event-specific HUDs, win conditions and driving tips.
 
 | Event | How to win |
 | --- | --- |
@@ -218,14 +260,14 @@ more laps, a championship or a shared car.
 
 ## Local play
 
-Desktop builds and desktop browsers offer local play. On phones and
-tablets choose **Solo race** or **Play online**. Each mobile player needs
-their own screen, even with a gamepad. Mobile players can join a room
-with friends sharing a desktop.
+On desktop or in a desktop browser, open **Race → Local play**. On a
+phone or tablet choose **Race** for solo or **Multiplayer** to join a
+room. Each mobile player needs their own screen, even with a gamepad.
+They can race with friends who share a desktop.
 
 Two people can play at one keyboard. Add gamepads for more seats or
-give everyone their own pad. Open **Local play**, choose the mode and
-player count, then assign one entry under **Controls** to each seat.
+give everyone their own pad. Choose the mode and player count, then
+assign one entry under **Controls** to each seat.
 The two keyboard layouts count as separate entries. Local play uses
 physical controls, so connect enough devices to clear any **Missing** row.
 
@@ -268,8 +310,8 @@ On desktop, two to four people can race from the same computer alongside
 friends on other devices. Each local driver takes one of the ten seats in
 a **Classic** room. A phone or tablet can join as an individual racer.
 
-1. Choose **Play online** and create or join a Classic room. Open **Split
-   screen** beside **Adaptive**. If the room is full, wait for a free seat.
+1. Choose **Multiplayer** and create or join a Classic room. Open
+   **Split screen**. If the room is full, wait for a free seat.
 2. Set the driver count. The [local layouts](#local-play) work here too.
    Two people can share a keyboard. Each additional driver needs a gamepad.
 3. Choose a guest name, car and paint for each extra seat. P1 keeps the
@@ -299,10 +341,11 @@ exits the room for the whole computer.
 
 ## Host a room
 
-Everyone needs the same server and **v0.8.0** clients (protocol 8). Share the hostname
-with friends alongside the room code. A six-character code works only on
-the server that issued it. Native clients take the hostname in **Play
-online**. Browser players use the site hosting the game.
+Choose **Multiplayer** from home. The v0.9.0 clients use
+[protocol 8](protocol.md). Everyone needs the same room server. Share
+its hostname with the six-character code. A code works only on the
+server that issued it. On native builds enter the hostname in the server
+field if shown. Browser players use the site hosting the game.
 
 On a phone, tap **Done** after typing your name to close the keyboard.
 If an invitation already filled in the code, **Done** joins that room.
@@ -315,42 +358,45 @@ with Go 1.26 or later. Open two clients or add a bot for a practice race.
 go -C server run .
 ```
 
-1. Open **Play online** and enter `localhost` for this local test. The
+1. Open **Multiplayer** and enter `localhost` for this local test. The
    editor defaults to this address. Enter a name and choose **Create room**.
-2. Share the code. Other drivers enter a name and the code, then select
-   **Join**. **Classic** fits ten drivers. Switch to **Pairs** or **Trios**
-   or one of the [blind crew modes](#blind-pairs-and-trios) before inviting an
-   eleventh person. Shared rooms fit twenty people.
-3. Choose a circuit and 1–5 laps. Open **Race rules** to add bots, choose
-   a series and combine modifiers. Guests can inspect these settings.
-   To race on your own layout, pick a saved [Workshop](circuits.md#track-workshop)
-   circuit after the 40 built-in tracks. The room sends it to everyone.
-   To edit a draft together, open **Workshop** in the room and
-   [invite friends to build and test](circuits.md#build-together).
-4. Use **Garage** for your own car. **Live garage** shows everyone's
-   selections as they change, including bots. Select a driver, drag to
-   spin their car, then try **Rev engine** or **Try horn**. Select
-   **License** to see a driver’s card if they shared it.
-5. Ask everyone, including the host, to press **Ready**. Each client loads
-   its course, cars, flyover views and the selected weather effects.
-   Look for **Loading** in the player list while a
-   friend prepares the track. Once every row says **Ready**, the host can
-   start. If the setup changes, check your row and ready up again.
+2. Share the code or tap the QR for a larger invite. Other drivers enter a
+   name and the code, then select **Join**. Under **Crew**, **Classic** fits
+   ten drivers. Switch to **Pairs**, **Trios** or a
+   [blind crew mode](#blind-pairs-and-trios) before inviting an eleventh
+   person. Shared rooms fit twenty people.
+3. Tap the circuit picture to open the [gallery](#pick-a-circuit). Pick a
+   route and set 1–5 laps for Circuit. Open **Race rules** to add bots,
+   choose a series and combine modifiers. Guests can inspect the setup.
+   Pick a saved [Workshop circuit](circuits.md#track-workshop) in the
+   gallery to send it to everyone. To edit a draft together, open
+   **Workshop** in the room and [invite friends](circuits.md#build-together).
+4. Use **Garage** or **My garage** for your own car. **Live garage** shows
+   everyone's selections, including bots. Select a driver, drag to spin
+   their car, then try **Rev engine** or **Try horn**. Select **License**
+   to see a driver’s card if they shared it.
+5. Everyone, including the host, presses **Ready**. The player list
+   shows **Loading** while each device prepares cars, terrain, the flyover
+   and weather. Check the ready count above the roster. Once everyone
+   is ready, the host presses **Start race**. After a setup change, check
+   the notice and ready up again if needed.
 
-Check the **bars and milliseconds** under each person's status before
-starting. Each row measures one player's round trip to the room server.
+![Room invite, setup, readiness and connection readings for each player](media/room-v09.jpg)
+
+Check the **bars and milliseconds** in each person's row before starting.
+Each measures one player's round trip to the room server.
 Four bars means up to 80 ms, three up to 150, two up to 250 and one
 above 250. Values refresh about every two seconds. An empty meter with
 **— ms** is waiting for a sample. **Lost** means the connection dropped.
 Your own **Ping** at the top includes the game processing the reply,
 so it can differ slightly from your row.
 
-![A six-person Blind Trios room with each driver’s ping](media/room-v07.jpg)
-
 ### Friends, clubs and chat
 
-Join by room code without an account. For a friends list, choose
-**Play online → Friends & clubs** and create a profile on the same server.
+Join a room by code without an account. To find people again, open
+**Friends** on the home screen or **Multiplayer → Friends & clubs**.
+On the same server as your friends, choose **Create profile** or enter
+your private key and press **Sign in**.
 
 - Keep the private **F-** key to yourself. Give a friend your public **D**
   code. They send a request and you accept it. Once you're in a room, open
@@ -369,9 +415,9 @@ Join by room code without an account. For a friends list, choose
 Friend accounts, [cloud backups](#cloud-saves-and-friends) and room codes
 are separate. Keep a copy of each private key you intend to use again.
 
-| **Friends** · Join an invitation | **Lobby** · Check each connection |
-| :---: | :---: |
-| ![A sample friends list with a room invitation and public ID](media/friends-v08.png) | ![Five drivers in the lobby with individual ping readings](media/room-v08.png) |
+To [publish, rate or favorite a circuit](circuits.md#find-and-publish-circuits),
+use this same profile under **Studio → Track workshop → Share → Community circuits**.
+You can browse tracks before signing in.
 
 ### Invites, public rooms and presets
 
@@ -379,18 +425,15 @@ are separate. Keep a copy of each private key you intend to use again.
   short public HTTPS address and the Web game at the site root, it opens
   the site with the code filled in. A local address, long address or custom socket path produces a
   code-only QR. For server-only hosting, copy the printed code instead. Enter that code on the same server.
-- A host can choose **List publicly so anyone can join**. Players on that
-  server can open **Play online → Find a room** to see open listings,
-  rules, occupancy, region and their round trip to that server. **Unlist**
-  hides your listing. Anyone with the code can still join.
+- A host can choose **List publicly so anyone can join**. On that server,
+  open **Multiplayer → Find a room** and search by region, route or code.
+  Filter by crew, event, available seats and ping. All listings share that
+  server's region and round trip. **Unlist from public rooms** hides a room.
+  Anyone with its code can still join.
 - **Invite** has four local preset slots. Save a course, lap count, mode,
   event, rules and schedule together. Loading a preset as host resets the
   cup and clears readiness. It does not save the room's invite code or
   player list.
-
-![A private room with a sample invitation and four preset slots](media/room-tools-v07.jpg)
-
-![Live garage showing Lotus's checkered MacLarin 756 and the crew's current choices](media/room-garage-v05.jpg)
 
 ### Practice while you wait
 
@@ -420,14 +463,14 @@ with the cars in stereo. The room server relays the sound and the game
 keeps it out of replays. Other people may record you. For private cues
 without a microphone use the [crew radio](#share-a-car).
 
-![Audio settings with Hold to talk and the voice volume slider](media/sound-v06.jpg)
-
 ### Choose the next track together
 
-Open **Vote for map** or **Map votes**. Tap a built-in track to vote,
-pick a different one to change your mind or use **Withdraw vote**. The badge on each
-preview counts votes from connected drivers. If **Random** wins, the game
-draws an unplayed track when possible. The host picks **Use winning
+Open **Vote for map** or **Map votes**. Tap a built-in track to vote.
+For a closer look, choose **Preview circuits** and **Vote for circuit**
+in the gallery. In online split screen, tap **P1 ›** to switch local
+voters. Pick a different track to change your mind or use **Withdraw vote**.
+Each preview counts votes from connected drivers. If **Random** wins, the
+game draws an unplayed track when possible. The host picks **Use winning
 circuit** to close the vote. A tie is a random draw among the top choices.
 Voting leaves everyone ready. Applying the result clears the ballot and
 requires everyone to press **Ready** again.
@@ -445,8 +488,9 @@ requires everyone to press **Ready** again.
 - Mix **40 modifiers** across **Classic**, **Risk**, **Chaos**, **Road**
   and **Crew**. Choose **?** on a rule for the details or **Randomize**
   to preview a selection.
-  Toggle cards or choose **Clear modifiers** to start over. **Apply** commits
-  the selection. Only the host can change the room's rules.
+  Toggle cards or choose **Clear modifiers** to start over. Choose
+  **Apply rules** to keep the selection. Only the host can change the
+  room's rules.
 - **Damage** starts on **Cosmetic**. **Arcade** adds tire wear, heat, bent
   steering, punctures and rolls. **Hardcore** can rip off a wheel. Park
   beside a checkpoint on a mint pad for two seconds to repair the car.
@@ -528,10 +572,11 @@ In **Race rules → Series**, choose **3**, **5** or **10** races. To
 pick the exact order, open **Plan GP** in solo, local play or the host's
 room. During an online series, open the **GP** table to find **Plan GP**.
 
-1. Set the round count. Select a round, then use the arrows under the
-   preview to choose a built-in track and event. You can repeat favorites.
-   The event list follows the current mode and rules. For **Impossible
-   Journey**, select it in setup and keep it for the entire championship.
+1. Set the round count. Select a round, then tap the circuit name under
+   the preview. Pick a built-in track and press **Use for this round**.
+   You can repeat favorites. The **Event** arrows show events compatible
+   with your crew and rules. Choose **Impossible Journey** in setup to
+   use it for the entire championship.
 2. **Save order** keeps a preset in one of three slots. **Load** brings
    it back when your crew and rules are compatible. Choose **Use schedule** to start with that order,
    or **Random order** for a draw. Set the laps and rules in race setup.
@@ -618,7 +663,7 @@ a disconnect keeps the road in view.
 ### Blind Pairs and Trios
 
 For a full navigator game, the host picks **Blind pairs** or **Blind trios**
-in **Mode**. Open **Edit crews** and swap names to choose who drives.
+under **Crew**. Open **Edit crews** and swap names to choose who drives.
 The captain owns **all six actions**. The driver sees a small opening onto
 the road, with no minimap or mirror. One or two navigators see the course,
 mirror and minimap, but cannot move, recover or change gears for the car.
@@ -733,7 +778,8 @@ and cooldown stay with the room. Prediction points are separate.
 ### Connection and recovery
 
 The lobby shows each driver's round-trip ping to the server. The race HUD
-shows yours. Turn on **Settings → Display → Network details** for jitter
+shows yours. Choose **Settings → Race HUD → Network details** to replace
+the ping meter with a detailed readout. It includes jitter
 (uneven updates), the age of the last update, queued input ticks and
 **Corr**, the remaining correction to your car's position in metres.
 **Gaps** estimates the share of scheduled 20 Hz snapshots skipped over
@@ -774,9 +820,7 @@ the room to compare wins, crashes, jumps, speed, horns and the imaginary
 repair bill in rupiah. Check everyone’s names and scores before sharing
 the picture.
 
-| **Podium & bill** | **Race awards** |
-| :---: | :---: |
-| [![The slime podium and a driver’s insurance bill](media/receipt-v06.jpg)](media/receipt-v06.jpg) | [![Awards for contacts, airtime and drifting](media/awards-v05.jpg)](media/awards-v05.jpg) |
+![Post-race results and a podium for the top finishers](media/podium-v09.jpg)
 
 | **Compare the session** | **Revisit your crew** |
 | :---: | :---: |
@@ -818,27 +862,45 @@ your own, choose **Leave room** and confirm.
 ## Save and share a replay
 
 Choose **Watch replay** on the results screen. A late spectator gets
-**Watch partial** starting when they joined. Drag the timeline, use
-**J / L** to skip five seconds, or press **Space** to pause. Switch cars
-with **LB / RB** or the on-screen arrows. The camera button cycles through
-**Chase**, **Orbit** and **Drone**. Tap the speed to cycle from quarter
-speed to 4×. Open [Replay Studio](replays.md#replay-studio) for frame stepping,
-custom camera paths, a crash compilation, photo lighting and desktop movie
-export with optional stereo game audio. Try **Hits → What If?** to rewind
-five seconds and drive, or **Compare** to follow two drivers. Choose
-widescreen, vertical 9:16 or **Auto vertical clip** for a highlight edit.
-The [impact view](replays.md#inspect-a-hit) helps you read the approach
-speed, estimated hit direction and impact strength in the game. **What If?** is private practice.
-It cannot change the result or earn rewards.
+**Watch partial** starting when they joined. To keep a recording, press
+**Save replay** before leaving the results. To watch later, open
+**Studio → Replays** from home, select the recording and choose
+**Watch replay**.
 
-1. Choose **Save replay** on the results screen. From the home screen
-   open **Replays**, select the recording and choose **Export**.
-2. Share the `.sdr` file or the complete replay code. Recordings include
+Drag the timeline to seek. **J / L** skip five seconds and **Space**
+pauses or resumes playback. Use **LB / RB** or the car arrows to switch
+drivers. The camera button cycles through **Chase**, **Orbit** and
+**Drone**. Select the speed to cycle from quarter speed to 4×.
+
+### Edit in Replay Studio
+
+Inside a full replay, press **Studio** to pause. Keep the timeline
+open while you try the five tabs. **Hide UI** clears the panels,
+**Show UI** restores them and **Done** closes the editor.
+
+| Tab | Give it a try |
+| --- | --- |
+| **Fly** | Select **Fly free**, drag to aim and use the movement buttons. Press **Aim at car** to find your driver. Step a frame at a time with the arrows beside **Frame**, or the comma and period keys. |
+| **Path** | Find an angle and press **Add key**. Seek to a second moment, move the camera and add another key. **Run path** plays the move between the marks on the timeline. Save a clip before leaving to keep it. |
+| **Photo** | Try a light, adjust exposure and focus, then choose **Save photo** for a clean PNG. |
+| **Save** | Choose **16:9** or **9:16**. On native desktop, select a length and **Export AVI** for a 24 fps clip. Try **Crash reel** or **Auto vertical clip** for an automatic edit. Optional stereo sound includes engines, horns, skids and impacts. Voice chat and music stay out. |
+| **Hits** | Step between impacts, use **Show data** to inspect a hit, or **Compare** two drivers. **What If?** lets you drive from up to five seconds earlier in private practice. It leaves the result, rewards and recording untouched. |
+
+See [Replay Studio](replays.md#replay-studio) for camera controls,
+[impact estimates](replays.md#inspect-a-hit), export limits and file
+picker support.
+
+### Share a recording or race a ghost
+
+1. From home, choose **Studio → Replays**, select a saved recording
+   and press **Export**.
+2. Share the `.sdr` file or complete replay code. Recordings include
    driver names, outfits, horn events and the track code for Workshop
    races. Voice, crew calls, licenses and room codes stay out.
-3. Your friend chooses **Replays → Import**, opens the recording, then
-   chooses **Ghost race**. Pick a finisher and a car, then **Race ghost**.
-   The recorded car drives its original line and can't hit you.
+3. Your friend chooses **Studio → Replays → Import**, opens the
+   recording, then chooses **Ghost race**. Pick a finisher and a car,
+   then **Race ghost**. The recorded car drives its original line and
+   can't hit you.
 
 Ghost challenges require a recording that includes the start and a
 finisher. Partial recordings, **Sudden Death** and **Random Garage**
@@ -847,8 +909,21 @@ options and the [replay guide](replays.md) for storage and compatibility.
 
 ## Pick a circuit
 
-All [40 built-in circuits](circuits.md) have original music. **Reverse
-Circuit** rebuilds the jumps and checkpoint order, giving you **80 routes**.
+Open **Race → Browse circuits** or tap the circuit picture in a room.
+Try **Beginner** or **With hazards**, search for a route or sort by
+length, jumps, elevation or hazards. Swipe across the tiles, scroll the
+mouse wheel over them or use **LB / RB** to turn pages.
+Tap a star to keep a track under
+**Favorites**. Use **Flyover** to scout the bends and **Music** to hear
+the track's song. **Select circuit** applies the highlighted route.
+
+All [40 built-in circuits](circuits.md) have original music. Change
+**Forward** to **Reverse** where available to rebuild the jumps and
+ring order. This gives you **80 routes**. Direction applies to the whole
+series. Only the host can change it in a room. Votes and individual GP
+rounds choose the circuit alone.
+
+![Circuit gallery with course filters, a route preview and track statistics](media/circuits-v09.jpg)
 
 - **Learn the ice** on Tidepool Bay, Soda Mesa and Moonlight Pines. The
   roads are wider and there are two or three jumps per lap.
@@ -866,7 +941,7 @@ Circuit** rebuilds the jumps and checkpoint order, giving you **80 routes**.
 - **Try seven jumps** on [twelve master circuits](circuits.md#twelve-master-circuits).
   Aim between delivery boats on Jakarta Banjir, cross a volcano at Bromo
   Breakdown or fight for a dry line on Venice Disaster.
-- **Build a circuit** from the home screen in [Track workshop](circuits.md#track-workshop).
+- **Build a circuit** in **Studio → [Track workshop](circuits.md#track-workshop)**.
   Test it, save it for your next race or send a friend the track code.
   Open **Share → Community circuits** to [find or publish a track](circuits.md#find-and-publish-circuits).
 
@@ -882,14 +957,14 @@ can use different objectives, timers or arenas.
   countdown. Press **Skip**, Enter, Space or gamepad A offline. In a room
   everyone sees the tour on the same clock.
 - Collect the seven **lit rings** in order and cross the lap line. The map
-  shows the next gate, jump gaps and colored cars. The running order lists
-  the names, with your row in gold. Each rival has a tag over its roof.
+  shows the next gate, jump gaps and colored cars. Read the
+  [dashboard](#read-the-dashboard) for names and the live running order.
 - **Carry speed uphill and brake earlier downhill.** Gravity affects every
   circuit. On a long descent you can pick up speed with your foot off the
   gas. A stopped car stays put, even after recovering on a steep hill.
-- Line up straight before a ramp and watch the speed target turn green.
-  The lip gives slower cars a small boost. Approach too slowly or sideways
-  and you can still drop into the gap.
+- Line up straight before a ramp. Check for a full speed bar and a mint
+  jump target. The lip gives slower cars a small boost. Approach too slowly
+  or sideways and you can still drop into the gap.
 - **Brake before the turn.** On ice, lifting off barely slows the car and
   the nose turns long before your momentum does. Steer in short taps and
   countersteer to catch a slide. Hold the handbrake and turn for a full spin.
@@ -912,8 +987,9 @@ can use different objectives, timers or arenas.
 - **Adaptive racing** starts on when there's more than one car.
   Close battles keep regular handling. A big lead costs up to 7% top speed,
   9% grip and 5% steering. A driver far behind can gain up to 14%, 18% and
-  10% respectively. The HUD shows the current top-speed change. The host can
-  turn it off in the lobby. Offline, use **Settings → Driving → Adaptive rivals**.
+  10% respectively. Standard and Detailed show the current top-speed
+  change. The host can turn it off in the lobby. Offline, use
+  **Settings → Driving → Adaptive rivals**.
   Solo time trials use fixed stats.
 - There are no guardrails. Grass slows you down. Go past it and you can
   cartwheel through a palm tree or bounce off the water. A fall or
@@ -933,6 +1009,37 @@ can use different objectives, timers or arenas.
 Use **Cancel** or **Esc** during preparation to return to race setup or
 the lobby. Online, everyone loads before the host starts the race.
 
+## Read the dashboard
+
+![Race view with position and timing on the left, a center mirror, standings, minimap and speedometer](media/hud-v09.jpg)
+
+- **Top left** shows position, lap and time. In a timed event, check **Left**
+  for the countdown. The distance under the clock points to your next ring.
+  Each lap has eight ticks, seven rings plus the line.
+- **Top center** shows the rear-view mirror in single-view races. Look
+  nearby for event warnings, teammate calls and control changes.
+- **Right side** shows your [connection](#connection-and-recovery) online
+  and the running order in a race. Your car has a yellow row. When you
+  spectate another car, its row turns mint.
+- **Lower left** shows the course and colored markers without names.
+  Look for driver tags above the cars or use the standings to identify
+  rivals. Blind drivers lose the map, mirror and tags in every preset.
+- **Lower right** shows speed and gear. Near a ramp, compare your speed
+  with the **Jump** target on the left. Only speed along the road counts.
+  A big slide can put you under target even with a high speedometer reading.
+
+Choose **Settings → Race HUD → HUD preset**. The preview uses sample data.
+All three keep the jump target, driver warnings and speed.
+
+| Preset | What you see in a single view |
+| --- | --- |
+| **Minimal** | A compact speedometer and up to three standings rows, keeping the leader and your current battle visible. |
+| **Standard** (default) | The full order, rev dial, shift lights, bumps and adaptive top-speed adjustments. |
+| **Detailed** | Standard plus rev percentage, slip angle, jump speed margin and extra wear readings with mechanical damage. A jump margin of −6 means you need another 6 km/h along the road. |
+
+Split-screen panels keep a shorter order. Minimal shows the leader and
+the other presets show up to three cars. Hold **Look back** for a rear view.
+
 ## Controls
 
 These are the defaults for solo and online racing. See [Local play](#local-play)
@@ -942,7 +1049,7 @@ for the two independent keyboard layouts.
 | --- | --- | --- |
 | Accelerate / brake and reverse | W / S or ↑ / ↓ | RT / LT |
 | Steer | A / D or ← / → | Left stick or D-pad |
-| Handbrake | Space | A |
+| Drift / handbrake | Space | A |
 | Manual shift up / down | E / Z | Click R3 / L3 |
 | Horn | H | LB |
 | Online crew radio | 1 / 2 / 3 / 4 | Right stick ← / ↑ / ↓ / → |
@@ -951,10 +1058,11 @@ for the two independent keyboard layouts.
 | Change camera / look back | C / Q | X / RB |
 | Race menu | Esc | Start |
 
-Use the D-pad or left stick in menus, **A** to select and **B** to go back.
-Use **LB / RB** to cycle cars or switch settings tabs. Select a text field
-to enter a name or room code with the controller. **X** deletes a character,
-**Y** switches case and **Start** saves your entry.
+Use the arrow keys or a gamepad’s D-pad or left stick in menus.
+**Enter** or **A** selects, **Esc** or **B** goes back. Try **Page Up / Page Down**
+or **LB / RB** to cycle cars in the garage, turn pages in the galleries
+and switch settings tabs. Select a text field with **A**
+to open the [controller keyboard](controls.md#menus-and-text-entry).
 
 In **Settings → Controls**, select a keyboard action and press a new key.
 Choosing a key that already has a job swaps the two actions. **Esc**
@@ -974,11 +1082,12 @@ focus, disconnecting a local seat or finishing stops that seat's motor.
 
 ### Mobile controls
 
-Hold the screen horizontally. In **Settings → Mobile**, choose **Buttons**,
-**360° joystick**, **Steering wheel**, **Slide** or **Gyro**. Use the live
-preview to test the layout. Raise **Edge spacing** to bring both hands inward.
-On the joystick, push up for gas and down to brake or reverse. Use **Drift**
-above the brake or hold the clear road between the two control groups.
+Hold the screen horizontally. Open **Settings → Mobile → Layout** for
+**Buttons**, **360° joystick**, **Steering wheel**, **Slide** or **Gyro**.
+Use the preview to check reach and raise **Edge spacing** to bring both
+hands inward. On the joystick, push up for gas and down to brake or reverse.
+The pedal bars show how much gas or brake you're applying. Press **Drift**
+or hold the clear road between the two control groups.
 All layouts support multiple fingers. In an online crew you see your own
 driving actions, the horn and the crew radio. A Blind navigator keeps the
 horn and radio, with the driving controls hidden.
@@ -999,11 +1108,7 @@ both thumbs, then **Back to edit**. **Undo** and **Redo** cover up to
 32 edits. **Reset control** restores one button and **Reset layout**
 restores the whole set for that steering style. Choose **Save** to keep it.
 
-![The touch layout editor with the joystick on the right and gas resized to 110%](media/touch-v08.png)
-
-| **Steering wheel** · Set the spacing for your hands | **Joystick** · Move up and right to accelerate and turn |
-| :---: | :---: |
-| [![Wheel, throttle and drift controls in the mobile settings](media/wheel.jpg)](media/wheel.jpg) | [![A touch-controlled race on Sakura Ridge](media/sakura-touch.jpg)](media/sakura-touch.jpg) |
+![Landscape driving controls with space for the dashboard and both thumbs](media/touch-v09.jpg)
 
 **Gyro** lets you steer by lowering the left or right edge of your phone.
 Watch the preview as you tilt. Hold your phone comfortably and tap **Center
@@ -1015,30 +1120,45 @@ works if motion access is blocked or unavailable.
 
 ### Tune the view and sound
 
-![Display settings with independent effects and connection details](media/display-v06.jpg)
+Open **Settings** from home or the race menu. Use the sidebar,
+**LB / RB** or **Page Up / Page Down** to change pages. On a touchscreen,
+swipe across a label to change pages and scroll vertically for more
+options. Hover or focus a setting to check its recommended value.
+Choose **?** for an explanation.
 
-- **Driving** sets the camera distance, steering sensitivity, shake and
-  rear-view mirror. Choose the [transmission, suspension and countersteer
-  assist](mechanics.md#catch-a-slide) here. The mirror starts on and refreshes every rendered
-  frame in single-view races. Lower **Mirror detail** to save rendering time.
-- **Display** controls graphics, tire effects, the FPS counter and limits
-  of 30, 60, 90 or 120 FPS. Choose **Off** to remove the game cap.
-  For smoother split-screen racing, try **Auto resolution**. It can lower
-  the 3D resolution while keeping the instruments sharp.
-  On phones, Auto reacts faster to slow frames and simplifies distant
-  suspension movement. **Auto** mirror detail can reduce its pixel count
-  while still drawing every frame. Pick a fixed mirror tier to override it.
-  Set **Shadows**, **Reflections** and **Particles** individually or use
-  **Auto** to follow the graphics preset. **Color assist** offers Protan,
-  Deutan, Tritan and Contrast modes.
-- **Audio** has separate sliders for master volume, music, engines and
-  effects, plus [nearby voices](#talk-to-nearby-drivers). Lower music if
-  you want to hear a passing car sooner.
+![Settings sidebar and controls for the selected page](media/settings-v09.jpg)
+
+| Page | What to adjust |
+| --- | --- |
+| **Graphics** | Choose **Low**, **Balanced** or **High** quality. Set **Shadows**, **Reflections** and **Particles** individually, or leave them on **Auto** to follow the preset. Toggle **Tire effects** and set your frame limit here. Native desktop builds also offer **VSync** and **Fullscreen**. |
+| **Driving** | Pick **Chase**, **Close**, **Wide** or **Cockpit**. Adjust **Steering** from 50% to 150%, then try [countersteer, suspension and transmission](mechanics.md#catch-a-slide). Set the solo **Best-time ghost** and **Adaptive rivals** here. |
+| **Controls** | Rebind the keyboard, tune gamepad vibration or open [Controller setup](controls.md#gamepad) to remap buttons and calibrate the stick and triggers. |
+| **Mobile** | Set [touch layout, edge spacing and tilt](controls.md#touch). Use **Edit & try controls** to practice a layout. Handhelds also have **Impact vibration**. |
+| **Audio** | Set **Master**, **Music**, **Engine** and **Effects** separately. Turn on [Proximity chat](#talk-to-nearby-drivers) and adjust **Voice level** here. |
+| **Account & saves** | From home, [move your profile](#move-your-save) or use [cloud saves and private time boards](#cloud-saves-and-friends). |
+| **Race HUD** | Preview [Minimal, Standard or Detailed](#read-the-dashboard), adjust the rear-view mirror, or turn on **Show FPS** and [Network details](#connection-and-recovery). |
+| **Accessibility** | Enable **Reduced motion** to limit menu animation, pause guide previews, steady the camera at speed and suppress impact shake. **Camera shake** works independently when reduced motion is off. Compare the color samples under **Color assist** with **Standard**, **Protan**, **Deutan**, **Tritan** and **Contrast**. |
+
+**For smoother racing**, try **Graphics → Auto resolution**. It adjusts
+the 3D scene from 50% up to your **3D resolution** setting (65%, 80% or
+100%) while keeping the instruments sharp. It targets 60 FPS, or 30
+when capped at 30. Phones respond faster to slow frames and simplify
+distant suspension movement. **FPS limit** offers 30, 60, 90, 120 and
+**Off**. Off removes the game's cap. Your display and VSync can still
+limit what you see.
+
+The **Rear-view mirror** starts on and updates every rendered frame
+while visible. **Mirror detail → Auto** can lower its resolution to
+save rendering time. Choose **Low**, **Balanced** or **High** for a
+fixed level.
+
+**Reset page** asks for confirmation and restores that category's
+defaults. It preserves custom button layouts, bindings, controller
+calibration and update preferences. Resetting **Audio** switches
+proximity chat off. **Account & saves** has no page reset.
 
 Opening the race menu pauses solo and local play. **Online races keep
 running** while you adjust settings.
-
-![Track preview and race loading progress](media/loading.png)
 
 While you pick a car or wait in the lobby, the game prepares stock cars
 between inputs. Native builds also preload the selected circuit. Workshop

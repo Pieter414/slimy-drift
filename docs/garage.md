@@ -1,28 +1,59 @@
 # In the garage
 
-[Game overview](../README.md) · [All 60 cars](#all-60-cars) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
+[Game overview](../README.md) · [Compare two cars](#compare-two-cars) · [All 60 cars](#all-60-cars) · [Controls](play.md#controls) · [Circuit guide](circuits.md)
 
 Try a 118 km/h hypercar, race your office desk or swing a loaded cargo truck
 through a hairpin. All **60 vehicles** are ready from the start. Each has
 its own engine, horn, slime co-driver and starting tip.
 
+## Find a ride
+
+Open **Garage → Browse** to see the **Car showroom**. Setting up a solo
+race? Open **Race** and select the current model under **Drivers** to go
+straight to the showroom.
+
+Browse up to nine thumbnails per page in factory colors. Tap a car or
+move the D-pad onto it to try it on the turntable. Drag the 3D model to
+see your saved style from every angle. Read the handling tip under the
+stats or tap the book icon for the car’s Field guide entry.
+
+- Search by name, type or drivetrain. Try **bus** or **rear drive**.
+  Use the arrows beside **All cars** to filter by driven wheels.
+  If no thumbnails match, press **Show all** to clear the filters.
+- Change **Garage order** to sort by name, newest arrivals or any of the
+  five stats. Choose **Most grip** to see a grip value on each thumbnail.
+- Turn the page with the bottom arrows or controller shoulder buttons,
+  swipe across the thumbnails or use the mouse wheel over them.
+- Tap the star beside a car’s name to save it on this device. **Favorites**
+  shows your starred cars. **Back** keeps your stars and leaves the
+  previous car selected.
+
+### Compare two cars
+
+1. Start in **All cars** with the search field empty. Highlight
+   **Nassin GRT** and press **Pin to compare**.
+2. Switch to **Fastest first** and highlight **Koenigseggn't**. The pinned
+   car stays on the left in mint. The car on the turntable appears on
+   the right in yellow. Each pair of bars uses the same scale.
+3. The hypercar reaches **118 km/h** on level roads against the GRT’s
+   **104 km/h**, but its grip is lower at **1.34** versus **1.48**.
+   Try **Henda Sprint** for the highest grip in the garage.
+4. **Unpin** clears the comparison. **Choose car** takes the highlighted
+   model back to setup or the garage. In the garage, finish with
+   **Use this car**.
+
+| **Garage** · A tip for every car | **Browse** · Compare two models |
+| :---: | :---: |
+| [![Car on the garage turntable with stats and paint choices](media/garage-v09.jpg)](media/garage-v09.jpg) | [![Car thumbnails beside two sets of performance bars](media/compare-v09.jpg)](media/compare-v09.jpg) |
+
+Prefer a still preview? **Settings → Accessibility → Reduced motion**
+stops the automatic turntable spin and shows the bars immediately.
+
+### Watch the details
+
 [![Twenty arrivals for v0.8, including Truk Oleng, Becak Racing, a flying carpet and a tractor](media/cars-v08.jpg)](media/cars-v08.jpg)
 
 [See and hear all twenty arrivals in the trailer](trailer.md#twenty-new-rides).
-
-## Find a ride
-
-Open **Garage → Browse**. Use the top arrows to compare launch speed,
-steering, grip, mass or top speed. You can also sort by name or show the
-newest cars first. The bottom arrows and controller shoulder buttons turn
-the page. Hover over a row or focus it to preview that car and read a tip.
-On touch, tap a row to try the car in the garage. Pick **Use this car** to race it.
-
-| **Garage** · A tip for every car | **Browse** · Compare your fastest options |
-| :---: | :---: |
-| [![Truk Oleng in the Kota depot with driving advice and factory stats](media/garage-v08.jpg)](media/garage-v08.jpg) | [![Sorting the full garage by speed with Koenigseggn't selected](media/garage-browse-v08.jpg)](media/garage-browse-v08.jpg) |
-
-### Watch the details
 
 - Swing **Truk Oleng** through a bend to rock its tarp and cargo. In
   **Odong Odong GT**, the little ducks bob up and down on their poles.
@@ -51,7 +82,8 @@ leave two clean arcs in the grime.
 
 A hit can dent a corner, buckle the roof and send a slime flying.
 Recovery straightens the body. A race with tire damage can still need
-a pit stop. Disable camera shake to keep the lens steady after a shunt.
+a pit stop. Turn off **Settings → Accessibility → Camera shake** to
+keep the lens steady after a shunt.
 
 ### Around Kota
 
@@ -101,7 +133,7 @@ model on this device. Choose **Use this car** when you’re ready to race.
 - **Slime** has 128 combinations of hats, faces and glasses. Press
   **Try a tumble** to see how your co-driver handles a crash.
 - **Effects** lets you choose smoke and skid colors separately and borrow
-  any car’s horn. Turn on **Settings → Display → Tire effects** to see
+  any car’s horn. Turn on **Settings → Graphics → Tire effects** to see
   your colors on the road.
 - **Trim** combines a body kit, spoiler and wheel design. Switch the garage
   between Studio, Kota depot, Night shift and Rock camp. A saved garage
@@ -128,9 +160,10 @@ you earn them.
 | :---: | :---: |
 | [![The Nassin GRT spinning its rear tires with pink smoke and the Blitza Quicklap horn selected](media/garage-effects-v05.jpg)](media/garage-effects-v05.jpg) | [![An example Career profile with eight of twelve rewards earned and the Bloom decal still locked](media/garage-rewards-v05.jpg)](media/garage-rewards-v05.jpg) |
 
-In **Garage → Career**, check **Unlocks** for each goal. **Stats** tracks
-your wins, longest slide, airtime and even how often you honk. **History**
-keeps your last 40 results on this device.
+Open your driver card on the home screen or choose **Garage → Career**.
+Check **Unlocks** for each goal. **Stats** tracks your wins, longest slide,
+airtime and even how often you honk. **History** keeps your last 40
+results on this device.
 
 **Career → Goals** shows your level, two timed challenges, the selected
 car's mastery and achievements. Use the page arrows to switch views.
@@ -166,8 +199,8 @@ come from your local career and have no effect on race standings.
 
 Moving devices? [Back up your profile](play.md#move-your-save) before
 removing a previous installation. Version 0.6 and 0.7 backups keep their original
-best times, including Workshop tracks. The new physics has its own times
-so a new run competes against comparable laps.
+best times, including Workshop tracks. The game keeps separate records
+when the road layout or vehicle tuning changes.
 
 ## Picking your first car
 
@@ -268,6 +301,8 @@ For a change, try [Musical Cars](play.md#set-up-the-grid) with two or
 more cars and several laps. Each lap you inherit the next model on the
 starting grid and keep your paint, style and crew.
 
+[See the v0.8 speed rankings with Koenigseggn't on top](media/garage-browse-v08.jpg).
+
 ## The class of v0.4.0
 
 ![Eight models introduced in v0.4.0 with their names and top speeds](media/garage-v04.png)
@@ -282,5 +317,5 @@ the cabin. In a multi-lap race, the song speeds up on the last lap.
 
 https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
 
-[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Stereo-v0.8.0.mp4) ·
+[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Stereo-v0.9.0.mp4) ·
 [Race rules](play.md#race-rules) · [Watch the trailer](../README.md#watch-the-trailer)

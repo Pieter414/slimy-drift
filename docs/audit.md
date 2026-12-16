@@ -1,9 +1,21 @@
-# Gameplay audit for 0.8.0
+# Gameplay audit for 0.9.0
 
 A driver should know what they can control, who can see their screen,
 and what will count toward a result. These are the cases to recheck
 when changing a mode, a room or a vehicle. See the [player guide](play.md)
 for instructions and the [protocol](protocol.md) for server rules.
+
+## What should survive a menu change?
+
+| Starting point | What to check |
+| --- | --- |
+| [Home](../tests/glow_up.gd) | Quick Race recalls the last compatible solo setup with the current garage car. A deleted custom course falls back to a valid route. A drill, ghost, room or split-screen session cannot take over the shortcut. |
+| [Showroom and circuits](../tests/galleries.gd) | A pinned comparison stays on the same scale. Clear the search after an empty result. Removing a favorite leaves the car or circuit available. Close a flyover and check that its music stops. |
+| [Keyboard and controller](../tests/gamepad.gd) | Open help with F1. Tab stays in the guide. Close it to return to the invoking control. Try binding Page Down, cancel a text edit and open a public-room filter with A. |
+| [Room and podium](../tests/paddock_ui.gd) | Fit 20 seats, check ping and role updates, transfer host, vote and read the winner’s result. Reopening the room must keep the invite code. |
+| [Dashboard](../tests/dashboard.gd) | Compare the three layouts with the preview. Check jump warnings and the rear mirror in landscape. Verify the Blind driver still cannot see private guidance. |
+| [Settings](play.md#tune-the-view-and-sound) | Enable Reduced motion, leave and return. A page reset needs confirmation and must leave other categories and progress alone. |
+| [Studio](../tests/festival.gd) | Watch a replay, try a ghost, go back once to the library and once to Studio. Try Back while a long recording is loading. The replay must never count as another finish. |
 
 ## Can I check a setup before I race?
 
