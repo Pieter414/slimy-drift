@@ -58,7 +58,10 @@ func _process(delta: float) -> void:
 		_stable = 0.
 	if path.is_empty() or _stable < SETTLE_SECONDS:
 		return
-	pending(path)
+	# Loading a baked course also creates renderer meshes. Let that worker
+	# finish before the main thread prepares car meshes in the same renderer.
+	if pending(path):
+		return
 	# Limit menu work to one stock mesh per quiet frame. Custom kit and
 	# plate combinations are never cached here.
 	if delta <= .04 and _pause_meshes <= 0.:
@@ -73,12 +76,11 @@ func _process(delta: float) -> void:
 ## While the previous course is loading we wait for it to finish instead
 ## of launching another worker. The preparation screen can still cancel.
 func pending(path: String) -> bool:
-	if path.is_empty() or OS.has_feature("web"):
-		return false
 	_drain()
 	if not _loading.is_empty():
 		return true
-	if _completed == path:
+	# A procedural course has no bake of its own, but can replace one in flight.
+	if path.is_empty() or OS.has_feature("web") or _completed == path:
 		return false
 	_packed = null
 	_completed = ""

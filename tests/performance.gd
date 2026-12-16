@@ -150,15 +150,26 @@ func _background() -> void:
 	cache.candidate = func(): return path
 	cache._process(.01)
 	_check(cache._loading.is_empty() and cache._completed.is_empty(), "Selection debounce")
+	# Make a car eligible on the same frame that starts reading the course.
+	cache._pause_meshes = 0.
 	for i in 50:
 		cache._process(.01)
-	_check(cache._next_car > 0 and Vehicle.mesh_ready(cache._models[0]), "Menu did not warm the stock garage")
+		if not cache._loading.is_empty():
+			break
+	if ResourceLoader.exists(path) and not OS.has_feature("web"):
+		_check(cache._loading == path, "Menu did not request the selected course")
+		_check(cache._next_car == 0, "Car meshes started while the course was loading")
+		_check(cache.pending("") or cache._loading.is_empty(), "Procedural grid bypassed an active course load")
 	cache.candidate = Callable()
 	# Select a different direction while the first asynchronous request
 	# may still be running. Only the requested direction can be taken.
 	while cache.pending(reverse):
 		await process_frame
 	_check(cache.take(path) == null, "Cancelled course leaked into the new grid")
+	cache.candidate = func(): return reverse
+	for i in 50:
+		cache._process(.01)
+	_check(cache._next_car > 0 and Vehicle.mesh_ready(cache._models[0]), "Menu did not warm the stock garage")
 	var result := cache.take(reverse)
 	if ResourceLoader.exists(reverse) and not OS.has_feature("web"):
 		_check(result != null, "The native preload did not transfer its PackedScene")
