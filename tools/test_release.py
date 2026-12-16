@@ -45,6 +45,17 @@ class ReleaseTest(unittest.TestCase):
                        for name in (*release.DATA, *release.LICENSES)}
         self.assets["project.binary"] = project()
 
+    def test_project_license(self):
+        # The server directory is a standalone Docker build context.
+        self.assertEqual((release.ROOT / "server/LICENSE").read_bytes(), self.assets["LICENSE"])
+        missing = self.assets.copy()
+        missing.pop("LICENSE")
+        with self.assertRaisesRegex(ValueError, "Missing exported asset LICENSE"):
+            release.check_client(missing, "v0.4.0")
+        for name in release.LICENSES:
+            with self.subTest(license=name), self.assertRaisesRegex(ValueError, "differs"):
+                release.check_client(self.assets | {name: b"old terms"}, "v0.4.0")
+
     def test_rejects_stale_and_private_exports(self):
         for changes in ({"project.binary": project(b"wss://private.invalid/ws")},
                         {"server/data/cars.json": b"[]"}, {"local/key.keystore": b"private"}):
@@ -118,6 +129,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(mac.read_bytes(), Path(prefix + "macos.zip").read_bytes())
         self.assertEqual(apk.read_bytes(), Path(prefix + "android-debug.apk").read_bytes())
         with zipfile.ZipFile(prefix + "web.zip") as web:
+            self.assertEqual(web.read("LICENSE"), self.assets["LICENSE"])
             self.assertTrue(set(release.WEB).issubset(web.namelist()))
             self.assertNotIn("index.old.js", web.namelist())
             launcher = web.read("index.html")
@@ -126,13 +138,18 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn(b'window.visualViewport', launcher)
             self.assertIn(b'function createMotionBridge(', launcher)
         with zipfile.ZipFile(prefix + "windows-x86_64.zip") as win:
+            self.assertEqual(win.read("LICENSE"), self.assets["LICENSE"])
+            self.assertEqual(win.read("licenses/GODOT_LICENSE.txt"), self.assets["client/GODOT_LICENSE.txt"])
+            self.assertEqual(win.read("licenses/OFL.txt"), self.assets["client/ui/fonts/OFL.txt"])
             self.assertEqual(win.read("SlimmyDrift.pck"), pck)
             self.assertNotIn(".env", win.namelist())
         with tarfile.open(prefix + "linux-x86_64.tar.gz") as linux:
+            self.assertEqual(linux.extractfile("LICENSE").read(), self.assets["LICENSE"])
             self.assertEqual(linux.getmember("SlimmyDrift.x86_64").mode, 0o755)
             self.assertEqual(linux.extractfile("SlimmyDrift.pck").read(), pck)
         for arch, label in (("amd64", "x86_64"), ("arm64", "arm64")):
             with tarfile.open(prefix + f"server-linux-{label}.tar.gz") as server:
+                self.assertEqual(server.extractfile("LICENSE").read(), self.assets["LICENSE"])
                 self.assertEqual(server.extractfile("slimmy-server").read(), arch.encode())
                 self.assertEqual(server.getmember("slimmy-server").mode, 0o755)
                 self.assertIn("licenses/test.invalid/dep@v1/LICENSE.txt", server.getnames())

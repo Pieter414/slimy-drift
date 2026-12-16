@@ -26,7 +26,12 @@ WEB = (
 )
 APP = "Slimmy Drift.app/Contents/"
 DATA = ("server/data/cars.json", "server/data/tracks.json", "server/data/reverse.json")
-LICENSES = ("client/GODOT_LICENSE.txt", "client/ui/fonts/OFL.txt")
+# Map Godot resource paths to their locations alongside standalone clients.
+LICENSES = {
+    "LICENSE": "LICENSE",
+    "client/GODOT_LICENSE.txt": "licenses/GODOT_LICENSE.txt",
+    "client/ui/fonts/OFL.txt": "licenses/OFL.txt",
+}
 PRIVATE = (".keystore", ".jks", ".p12", ".pfx", ".pem", ".key", ".mobileprovision")
 
 
@@ -71,6 +76,9 @@ def check_client(files, tag):
     for name in ("project.binary", *DATA, *LICENSES):
         if not files.get(name):
             raise ValueError(f"Missing exported asset {name}")
+    for name in LICENSES:
+        if files[name] != (ROOT / name).read_bytes():
+            raise ValueError(f"Exported {name} differs from the source. Re-export all clients")
     project = files["project.binary"]
     # ECFG stores a length-prefixed key followed by a serialized Variant.
     # Check the actual shipped settings, even for exports built on other hosts.
@@ -160,7 +168,7 @@ def android_filename(folder):
 
 
 def clients(build, output, tag):
-    licenses = {"licenses/" + Path(name).name: ROOT / name for name in LICENSES}
+    licenses = {dest: ROOT / src for src, dest in LICENSES.items()}
     for platform, binary, extension in (("windows", "SlimmyDrift.exe", "zip"),
                                         ("linux", "SlimmyDrift.x86_64", "tar.gz")):
         folder = build / platform
@@ -199,7 +207,8 @@ def servers(work, output):
         env["GOARCH"] = arch
         go("build", "-mod=readonly", "-buildvcs=false", "-ldflags=-s -w",
            "-o", str(binary), "-trimpath", ".")
-        files = {binary.name: binary, "README.txt": ROOT / "tools/SERVER.txt"}
+        files = {binary.name: binary, "README.txt": ROOT / "tools/SERVER.txt",
+                 "LICENSE": ROOT / "LICENSE"}
         # Ask the selected toolchain for actual dependencies and their cache
         # directories. Include licenses even when the module cache is custom.
         goroot = Path(go("env", "GOROOT"))

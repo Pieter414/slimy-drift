@@ -36,4 +36,7 @@ The executable reads process environment variables at startup.
 
 See docs/deployment.md and docs/protocol.md in the matching source release
 for proxy configuration, monitoring and multiplayer protocol details.
+
+The original Slimmy Drift server code is licensed under the PolyForm
+Strict License 1.0.0. See LICENSE in this archive for the full terms.
 Redistribution notices for Go and its dependencies are in licenses/.

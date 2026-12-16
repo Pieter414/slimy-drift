@@ -114,6 +114,13 @@ art, audio bus, every song, engine and horn, all previews, baked scenes,
 game data and licenses. It also checks that the
 editor assistant and its debugger have been stripped.
 
+All six export presets include the [project license](../LICENSE). The
+standalone Windows, Linux, Web and server archives also carry a readable
+`LICENSE` at the top level. The server has its own [copy](../server/LICENSE)
+so the Docker image can include `/LICENSE` with just the server directory
+as its build context. Keep both copies identical. The release tests check
+them before packaging.
+
 ## GitHub Releases
 
 [Game and server](../.github/workflows/ci.yml) checks pull requests, pushes

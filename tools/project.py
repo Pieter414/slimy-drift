@@ -181,7 +181,7 @@ def check_package(preset):
     if preset == "Android":
         with zipfile.ZipFile(out / "SlimmyDrift.apk") as apk:
             entries = (n for n in apk.namelist() if n.startswith("assets/"))
-            data = "\n".join(entries).encode() + apk.read("assets/project.binary")
+            data = "\n".join(entries).encode() + apk.read("assets/project.binary") + apk.read("assets/LICENSE")
     elif preset == "macOS":
         with zipfile.ZipFile(out / "SlimmyDrift.zip") as archive:
             data = archive.read("Slimmy Drift.app/Contents/Resources/Slimmy Drift.pck")
@@ -190,6 +190,9 @@ def check_package(preset):
     else:
         return  # iOS exports an Xcode project. Check the built app on the Mac.
 
+    # Check the text itself since GODOT_LICENSE.txt also contains the word LICENSE.
+    if (ROOT / "LICENSE").read_bytes() not in data:
+        raise RuntimeError(f"{preset} export is missing the current project license")
     # Packed resource paths are present in the PCK's unencrypted file index.
     tracks = json.loads((ROOT / "server/data/tracks.json").read_text(encoding="utf-8"))
     cars = json.loads((ROOT / "server/data/cars.json").read_text(encoding="utf-8"))

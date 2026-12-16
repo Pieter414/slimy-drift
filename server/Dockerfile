@@ -6,6 +6,7 @@ COPY . .
 RUN mkdir -p /out/saves && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/slimmy-server .
 
 FROM scratch
+COPY LICENSE /LICENSE
 COPY --from=build /out/slimmy-server /slimmy-server
 COPY --chown=65532:65532 --from=build /out/saves /data
 USER 65532:65532

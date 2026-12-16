@@ -15,7 +15,8 @@
   <a href="docs/play.md#host-a-room">Host a room</a> ·
   <a href="#cross-play-and-controls">Platforms &amp; controls</a> ·
   <a href="#field-guide">Field guide</a> ·
-  <a href="#full-trailer">All trailers</a>
+  <a href="#full-trailer">All trailers</a> ·
+  <a href="#license">License</a>
 </p>
 
 **Slimmy Drift** is an icy multiplayer racer with tiny cars, floppy slime
@@ -753,5 +754,21 @@ The cars, slime passengers, scenery and music are original. The trailer
 mixes gameplay, replays of server-simulated crashes and staged shots.
 Some races use scripted inputs, including the two ghost laps. Lobby and career
 examples use sample profiles. The voice demo uses generated sound.
-[Godot](client/GODOT_LICENSE.txt) powers the client. The
-[Nunito font](client/ui/fonts/OFL.txt) is distributed under the SIL Open Font License.
+
+## License
+
+Copyright © 2026 Heraldo Arman
+
+All original Slimmy Drift code is licensed under the
+[PolyForm Strict License 1.0.0](LICENSE). This includes the game client,
+shaders, multiplayer server, tools, tests, and build and deployment scripts.
+
+You can play and host races with friends for noncommercial purposes.
+The license does not grant permission to redistribute the software, modify
+it or create derivative works. To invite friends, share the
+[official downloads](https://github.com/slimmy-drift/slimy-drift/releases/latest).
+
+Third-party components retain their own licenses. These include
+[Godot](client/GODOT_LICENSE.txt), [Nunito](client/ui/fonts/OFL.txt),
+[Godot AI](addons/godot_ai/LICENSE) and [Godogen](.agents/skills/GODOGEN-LICENSE.md).
+Server downloads include notices for Go and its dependencies in `licenses/`.
