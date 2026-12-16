@@ -5,6 +5,7 @@ import "math"
 // Keep enough in reserve to reach the next pad if traffic or a tight
 // switchback prevents this stop. Mirrors Pilot.FUEL_RESERVE.
 const pilotFuelReserve = 45
+const pilotAdverse = blackIce | unstableWeather | noBrakes | lowGravity
 
 // Like client/driving/pilot.gd, a rival chooses inputs only. It shares
 // the same tires, checkpoint rules, recovery cooldown and adaptive model.
@@ -13,7 +14,7 @@ type pilot struct {
 	gate, recoveries, retries      int
 	parking                        int
 	pullIn                         bool
-	lane, home                     float64
+	lane, home, caution            float64
 	rival                          *racer
 }
 
@@ -23,6 +24,22 @@ func newPilot(position, level int) *pilot {
 		home = 1.35
 	}
 	return &pilot{level: level, lane: home, home: home}
+}
+
+// Assign by rival order, independent of human seats and their crew sizes.
+// Each trio mixes a pro, a rookie and a midfield driver. Keep the neutral
+// pilot for stand-ins and course validation. Mirrors Pilot.set_grid.
+func (p *pilot) setGrid(index, count int) {
+	p.caution = [maxBots]float64{.15, 1, .5, .38, 0, .84, .74, .24, .61}[index]
+	if count == 1 {
+		p.caution = .5
+	}
+	switch p.level {
+	case 0:
+		p.caution = .12 + .88*p.caution
+	case 2:
+		p.caution *= .85
+	}
 }
 
 func (v vec) angleTo(w vec) float64 {
@@ -152,10 +169,25 @@ func (p *pilot) inputFor(r *race, d *racer, traffic *[maxPlayers + maxBots]proje
 	// Check the grade at turn-in and 14 m ahead, so a steep descent still
 	// gets the full braking margin. The launch plan above 18 m/s is fixed.
 	corner := -margin
-	if len(track.Ramps) >= 6 && !track.bidirectional && r.mods&(blackIce|unstableWeather|noBrakes|lowGravity) == 0 {
+	technical := len(track.Ramps) >= 6 && !track.bidirectional
+	if technical && r.mods&pilotAdverse == 0 {
 		slope := max(track.segments[i].roadAccel, track.segments[(i+5)%n].roadAccel)
 		pace := clamp((.48-slope)*4, 0, 1)
 		corner += pace * (.1 + .9*margin)
+	}
+	// Rookies lift earlier for bends. Taper the extra lift below 8 m/s so
+	// low-grip cars can still rotate out of the tightest uphill hairpins.
+	if d.gates > 0 && d.gates != p.gate && p.caution > 0 {
+		lift := .16
+		if technical {
+			lift = .11
+		}
+		if r.mods&pilotAdverse != 0 {
+			lift *= .5
+		}
+		// Learn the route so a first-lap gap doesn't compound over five laps.
+		lap := 1 + (d.gates-1)/gateCount
+		corner -= p.caution * lift * clamp((goal-5)/3, 0, 1) / float64(lap*lap)
 	}
 	goal *= 1 + corner*clamp((18-goal)/6, 0, 1)
 	if r.mods&noBrakes != 0 {
@@ -428,6 +460,12 @@ func (p *pilot) laneSpeed(r *race, d *racer, traffic *[maxPlayers + maxBots]proj
 		p.lane = traffic[p.rival.seat.id-1].offset
 		return math.Inf(1)
 	}
+	// With less braking or grip available, commit to the escape lane
+	// immediately. Hesitation here can trap a whole queue behind a spin.
+	hesitation := p.caution
+	if r.mods&pilotAdverse != 0 {
+		hesitation = 0
+	}
 	line, limit := p.home, math.Inf(1)
 	if obstacle != nil {
 		offset := traffic[obstacle.seat.id-1].offset
@@ -446,10 +484,14 @@ func (p *pilot) laneSpeed(r *race, d *racer, traffic *[maxPlayers + maxBots]proj
 		if p.level == 0 {
 			lift, space, slow = 16, 9, 1.8
 		}
+		// A less confident driver waits for a bigger opening to pass.
+		lift = min(18, lift+5*hesitation)
+		space += 1.8 * hesitation
 		if gap > 1 && gap < lift {
 			limit = max(slow, obstacle.vel.dot(near.tangent)+(gap-space)*.8)
 		}
 	}
-	p.lane += clamp(line-p.lane, -dt*6.5, dt*6.5)
+	change := dt * (6.5 - 2*hesitation)
+	p.lane += clamp(line-p.lane, -change, change)
 	return limit
 }

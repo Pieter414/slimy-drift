@@ -211,6 +211,14 @@ func (d *friendDirectory) apply(req friendRequest, now time.Time) reply {
 	} else if p == nil {
 		return rejected("signin")
 	}
+	if req.Op == "delete_profile" {
+		// The typed public code confirms the account already authenticated
+		// by the full F- key. It can never select a different target.
+		if req.ID != id {
+			return rejected("confirm")
+		}
+		return d.deleteProfile(id, p)
+	}
 	me := d.here(id)
 	me.seen = now
 	if req.Op == "publish" {
@@ -253,10 +261,7 @@ func (d *friendDirectory) apply(req friendRequest, now time.Time) reply {
 	default:
 		return rejected("invalid")
 	}
-	if persistent && d.cloud.dir != "" && !d.cloud.write("social", directoryID, d.db) {
-		// Never serve a mutation that failed to reach disk.
-		d.loaded = false
-		d.db = socialData{map[string]*socialProfile{}, map[string]*racingClub{}, map[string]*communityCourse{}}
+	if persistent && !d.persist() {
 		return rejected("storage")
 	}
 	if courses {
@@ -267,6 +272,53 @@ func (d *friendDirectory) apply(req friendRequest, now time.Time) reply {
 		out["key"] = key
 	}
 	return out
+}
+
+func (d *friendDirectory) persist() bool {
+	if d.cloud.dir == "" || d.cloud.write("social", directoryID, d.db) {
+		return true
+	}
+	// Reload the previous atomic snapshot before serving another request.
+	d.loaded = false
+	d.db = socialData{map[string]*socialProfile{}, map[string]*racingClub{}, map[string]*communityCourse{}}
+	return false
+}
+
+// Caller holds d.mu. All durable references live in the social file, separate
+// from cloud saves, time boards and active room seats.
+func (d *friendDirectory) deleteProfile(id string, p *socialProfile) reply {
+	if p.Club != "" {
+		if why := d.clubAction(friendRequest{Op: "club_leave"}, id, p); why != "" {
+			return rejected(why)
+		}
+	}
+	delete(d.db.People, id)
+	for _, other := range d.db.People {
+		delete(other.Friends, id)
+		delete(other.Requests, id)
+		delete(other.Blocked, id)
+	}
+	for ref, course := range d.db.Courses {
+		if course.Author == id {
+			delete(d.db.Courses, ref)
+			continue
+		}
+		delete(course.Stars, id)
+		delete(course.Saved, id)
+	}
+	if !d.persist() {
+		return rejected("storage")
+	}
+	// Keep presence, invitations and validation cooldowns on a failed write.
+	delete(d.online, id)
+	delete(d.retryAfter, id)
+	for _, other := range d.online {
+		delete(other.inbox, id)
+		if other.follows == id {
+			other.follows = ""
+		}
+	}
+	return reply{"ok": true}
 }
 
 func validRoomCode(code string) bool {

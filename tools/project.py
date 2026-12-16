@@ -19,13 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
 # These groups are also the Actions matrix. Local "check" runs the same
-# tests in one checkout and shares one temporary server across online groups.
+# tests in one checkout with the same per-group server isolation as CI.
 CLIENT = (
     "network", "net_motion", "crew", "balance", "vehicles", "audio", "garage",
     "updates", "archive", "weather", "split_screen", "tape", "studio", "replay_library", "results",
     "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
     "events", "mechanics", "training", "performance", "field_guide", "disasters", "crash_props", "tournament", "friendship",
-    "glow_up", "dashboard", "galleries", "paddock_ui",
+    "glow_up", "dashboard", "galleries", "paddock_ui", "finish", "legal",
 )
 ROAD = ("road_surface", "road_clearance", "road_features_view")
 ROOMS = {
@@ -167,9 +167,13 @@ def check(race, group="all"):
             list(pool.map(lambda i: check_solo(i, parallel=True), range(SOLO_SHARDS)))
     elif group in SOLO:
         check_solo(SOLO.index(group))
-    if group == "all" or group in ROOMS:
+    # Keep the account store and per-IP admission budget private to each
+    # group. A preceding cloud suite must not rate-limit the social tests.
+    for suite, scripts in ROOMS.items():
+        if group not in ("all", suite):
+            continue
         with room_server():
-            for name in (ONLINE if group == "all" else ROOMS[group]):
+            for name in scripts:
                 timeout = 300 if name in ("online_race", "spectate_online") else 150
                 godot("--script", f"res://tests/{name}.gd", timeout=timeout)
     print(f"Checks passed ({group}).")
@@ -178,10 +182,12 @@ def check(race, group="all"):
 def check_package(preset):
     """Check packaged resources without starting a platform-specific client."""
     out = BUILD / preset.lower()
+    documents = ("LICENSE", "PRIVACY.md", "TERMS.md")
     if preset == "Android":
         with zipfile.ZipFile(out / "SlimmyDrift.apk") as apk:
             entries = (n for n in apk.namelist() if n.startswith("assets/"))
-            data = "\n".join(entries).encode() + apk.read("assets/project.binary") + apk.read("assets/LICENSE")
+            data = "\n".join(entries).encode() + apk.read("assets/project.binary")
+            data += b"".join(apk.read(f"assets/{name}") for name in documents)
     elif preset == "macOS":
         with zipfile.ZipFile(out / "SlimmyDrift.zip") as archive:
             data = archive.read("Slimmy Drift.app/Contents/Resources/Slimmy Drift.pck")
@@ -190,9 +196,10 @@ def check_package(preset):
     else:
         return  # iOS exports an Xcode project. Check the built app on the Mac.
 
-    # Check the text itself since GODOT_LICENSE.txt also contains the word LICENSE.
-    if (ROOT / "LICENSE").read_bytes() not in data:
-        raise RuntimeError(f"{preset} export is missing the current project license")
+    # Check the actual contents so stale or partial legal notices can't ship.
+    for name in documents:
+        if (ROOT / name).read_bytes() not in data:
+            raise RuntimeError(f"{preset} export is missing the current {name}")
     # Packed resource paths are present in the PCK's unencrypted file index.
     tracks = json.loads((ROOT / "server/data/tracks.json").read_text(encoding="utf-8"))
     cars = json.loads((ROOT / "server/data/cars.json").read_text(encoding="utf-8"))

@@ -46,6 +46,9 @@ floppy slime co-drivers original. There are no guardrails.
 - `client/replay/` owns the bounded recording format and local library.
   Validate imports before allocation and playback. Playback, guest ghosts
   and spectators cannot earn career credit. See [the replay format](docs/replays.md).
+  `layout_id` fingerprints the course for v8 tapes. `record_id` also
+  includes the handling revision for ghosts, best times and boards.
+  Keep older keys in profile backups when changing how a car drives.
   Keep older recording IDs stable. Test legacy tapes and current high-altitude
   recordings. What If practice must stay isolated from the source tape,
   multiplayer and race rewards.
@@ -91,6 +94,11 @@ floppy slime co-drivers original. There are no guardrails.
   exports and replays. Keep the in-flight transfer alive across menu changes.
   Exercise `/api/social` with persistent and in-memory test accounts.
   Test guest edits, resync and stale revisions in collaborative Workshop.
+  Friends profile deletion uses the matching private key and public code.
+  Test removal with disposable data only. Never couple it to cloud save
+  deletion or room membership. Keep [privacy](PRIVACY.md) and [terms](TERMS.md)
+  in sync with these features. The offline reader and release packages use
+  those same files. Verify both documents with `tests/legal.gd`.
 - Both sides read `server/data/`. Edit the plans in `tools/generate_tracks.py`
   and run it to rebuild the track JSON. Rendering lives in `client/world/`.
   Track previews, three flyover shots, and a distinct original song keyed

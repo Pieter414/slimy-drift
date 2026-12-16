@@ -49,6 +49,8 @@ func _run() -> void:
 	if visitor.get_node("%PlayerName").text != "Guest" or visitor.get_node("%You").visible:
 		_fail("guest row identity")
 		return
+	if not await _room_listing():
+		return
 	if not await _controller_room():
 		return
 	if not await _room_tools():
@@ -80,6 +82,9 @@ func _run() -> void:
 	var rejoined := func(): return room.visible and roster.get_child_count() == 2
 	if not await _until("join rebuilds the roster", rejoined):
 		return
+	if _lobby._ticket.listing.visible:
+		_fail("guest must not see the host visibility switch")
+		return
 	await _press(_lobby._crews)
 	var editor := _lobby.get_node("%CrewEditor")
 	if not editor.visible or editor.editable or not _lobby._adaptive.disabled or editor.get_node("%Save").visible:
@@ -93,6 +98,40 @@ func _run() -> void:
 	_guest.leave_room()
 	print("Lobby UI smoke test passed")
 	quit(0)
+
+
+func _room_listing() -> bool:
+	var action: Button = _lobby._ticket.listing
+	var code := _local.room_code
+	if _local.listed or not action.is_visible_in_tree() or action.disabled or action.text != "Make public":
+		_fail("private by default with an obvious host control")
+		return false
+	await _press(action)
+	if not _lobby._page or _lobby._page.name != "RoomListing" or _local.listed:
+		_fail("sharing the code requires confirmation")
+		return false
+	await _press(_lobby._page.close_button)
+	if _lobby._page or _local.listed or not action.has_focus():
+		_fail("keep private restores the host control")
+		return false
+	await _press(_lobby._invite)
+	await _press(_lobby._page._public)
+	if not _lobby._page or _lobby._page.name != "RoomListing":
+		_fail("Invite requires the same consent")
+		return false
+	await _press(_lobby._page._confirm)
+	if not await _until("public visibility", func(): return _local.listed and _guest.listed):
+		return false
+	if _lobby._page or action.text != "Make private" or _lobby._ticket._caption.text != "PUBLIC ROOM":
+		_fail("public state reported in the lobby")
+		return false
+	await _press(action)
+	if not await _until("private visibility", func(): return not _local.listed and not _guest.listed):
+		return false
+	if _local.room_code != code or _guest.room_code != code or _lobby._ticket._caption.text != "PRIVATE ROOM":
+		_fail("hiding a room keeps the invite and drivers")
+		return false
+	return true
 
 
 func _controller_room() -> bool:

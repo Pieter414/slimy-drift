@@ -1,4 +1,6 @@
 extends "res://client/ui/room_page.gd"
+signal change_listing
+
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Social := preload("res://client/network/social.gd")
 const QR := preload("res://client/ui/invite_qr.gd")
@@ -36,7 +38,7 @@ func _build() -> void:
 		qr_box.add_child(copy)
 	var side := UI.column(11)
 	body.add_child(UI.expand(side))
-	_public = UI.button("", _list_room, "", 52)
+	_public = UI.button("", change_listing.emit, "", 52)
 	_public.name = "Visibility"
 	side.add_child(_public)
 	side.add_child(UI.label("Saved setups on this device", 23, true))
@@ -63,18 +65,15 @@ func _copy(invite: String) -> void:
 	_status.text = "Invite copied."
 
 
-func _list_room() -> void:
-	GameSession.set_listing(not GameSession.listed)
-	_public.disabled = true
-
-
 func refresh() -> void:
 	var host := GameSession.is_host()
-	detail.text = "Anyone on this server can join." if GameSession.listed else "Private room. Share this invite with friends."
+	detail.text = "Public room. Anyone on this server can find the code." if GameSession.listed else "Private room. Share this invite with friends."
+	if GameSession.listed and GameSession.players.size() >= GameSession.capacity:
+		detail.text = "Public room. Hidden from Find a room while full."
 	_public.disabled = not host
 	UI.symbol(_public, "lock" if GameSession.listed else "online", UI.PAPER)
 	if host:
-		_public.text = "Unlist from public rooms" if GameSession.listed else "List publicly so anyone can join"
+		_public.text = "Make private" if GameSession.listed else "Make public"
 	else:
 		_public.text = "Only the host can change visibility"
 		_public.icon = null

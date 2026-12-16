@@ -5,7 +5,7 @@
 ## Start playing
 
 **[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)**
-and open **Assets** for your platform. This guide covers **v0.9.0**.
+and open **Assets** for your platform. This guide covers **v0.9.1**.
 For an older download, open the guide at its release tag. Solo works
 offline on every platform. Local multiplayer needs a desktop. For
 online play, choose the same release and room server as your friends.
@@ -15,15 +15,15 @@ online play, choose the same release and room server as your friends.
 | Windows | Extract the entire ZIP. Run `SlimmyDrift.exe` with `SlimmyDrift.pck` beside it. |
 | Linux | Extract the archive and launch `SlimmyDrift.x86_64` alongside its PCK. If needed, run `chmod +x SlimmyDrift.x86_64`. |
 | macOS | Extract the universal app. The release build is unsigned. |
-| Android | Install the official APK. If you already have the v0.8.0 release, accept the update without uninstalling. |
+| Android | Install the official APK over v0.8.0 or v0.9.0 without uninstalling. |
 | Web | Serve the extracted Web folder over HTTP locally or HTTPS online. See [Browser preview](#browser-preview). |
 | iOS | Open your group's Web version in a browser or [export and sign a native build](builds.md#ios) on a Mac with Xcode. |
 
-**Upgrading Android from the official v0.8.0 release?** Install the
-official v0.9.0 APK over it. Both use the same app ID and
+**Upgrading Android from an official v0.8.0 or v0.9.0 installation?** Install the
+official v0.9.1 APK over it. These builds use the same app ID and
 [release key](builds.md#android), so Android can update in place and
 keep local progress. For an extra copy, open **Settings → Saves → Files**
-in v0.8.0 and export your profile. In v0.9.0, look under
+in v0.8.0 and export your profile. From v0.9.0 onward, look under
 **Settings → Account & saves → Files**.
 
 **Coming from a debug build or an APK signed with a different key?**
@@ -64,6 +64,17 @@ where you choose the download and install it yourself. **Remind me later**
 dismisses the notice for this session. **Skip this version** hides it for
 that release. Open **Settings → Graphics** to turn off **Check at launch**
 or use **Check for updates** manually. You can still race offline.
+
+### Privacy and terms
+
+Open **Settings → Account & saves**. The **Privacy policy** and **Terms**
+buttons stay at the bottom of the page, even when transfers are unavailable.
+Read offline by scrolling, using **Page up / Page down** or pressing the
+controller bumpers. Only a provider link opens a browser.
+
+You can also read the [privacy policy](../PRIVACY.md), including
+[data deletion instructions](../PRIVACY.md#access-and-deletion), and
+the [terms and conditions](../TERMS.md) on GitHub.
 
 ### Move your save
 
@@ -170,6 +181,17 @@ screen shows your selected circuit, event and rules together.
 3. Cross the line, aim for the glowing rings and brake before each sharp
    bend. For traffic, add up to nine rivals and choose **Chill**,
    **Quick** or **Wild** under **Rival style**.
+
+**Try three rivals for a mixed field.** One bot drives at a midfield pace.
+Two give you a pro and a rookie. Three or more include all three skill
+levels. Pros pass sooner. Rookies lift early for bends, wait for a wider
+gap and gain confidence on later laps. Style still sets how aggressively
+they race you. The same mix works in online rooms with bots.
+
+For a clean exit, [tap Drift, then release](mechanics.md#catch-a-slide).
+Holding the handbrake slows the car even with Gas pressed. The new handling
+starts a separate set of best times and ghosts. Older times stay in your
+profile and old race replays still play.
 
 ![Solo race setup with the course preview, event, rules and drivers](media/setup-v09.jpg)
 
@@ -286,7 +308,8 @@ players, **Relay Race** hands over the whole car every two rings.
 
 Each split-screen driver can change their camera independently. Hold **Look back** to check behind you. Split
 screen leaves the mirror off and uses P1's perspective for stereo sound.
-When you finish, your panel follows the leading active car. After all
+When you finish, your panel shows your car rolling clear of the line,
+then follows the leading active car. After all
 local drivers finish, the remaining bots run on fast-forward.
 
 | Action | WASD seat | Arrows seat | Gamepad |
@@ -341,7 +364,7 @@ exits the room for the whole computer.
 
 ## Host a room
 
-Choose **Multiplayer** from home. The v0.9.0 clients use
+Choose **Multiplayer** from home. The v0.9.1 clients use
 [protocol 8](protocol.md). Everyone needs the same room server. Share
 its hostname with the six-character code. A code works only on the
 server that issued it. On native builds enter the hostname in the server
@@ -381,7 +404,7 @@ go -C server run .
    is ready, the host presses **Start race**. After a setup change, check
    the notice and ready up again if needed.
 
-![Room invite, setup, readiness and connection readings for each player](media/room-v09.jpg)
+![Host lobby with Make public below the invite code and connection quality beside each driver](media/room-v091.png)
 
 Check the **bars and milliseconds** in each person's row before starting.
 Each measures one player's round trip to the room server.
@@ -415,6 +438,13 @@ your private key and press **Sign in**.
 Friend accounts, [cloud backups](#cloud-saves-and-friends) and room codes
 are separate. Keep a copy of each private key you intend to use again.
 
+To leave Friends permanently, open **Friends → Account → Delete Friends
+profile** on the same server. Check the account name and host, enter the
+displayed public D code and choose **Delete permanently**. This removes
+the profile, social links, published tracks, votes and favorites. If you
+own a club it closes for everyone. Local progress, cloud saves, time
+boards and active room seats remain. **Sign out** keeps your profile.
+
 To [publish, rate or favorite a circuit](circuits.md#find-and-publish-circuits),
 use this same profile under **Studio → Track workshop → Share → Community circuits**.
 You can browse tracks before signing in.
@@ -425,11 +455,12 @@ You can browse tracks before signing in.
   short public HTTPS address and the Web game at the site root, it opens
   the site with the code filled in. A local address, long address or custom socket path produces a
   code-only QR. For server-only hosting, copy the printed code instead. Enter that code on the same server.
-- A host can choose **List publicly so anyone can join**. On that server,
-  open **Multiplayer → Find a room** and search by region, route or code.
-  Filter by crew, event, available seats and ping. All listings share that
-  server's region and round trip. **Unlist from public rooms** hides a room.
-  Anyone with its code can still join.
+- As the host, press **Make public** just below the room code and confirm.
+  The same control appears in **Invite**. Everyone on that server can
+  see the code under **Multiplayer → Find a room** when your lobby has
+  space. Full rooms and races in progress are hidden. Public status
+  carries over to a rematch. Press **Make private** to remove the listing.
+  Anyone with the code can still join. Create a new room for a fresh code.
 - **Invite** has four local preset slots. Save a course, lap count, mode,
   event, rules and schedule together. Loading a preset as host resets the
   cup and clears readiness. It does not save the room's invite code or
@@ -802,6 +833,14 @@ stops at the last ring. You must drive the finish yourself. Practice,
 blind challenges, Last Car Standing and Hide and Seek have no stand-in.
 
 ## Read the results
+
+In Circuit, your time and place lock when you cross the line. The camera
+stays with you for a moment as your car coasts clear. Other drivers see
+you fade away, and you can no longer block their finish. If the race is
+still live, the view switches to the remaining drivers. **Reduced motion**
+keeps the chase camera steady.
+
+![Two cars at the line and the winner's finish card](media/finish-v091.png)
 
 After a big hit or a close finish, **Skip** takes you past the slow-motion
 reel. **Highlights** can show a crash, a long jump, a fall and a photo

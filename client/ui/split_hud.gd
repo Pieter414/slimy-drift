@@ -217,6 +217,7 @@ func project_tags(camera: Camera3D, vehicles: Dictionary, target: int) -> void:
 		if not screen.has_point(tip) and not screen.has_point(camera.unproject_position(pivot)):
 			tag.hide()
 			continue
+		tag.modulate.a = car.finish_opacity
 		tag.pin(tip * factor, depth, size.x / TAG_SCALE)
 
 

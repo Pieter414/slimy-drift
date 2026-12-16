@@ -94,6 +94,7 @@ func _init(
 			_pilots.append(Pilot.new(id, difficulty, _other, reverse_limits))
 		else:
 			_pilots.append(Pilot.new(id, difficulty, track, limits))
+		_pilots[-1].set_grid(i, rivals)
 	if mods & Rules.GARAGE:
 		var choices := Data.cars.keys()
 		choices.shuffle()
@@ -227,8 +228,9 @@ func _advance(axes: Vector2, drift: bool) -> void:
 	cars[0].tune = tune
 	for i in range(human_count, cars.size()):
 		if cars[i].finish_ms == 0:
-			var planned := Vector2.ZERO if Events.platform(event) else _pilots[i - human_count].input_for(cars[i], _model(i), STEP, cars, laps)
-			_inputs[i] = Events.chase(event, frame.tick, cars[i], cars, planned)
+			var pilot := _pilots[i - human_count]
+			var planned := Vector2.ZERO if Events.platform(event) else pilot.input_for(cars[i], _model(i), STEP, cars, laps)
+			_inputs[i] = Events.chase(event, frame.tick, cars[i], cars, planned, pilot.caution)
 			if mods & Rules.FUEL:
 				_drift[i] = cars[i].fuel < Pilot.FUEL_RESERVE and cars[i].pit > 0
 			if event == "tandem" and cars[i].pit == 0:

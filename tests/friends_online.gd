@@ -114,13 +114,64 @@ func _run() -> void:
 	_expect(_session.chat_log.size() == 1, "No muted text")
 	_peer.leave_room()
 	await _until(func(): return _session.is_host(), "Host migration")
-	_session.leave_room()
-	_expect(_session.chat_log.is_empty(), "No cross-room chat")
 	await _send("logout")
 	_expect(not Club.signed_in() and Club.profile.is_empty(), "Sign out")
+	await _deletion(key_a, key_b, b.id)
+	_session.leave_room()
+	_expect(_session.chat_log.is_empty(), "No cross-room chat")
 	_lobby.free()
 	_peer.free()
 	_client.queue_free()
 	await process_frame
-	print("Friends, parties, club privacy, browser, chat and room transfer · ", _bad, " failures.")
+	print("Friends, parties, club privacy, profile deletion, browser, chat and room transfer · ", _bad, " failures.")
 	quit(1 if _bad else 0)
+
+
+func _deletion(owner_key: String, member_key: String, member_id: String) -> void:
+	var driver: String = root.get_node("Profile").driver_name
+	var code: String = _session.room_code
+	var owner := await _send("login", {"key": owner_key})
+	_lobby._show_friends()
+	var account: Control = _lobby._page
+	await _until(func(): return not account._client.busy(), "Owner refresh")
+	account._select(3)
+	account.find_child("DeleteProfile", true, false).pressed.emit()
+	_expect(account.close_button.text == "Cancel" and account.close_button.has_focus(), "Cancel by default")
+	_expect(account.close_button.find_valid_focus_neighbor(SIDE_BOTTOM) == account._delete_input,
+		"Controller reaches confirmation input from Cancel")
+	account._delete_input.text = member_id
+	account._delete_input.text_changed.emit(member_id)
+	_expect(account._delete_now.disabled, "Another public ID cannot confirm deletion")
+	account._delete_now.pressed.emit()
+	account.gamepad_cycle(1)
+	_expect(not account._deleting and not account._tabs.visible, "No deletion from a stale input or tab switch")
+	_lobby.back()
+	_expect(account._tabs.visible and account._page == 3 and Club.signed_in(), "Back cancels profile deletion")
+	account.find_child("DeleteProfile", true, false).pressed.emit()
+	account._delete_input.text = owner.id.to_lower()
+	account._delete_input.text_changed.emit(account._delete_input.text)
+	_expect(not account._delete_now.disabled, "Matching public code enables confirmation")
+	account._delete_now.pressed.emit()
+	_lobby.back()
+	_expect(account._deleting and _lobby._page == account, "Keep deletion in progress")
+	await _until(func(): return not account._deleting, "Delete owner")
+	_expect(not Club.signed_in() and Club.private_key().is_empty() and Club.profile.is_empty()
+		and "deleted" in account._status.text, "Only a confirmed deletion clears the session")
+	_lobby.back()
+	_client.send.call_deferred("login", {"key": owner_key})
+	var rejected: Array = await _client.completed
+	_expect(rejected[1].has("error") and not Club.signed_in(), "Deleted profile cannot sign in")
+	var member := await _send("login", {"key": member_key})
+	_expect(not member.has("club") and member.friends.is_empty() and member.leader == "", "Club and party cleanup")
+	_lobby._show_friends()
+	account = _lobby._page
+	await _until(func(): return not account._client.busy(), "Member refresh")
+	account._select(3)
+	account._ask_delete()
+	account._delete_input.text = member_id
+	account._delete_input.text_changed.emit(member_id)
+	account._delete_now.pressed.emit()
+	_lobby._dismiss_page()
+	await _until(func(): return not Club.signed_in(), "Deletion survives a room closing the panel")
+	_expect(_session.room_code == code and _session.is_host() and root.get_node("Profile").driver_name == driver,
+		"Deleting a social profile leaves the seat and local player intact")

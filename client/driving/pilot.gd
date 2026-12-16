@@ -6,11 +6,14 @@ const Rules := preload("res://client/game/rules.gd")
 const RETRY_LINES := [1.35, 0.0, -0.6, 0.6, -1.35]
 const CHILL := 0
 const WILD := 2
+const ADVERSE := Rules.ICE | Rules.WEATHER | Rules.NO_BRAKES | Rules.GRAVITY
+const GRID_CAUTION := [.15, 1., .5, .38, 0., .84, .74, .24, .61]
 const FUEL_RESERVE := 45.0 # Room to try the next pad when traffic blocks this one.
 const CORNER_ACCEL := 2.05 # m/s², including thrust angled into a powered drift
 const BRAKE_DECEL := 9.6 # Leave some of the available braking force for steering.
 const TURN_IN := 14.0 # Start rotating this many meters before the bend.
 
+var caution := 0.0
 var _lane: float
 var _home_lane: float
 var _level: int
@@ -33,6 +36,17 @@ func _init(seat: int, level: int, track: Dictionary, limits := PackedFloat32Arra
 	_level = level
 	_home_lane = -1.35 if seat % 2 else 1.35
 	set_course(track, limits)
+
+
+## Each trio mixes a pro, a rookie and a midfield driver. Index by rival,
+## independent of human seats. Leave reference laps and replay pilots alone.
+func set_grid(index: int, count: int) -> void:
+	caution = .5 if count == 1 else GRID_CAUTION[index]
+	match _level:
+		CHILL:
+			caution = .12 + .88 * caution
+		WILD:
+			caution *= .85
 
 
 ## A turnaround reverses the velocities and all path indices. Forget
@@ -123,10 +137,19 @@ func input_for(
 	# 14 m ahead as well as here. Keep the full margin on steep descents
 	# and leave the jump and adverse-condition plans alone.
 	var corner := -margin
-	if _technical and (mods & (Rules.ICE | Rules.WEATHER | Rules.NO_BRAKES | Rules.GRAVITY)) == 0:
+	if _technical and (mods & ADVERSE) == 0:
 		var slope := maxf(_track.road_accel[k], _track.road_accel[(k + 5) % size])
 		var pace := clampf((0.48 - slope) * 4.0, 0.0, 1.0)
 		corner += pace * (0.1 + 0.9 * margin)
+	# Rookies lift earlier for bends. Taper the extra lift below 8 m/s so
+	# low-grip cars can still rotate out of the tightest uphill hairpins.
+	if caution > 0.0 and s._gates > 0 and s._gates != _retry_gate:
+		var lift := .11 if _technical else .16
+		if mods & ADVERSE:
+			lift *= .5
+		# Learn the route so a first-lap gap doesn't compound over five laps.
+		var lap := 1 + (int(s._gates) - 1) / Drive.GATES
+		corner -= caution * lift * clampf((target_speed - 5.0) / 3.0, 0.0, 1.0) / (lap * lap)
 	target_speed *= 1.0 + corner * clampf((18.0 - target_speed) / 6.0, 0.0, 1.0)
 	if mods & Rules.NO_BRAKES:
 		# Lift up to 70 m early. Keep the full run-up for each jump.
@@ -363,6 +386,9 @@ func _choose_line(
 		_cooldown = 3.0 + 0.19 * s.id
 		_lane = _opponent.near.offset
 		return INF
+	# Don't hesitate on ice or when brakes may be unavailable. Commit
+	# to the escape lane before a spin can block the whole queue.
+	var hesitation := 0.0 if int(s.get("_mods", 0)) & ADVERSE else caution
 	var line := _home_lane
 	var limit := INF
 	if not obstruction.is_empty():
@@ -374,10 +400,12 @@ func _choose_line(
 		if absf(line - offset) < 2.8:
 			line = clampf(offset - direction * 3.2, -3.7, 3.7)
 		# Chill drivers leave extra braking room, especially behind the player.
-		if gap > 1.0 and gap < (16.0 if _level == CHILL else 9.0):
+		# A less confident driver waits for a bigger opening to pass.
+		var lift := minf(18.0, (16.0 if _level == CHILL else 9.0) + 5.0 * hesitation)
+		if gap > 1.0 and gap < lift:
 			var pace := Vector2(obstruction.vx, obstruction.vz).dot(along)
-			var space := 9.0 if _level == CHILL else 5.0
+			var space := (9.0 if _level == CHILL else 5.0) + 1.8 * hesitation
 			var minimum := 1.8 if _level == CHILL else 7.0
 			limit = maxf(minimum, pace + (gap - space) * 0.8)
-	_lane = move_toward(_lane, line, dt * 6.5)
+	_lane = move_toward(_lane, line, dt * (6.5 - 2.0 * hesitation))
 	return limit

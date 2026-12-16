@@ -1,9 +1,20 @@
-# Gameplay audit for 0.9.0
+# Gameplay audit for 0.9.1
 
 A driver should know what they can control, who can see their screen,
 and what will count toward a result. These are the cases to recheck
 when changing a mode, a room or a vehicle. See the [player guide](play.md)
 for instructions and the [protocol](protocol.md) for server rules.
+
+## Patch checks
+
+| Case | What to verify |
+| --- | --- |
+| [Gas with Drift](../server/drive_test.go) | From 72 km/h, hold both on a straight. All 60 cars should lose speed. Release Drift to accelerate again. Check both spin directions, a stop, jumps, service and No Brakes. |
+| [Rivals](../server/pilot_test.go) | Compare a rookie, midfield driver and pro on the same line. Keep their engine stats identical. Check contact and difficult modifiers on full grids. |
+| [Finish](../tests/finish.gd) | The time freezes while the car rolls clear. It cannot block others or disappear immediately. Test split view, reverse, late join, replay seeking, reduced motion and a jump near the line. |
+| [Public rooms](../tests/lobby.gd) | Only the host can publish. Cancel before confirming. Verify that unlisting hides the code in the directory while the invite still works. |
+| [Privacy and terms](../tests/legal.gd) | Both documents open offline. Page through to the end, return to the invoking button and repeat while transfers are unavailable. |
+| [Delete a Friends profile](../server/delete_profile_test.go) | Use a disposable server only. Check a mismatched code, failed write, simultaneous publication and restart. The separate save, time boards and active room survive. |
 
 ## What should survive a menu change?
 

@@ -447,6 +447,7 @@ func project_tags(camera: Camera3D, vehicles: Dictionary, roster: Dictionary) ->
 			continue
 		label.connected = roster[id].online
 		label.automatic = roster[id].get("auto_drive", false)
+		label.modulate.a = car.finish_opacity
 		# A close pass or a notification cannot send a tag to another lane.
 		label.pin(tip, depth, size.x)
 

@@ -65,6 +65,7 @@ func _run() -> void:
 	_profile._saved.set_value("adaptive_records", lap, 82000)
 	_profile._saved.set_value("rivals_records", lap, 80123)
 	_profile._saved.set_value("records", "tide_ice6_4b9daebf_1", 79000)
+	_profile._saved.set_value("records", Cloud.Data.tracks.tide.layout_id + "_1", 80122)
 	_check(Cloud.times(_profile).size() == 1, "exclude old layouts and other race categories")
 	_check(Cloud.endpoint("ws://remote.invalid/ws").is_empty(), "no plain remote URL")
 	_check(Cloud.endpoint("wss://host.invalid/ws") == "https://host.invalid/api/sync", "same server")

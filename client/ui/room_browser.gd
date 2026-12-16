@@ -158,7 +158,7 @@ func _filter() -> void:
 			entries.append(entry)
 	detail.text = "%s   ·   %d ms   ·   %d of %d open" % [region, _ping, entries.size(), all_rooms.size()]
 	if entries.is_empty():
-		var message := "No open rooms yet. Create one and list it under Invite." if all_rooms.is_empty() else "No matches. Widen your filters or change server."
+		var message := "No open rooms yet. Create a room, then choose Make public under its code." if all_rooms.is_empty() else "No matches. Widen your filters or change server."
 		var tip := UI.centered(UI.label(message, 21, true))
 		tip.custom_minimum_size.y = 288
 		_rows.add_child(tip)

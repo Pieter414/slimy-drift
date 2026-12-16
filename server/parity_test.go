@@ -32,6 +32,9 @@ func TestGodotParity(t *testing.T) {
 		{43, 1, .96, true}, {80, 1, .96, true},
 		{18, .85, -.65, false}, {64, .9, 0, false}, {360, -1, 0, false},
 		{60, -1, -.8, false}, {60, 0, 0, false},
+		// Stop in reverse, launch, pull the handbrake with the gas held,
+		// then release it. Exercise every drive layout straight and sliding.
+		{480, -1, 0, true}, {240, 1, 0, false}, {60, 1, 0, true}, {60, 1, 0, false},
 	}
 	// Select the same stretch of road for both engines, even if a slope is
 	// close enough to the cutoff for float32 rounding to change the choice.

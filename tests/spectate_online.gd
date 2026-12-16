@@ -65,8 +65,19 @@ func _run() -> void:
 		await process_frame
 	var watch: Control = _race._watch
 	var hud := _race.get_node("%HUD")
+	var fleet := _race.get_node("Fleet")
+	var car: Node3D = fleet.vehicles[_race._id]
+	var crossing := car.position
+	var time_ms: int = _race._driver.finish_ms
+	if not _race._finish.active or _race._view != _race._driver or watch.visible or _controls.visible:
+		_fail("hold the winner's camera and stop input at the line")
+		return
+	if not await _until("roll past the line", func(): return car.visible and car.position.distance_to(crossing) > 2.):
+		return
+	if not await _until("follow next driver", func(): return watch.visible and _race._view.id == 2):
+		return
 	if (
-		not _host.finished or _race._driver.place != 1 or _race._view.id != 2
+		not _host.finished or _race._driver.place != 1 or _race._view.id != 2 or _race._driver.finish_ms != time_ms
 		or not watch.is_visible_in_tree() or watch._next.disabled or watch._fast.visible
 		or not hud.spectating or hud.driver.id != 2 or _controls.visible or watch._name.text != "Chaser"
 	):

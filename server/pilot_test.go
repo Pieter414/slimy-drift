@@ -7,6 +7,68 @@ import (
 	"testing"
 )
 
+// Start a real room with two human drivers. The first three rivals must
+// have different racecraft even though their seats start at 21.
+func TestRivalGrid(t *testing.T) {
+	for level := 0; level < 3; level++ {
+		_, room, _ := lobbyPlayers(t, 2)
+		room.options = Options{Rounds: 1, Bots: 3, Level: level}
+		readyAll(room)
+		if reason := room.start(); reason != "" {
+			t.Fatal(reason)
+		}
+		grid := room.race.order[2:]
+		pro, rookie, mid := grid[0].bot, grid[1].bot, grid[2].bot
+		if !(pro.caution < mid.caution && mid.caution < rookie.caution) {
+			t.Fatalf("style %d collapsed the skill mix", level)
+		}
+		for _, d := range grid {
+			if d.bot.level != level || d.spec != d.seat.car {
+				t.Fatal("skill changed the selected style or garage model")
+			}
+		}
+	}
+}
+
+func TestRivalInterception(t *testing.T) {
+	// A rival moving across our nose is still dead ahead at this tick.
+	target := &racer{body: body{pos: vec{0, -8}, vel: vec{5, 0}}}
+	r := race{event: arena, order: []*racer{target}}
+	previous := math.Inf(1)
+	for _, index := range []int{0, 2, 1} {
+		d := &racer{bot: newPilot(1, 1)}
+		d.bot.setGrid(index, 3)
+		r.chase(d)
+		if d.input.steer < 0 || d.input.steer >= previous || d.input.throttle != 1 {
+			t.Fatalf("rival %d took the wrong line: %+v", index, d.input)
+		}
+		previous = d.input.steer
+	}
+}
+
+// Keep the lane, engine and weather identical. Measure real laps through
+// every gate and jump, including the low-grip climb in reverse.
+func TestRivalCornerPace(t *testing.T) {
+	for _, trial := range []struct {
+		track *circuit
+		model string
+		mods  int
+	}{
+		{tracks["tide"], "grt", 0},
+		{reverseTracks["swiss"], "tofu", reverseCircuit},
+	} {
+		var times []int
+		for _, index := range []int{0, 2, 1} { // pro, midfield, rookie
+			p := newPilot(1, 1)
+			p.setGrid(index, 3)
+			times = append(times, drivePilotLap(t, trial.track, trial.model, 1, trial.mods, p))
+		}
+		if times[1]-times[0] < 1000 || times[2]-times[1] < 1000 {
+			t.Errorf("%s: insufficient separation in lap times %v", trial.track.ID, times)
+		}
+	}
+}
+
 // Exercise the most sensitive lines in routine test runs. A slow drift
 // coupe needs to carry speed between the turns on Dino, but the cart
 // needs its braking margin on the steep descent in Bathroom Breakdown.
@@ -82,13 +144,17 @@ func TestBotMatrix(t *testing.T) {
 }
 
 func runPilotLap(t *testing.T, track *circuit, id string, position, mods int) int {
+	return drivePilotLap(t, track, id, position, mods, newPilot(position, 1))
+}
+
+func drivePilotLap(t *testing.T, track *circuit, id string, position, mods int, p *pilot) int {
 	const botID = maxPlayers + 1
 	r := race{
 		track: track, grid: []botInfo{{ID: botID}}, laps: 1, phase: "racing",
 		tick: greenTick, deadlineMS: lapTimeMS, mods: mods,
 	}
 	d := r.addCar(&seat{id: botID, car: cars[id]}, position)
-	d.bot = newPilot(position, 1)
+	d.bot = p
 	jumps := 0
 	for r.phase == "racing" && r.tick < greenTick+lapTimeMS*60/1000 {
 		r.step()

@@ -109,6 +109,78 @@ func TestBrakingDoesNotPowerAChangeOfDirection(t *testing.T) {
 	}
 }
 
+func TestHandbrakeUnderPower(t *testing.T) {
+	// Compare the same flat, straight second at 72 km/h for every stock car.
+	var gas, drift, lift float64
+	for id, model := range cars {
+		a := body{vel: vec{0, -20}}
+		b, c := a, a
+		for range 60 {
+			a.drive(model, controls{throttle: 1})
+			b.drive(model, controls{throttle: 1, handbrake: true})
+			c.drive(model, controls{handbrake: true})
+		}
+		gas += -a.vel.z
+		drift += -b.vel.z
+		lift += -c.vel.z
+		if !b.braking || -b.vel.z >= 19 || -b.vel.z <= -c.vel.z || -a.vel.z < 21 {
+			t.Errorf("%s speeds in m/s: gas %.2f, gas + handbrake %.2f, handbrake %.2f", id, -a.vel.z, -b.vel.z, -c.vel.z)
+		}
+		before := -b.vel.z
+		b.drive(model, controls{throttle: 1})
+		if b.braking || -b.vel.z <= before {
+			t.Errorf("%s handbrake stayed on after release", id)
+		}
+	}
+	factor := 3.6 / float64(len(cars))
+	t.Logf("mean km/h after 1 s, %d cars: gas %.1f, gas + handbrake %.1f, handbrake %.1f", len(cars), gas*factor, drift*factor, lift*factor)
+}
+
+func TestHandbrakeStopAndFlight(t *testing.T) {
+	for id, model := range cars {
+		for _, sign := range []float64{-1, 1} {
+			in := controls{throttle: sign, handbrake: true}
+			b := body{vel: vec{0, -sign * 0.1}}
+			for i := range 60 {
+				before := b.vel.length()
+				b.drive(model, in)
+				if b.vel.length() > before || b.vel.z*sign > 0 || !b.braking || i == 59 && b.vel != (vec{}) {
+					t.Fatalf("%s crept with locked wheels, throttle %.0f: %v", id, sign, b.vel)
+				}
+			}
+			b.vel.z = -sign * 10
+			b.air = 0.8
+			b.drive(model, in)
+			if b.braking || b.vel.z != -sign*10 {
+				t.Fatalf("%s brakes affected a jump", id)
+			}
+			b.air = 0
+			b.drive(model, in)
+			if !b.braking || b.vel.length() >= 10 || b.vel.z*sign >= 0 {
+				t.Fatalf("%s failed to slow after landing: %v", id, b.vel)
+			}
+		}
+	}
+}
+
+func TestDriftTapVersusHold(t *testing.T) {
+	// Check travel speed, not just the component along a rotating chassis.
+	for id, model := range cars {
+		for _, steer := range []float64{-1, -.6, .6, 1} {
+			hold := body{vel: vec{0, -20}}
+			tap := hold
+			for tick := range 60 {
+				hold.drive(model, controls{throttle: 1, steer: steer, handbrake: true})
+				tap.drive(model, controls{throttle: 1, steer: steer, handbrake: tick < 7})
+			}
+			if hold.vel.length() >= 20 || hold.vel.length() >= tap.vel.length() || hold.drifting < .8 {
+				t.Errorf("%s steer %.1f: hold %.2f m/s, tap %.2f m/s, drift %.2f",
+					id, steer, hold.vel.length(), tap.vel.length(), hold.drifting)
+			}
+		}
+	}
+}
+
 func TestIceSlide(t *testing.T) {
 	side := func(car body) float64 { return math.Abs(car.vel.dot(forward(car.yaw).right())) }
 	for id, model := range cars {

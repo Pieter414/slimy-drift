@@ -54,7 +54,6 @@ func _run() -> void:
 	join.pressed.emit()
 	if not await _until("join", func(): return guest.listed and host.players.size() == 2):
 		return
-	window.queue_free()
 	var setup := Social.preset(host)
 	setup.track = "port"
 	setup.laps = 2
@@ -78,6 +77,12 @@ func _run() -> void:
 	host.set_listing(false)
 	if not await _until("private again", func(): return not guest.listed):
 		return
+	window._scan()
+	if not await _until("browse after unlisting", func(): return window._socket == null):
+		return
+	if not window.detail.text.contains("0 open") or window.find_child("Room_" + host.room_code, true, false):
+		return _fail("private code remained in the browser")
+	window.queue_free()
 	host.set_ready(true)
 	guest.set_ready(true)
 	if not await _until("ready", func(): return host.players.all(func(p): return p.ready)):

@@ -75,6 +75,26 @@ func _roster() -> void:
 	_check(_room._rows[19].get_node("%Detail").text.contains(Crew.label(44)), "Co-driver's controls")
 	_check(_room._rows[19].get_node("%PlayerName").text.begins_with("#19"), "Disambiguated driver name")
 	_check(_room._ticket._qr.texture != null and _room._ticket._code.text == _session.room_code, "Room ticket")
+	var listing: Button = _room._ticket.listing
+	_check(listing.is_visible_in_tree() and _room._ticket.get_global_rect().encloses(listing.get_global_rect()),
+		"Phone host can find room visibility beside a wide room code")
+	_room.preparing(true)
+	_check(listing.disabled, "Visibility locks during preparation")
+	_room.preparing(false)
+	listing.pressed.emit()
+	_check(_room._page and _room._page.name == "RoomListing", "Phone opens public listing confirmation")
+	_session.host_id = 20
+	_room._refresh()
+	_check(not _room._page and not listing.visible, "Host migration cancels the former host's listing prompt")
+	_room._manage_room()
+	_check(_room._page._public.disabled and "host" in _room._page._public.text, "Guest sees why visibility is locked")
+	_room.back()
+	_session.host_id = 19
+	_session.listed = true
+	_room._refresh()
+	_check("FULL" in _room._ticket._caption.text and not listing.disabled, "Full room can still be made private")
+	_session.listed = false
+	_room._refresh()
 	_check(is_equal_approx(_room._status_strip._progress.value, .5), "Readiness ratio")
 	_check(_room._host_controls.visible and _room._start_button.visible, "Host sees setup")
 	_check(_room._course._caption.text.contains("Reverse"), "Direction shown on course")

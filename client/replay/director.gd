@@ -377,6 +377,7 @@ func _render(dt: float, previous: float) -> void:
 	frame.phase = "racing"
 	_circuit.low_gravity = bool(Disasters.effects(frame, _tape.mods) & GameRules.GRAVITY)
 	_circuit.tick(maxi(0, int(frame.tick) - 540), frame.cars.size() > 1)
+	_fleet.advance_finish(frame, _tape.laps, dt, null if driving() else _tape)
 	_fleet.prepare_frame(frame, _roster, target.id)
 	if _weather:
 		_weather.tick(int(frame.tick) - 540, dt, Disasters.active(frame))

@@ -42,18 +42,18 @@ class ReleaseTest(unittest.TestCase):
         self.root = Path(folder.name)
         self.out = self.root / "release"
         self.assets = {name: (release.ROOT / name).read_bytes()
-                       for name in (*release.DATA, *release.LICENSES)}
+                       for name in (*release.DATA, *release.NOTICES)}
         self.assets["project.binary"] = project()
 
-    def test_project_license(self):
+    def test_project_notices(self):
         # The server directory is a standalone Docker build context.
         self.assertEqual((release.ROOT / "server/LICENSE").read_bytes(), self.assets["LICENSE"])
-        missing = self.assets.copy()
-        missing.pop("LICENSE")
-        with self.assertRaisesRegex(ValueError, "Missing exported asset LICENSE"):
-            release.check_client(missing, "v0.4.0")
-        for name in release.LICENSES:
-            with self.subTest(license=name), self.assertRaisesRegex(ValueError, "differs"):
+        for name in release.NOTICES:
+            missing = self.assets.copy()
+            missing.pop(name)
+            with self.subTest(notice=name), self.assertRaisesRegex(ValueError, "Missing exported asset"):
+                release.check_client(missing, "v0.4.0")
+            with self.subTest(notice=name), self.assertRaisesRegex(ValueError, "differs"):
                 release.check_client(self.assets | {name: b"old terms"}, "v0.4.0")
 
     def test_rejects_stale_and_private_exports(self):
@@ -130,6 +130,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(apk.read_bytes(), Path(prefix + "android-debug.apk").read_bytes())
         with zipfile.ZipFile(prefix + "web.zip") as web:
             self.assertEqual(web.read("LICENSE"), self.assets["LICENSE"])
+            self.assertEqual(web.read("PRIVACY.md"), self.assets["PRIVACY.md"])
             self.assertTrue(set(release.WEB).issubset(web.namelist()))
             self.assertNotIn("index.old.js", web.namelist())
             launcher = web.read("index.html")
@@ -139,6 +140,7 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn(b'function createMotionBridge(', launcher)
         with zipfile.ZipFile(prefix + "windows-x86_64.zip") as win:
             self.assertEqual(win.read("LICENSE"), self.assets["LICENSE"])
+            self.assertEqual(win.read("TERMS.md"), self.assets["TERMS.md"])
             self.assertEqual(win.read("licenses/GODOT_LICENSE.txt"), self.assets["client/GODOT_LICENSE.txt"])
             self.assertEqual(win.read("licenses/OFL.txt"), self.assets["client/ui/fonts/OFL.txt"])
             self.assertEqual(win.read("SlimmyDrift.pck"), pck)
@@ -150,6 +152,8 @@ class ReleaseTest(unittest.TestCase):
         for arch, label in (("amd64", "x86_64"), ("arm64", "arm64")):
             with tarfile.open(prefix + f"server-linux-{label}.tar.gz") as server:
                 self.assertEqual(server.extractfile("LICENSE").read(), self.assets["LICENSE"])
+                for notice in ("PRIVACY.md", "TERMS.md"):
+                    self.assertEqual(server.extractfile(notice).read(), self.assets[notice])
                 self.assertEqual(server.extractfile("slimmy-server").read(), arch.encode())
                 self.assertEqual(server.getmember("slimmy-server").mode, 0o755)
                 self.assertIn("licenses/test.invalid/dep@v1/LICENSE.txt", server.getnames())

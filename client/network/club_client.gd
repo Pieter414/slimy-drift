@@ -18,6 +18,7 @@ const ERRORS := {
 	"storage": "The server could not save changes.",
 	"duplicate": "That circuit has already been shared.",
 	"course": "This course failed the server’s test lap. Check both directions.",
+	"confirm": "The public D code must match your signed-in Friends profile.",
 }
 const COURSE_OPS := ["courses", "rate", "favorite", "withdraw", "publish"]
 static var _key := ""
@@ -93,6 +94,9 @@ func send(op: String, fields: Dictionary = {}) -> void:
 	elif op not in ["register", "courses"]:
 		_fail.call_deferred("signin")
 		return
+	if op == "delete_profile" and (not _id(msg.get("id")) or msg.id != profile.get("id")):
+		_fail.call_deferred("confirm")
+		return
 	msg.erase("key")
 	if not _secret.is_empty():
 		msg.key = _secret
@@ -101,6 +105,9 @@ func send(op: String, fields: Dictionary = {}) -> void:
 
 
 func _fail(code: String) -> void:
+	if _op == "delete_profile" and code in ["invalid", "offline", "bad_data"]:
+		_finish({"error": "Couldn’t confirm deletion. Check your profile and the server version before trying again."})
+		return
 	_finish({"error": ERRORS.get(code, "Unexpected response from the server.")})
 
 
@@ -123,7 +130,10 @@ func _receive(result: int, status: int, _headers: PackedStringArray, body: Packe
 	if data.has("error") or status != 200:
 		_fail(str(data.get("error", "offline")))
 		return
-	if _op == "logout":
+	if _op == "delete_profile" and (data.get("ok") is not bool or not data.ok):
+		_fail("bad_data")
+		return
+	if _op in ["logout", "delete_profile"]:
 		forget()
 		_finish({})
 		return

@@ -387,7 +387,7 @@ func encode() -> PackedByteArray:
 	bytes.encode_u32(4, _stamp)
 	bytes.encode_u16(8, frames)
 	bytes[10] = track.id.length()
-	bytes[11] = track.record_id.length()
+	bytes[11] = track.layout_id.length()
 	bytes[12] = mods & 255
 	bytes.encode_u32(20, (mods >> 8) & 0xffffffff)
 	bytes[24] = mods >> 40
@@ -397,7 +397,7 @@ func encode() -> PackedByteArray:
 	bytes[15] = highlight_id
 	bytes.encode_s32(16, highlight_ms)
 	bytes.append_array(track.id.to_ascii_buffer())
-	bytes.append_array(track.record_id.to_ascii_buffer())
+	bytes.append_array(track.layout_id.to_ascii_buffer())
 	for p in players:
 		var offset := bytes.size()
 		bytes.resize(offset + PREFIX + p.name.length() * 4)
@@ -461,7 +461,7 @@ func decode(bytes: PackedByteArray) -> bool:
 	if key.length() != bytes[10] or not Data.valid_route(key):
 		return false
 	var route := Events.route(key, event_id, flags)
-	var layout: String = route.record_id
+	var layout: String = route.layout_id
 	if magic == MAGIC:
 		if key not in LEGACY_LAYOUTS:
 			return false
@@ -541,9 +541,9 @@ func decode(bytes: PackedByteArray) -> bool:
 static func _build_corridor(route: Dictionary) -> void:
 	# Reject sustained off-map playback before it can force a full road
 	# search for each wheel every frame. Cache only the last trusted layout.
-	if _corridor_id == route.record_id:
+	if _corridor_id == route.layout_id:
 		return
-	_corridor_id = route.record_id
+	_corridor_id = route.layout_id
 	# Several master routes crest above the old 200 m limit. Use only
 	# trusted track heights, with room for a launch or a midair impact.
 	_ceiling = 10000

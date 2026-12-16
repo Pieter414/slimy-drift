@@ -27,8 +27,10 @@ WEB = (
 APP = "Slimmy Drift.app/Contents/"
 DATA = ("server/data/cars.json", "server/data/tracks.json", "server/data/reverse.json")
 # Map Godot resource paths to their locations alongside standalone clients.
-LICENSES = {
+NOTICES = {
     "LICENSE": "LICENSE",
+    "PRIVACY.md": "PRIVACY.md",
+    "TERMS.md": "TERMS.md",
     "client/GODOT_LICENSE.txt": "licenses/GODOT_LICENSE.txt",
     "client/ui/fonts/OFL.txt": "licenses/OFL.txt",
 }
@@ -73,10 +75,10 @@ def check_client(files, tag):
         check_name(name)
         if name.startswith(("addons/", "tests/", "tools/", "deploy/", "build/")):
             raise ValueError("Export includes development files")
-    for name in ("project.binary", *DATA, *LICENSES):
+    for name in ("project.binary", *DATA, *NOTICES):
         if not files.get(name):
             raise ValueError(f"Missing exported asset {name}")
-    for name in LICENSES:
+    for name in NOTICES:
         if files[name] != (ROOT / name).read_bytes():
             raise ValueError(f"Exported {name} differs from the source. Re-export all clients")
     project = files["project.binary"]
@@ -168,14 +170,14 @@ def android_filename(folder):
 
 
 def clients(build, output, tag):
-    licenses = {dest: ROOT / src for src, dest in LICENSES.items()}
+    notices = {dest: ROOT / src for src, dest in NOTICES.items()}
     for platform, binary, extension in (("windows", "SlimmyDrift.exe", "zip"),
                                         ("linux", "SlimmyDrift.x86_64", "tar.gz")):
         folder = build / platform
         pack = required(folder / "SlimmyDrift.pck")
         check_client(unpack_pck(pack.read_bytes()), tag)
         archive(output(f"{platform}-x86_64.{extension}"),
-                {binary: folder / binary, pack.name: pack, **licenses}, binary)
+                {binary: folder / binary, pack.name: pack, **notices}, binary)
     web = {name: required(build / "web" / name) for name in WEB}
     check_client(unpack_pck(web["index.pck"].read_bytes()), tag)
     html = web["index.html"].read_text(encoding="utf-8")
@@ -185,7 +187,7 @@ def clients(build, output, tag):
     for name in ("index.wasm", "index.pck"):
         if config["fileSizes"][name] != web[name].stat().st_size or config["args"]:
             raise ValueError("Mixed Web export or custom launch arguments")
-    archive(output("web.zip"), {**web, **licenses})
+    archive(output("web.zip"), {**web, **notices})
     for source, target in (("macos/SlimmyDrift.zip", "macos.zip"),
                             ("android/SlimmyDrift.apk", android_filename(build / "android"))):
         path = output(target)
@@ -208,7 +210,7 @@ def servers(work, output):
         go("build", "-mod=readonly", "-buildvcs=false", "-ldflags=-s -w",
            "-o", str(binary), "-trimpath", ".")
         files = {binary.name: binary, "README.txt": ROOT / "tools/SERVER.txt",
-                 "LICENSE": ROOT / "LICENSE"}
+                 **{name: ROOT / name for name in ("LICENSE", "PRIVACY.md", "TERMS.md")}}
         # Ask the selected toolchain for actual dependencies and their cache
         # directories. Include licenses even when the module cache is custom.
         goroot = Path(go("env", "GOROOT"))

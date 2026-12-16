@@ -3,6 +3,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://client/world/sky_reflection.gdshaderinc"
 #include "res://client/vehicles/glass.gdshaderinc"
 #include "res://client/vehicles/panel_fold.gdshaderinc"
+#include "res://client/vehicles/finish_fade.gdshaderinc"
 
 uniform vec4 paint : source_color = vec4(0.3, 0.6, 1.0, 1.0);
 uniform float braking : hint_range(0.0, 1.0) = 0.0;
@@ -175,6 +176,9 @@ vec3 door_art(vec3 base, vec2 p) {
 
 // One surface handles pigment, lacquer, glass, lamps and machined metal.
 void fragment() {
+	if (finish_fade(FRAGCOORD.xy)) {
+		discard;
+	}
 	vec3 base = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
 	float edge = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0);
 	ROUGHNESS = 0.77;

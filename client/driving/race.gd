@@ -15,6 +15,7 @@ const Ghost := preload("res://client/driving/ghost.gd")
 const Circuit := preload("res://client/world/circuit.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const FlightCard := preload("res://client/ui/flight_card.gd")
+const FinishCard := preload("res://client/ui/finish_card.gd")
 const WatchActions := preload("res://client/ui/watch_actions.gd")
 var _actions: WatchActions
 const WatchBar := preload("res://client/ui/watch_bar.gd")
@@ -66,6 +67,7 @@ var _id := 1
 var _driver: Dictionary
 var _view: Dictionary
 var _flight := FlightCard.new()
+var _finish := FinishCard.new()
 var _watch := WatchBar.new()
 var _broadcast := preload("res://client/driving/broadcast.gd").new()
 var _last_targets: Array[int] = []
@@ -100,6 +102,7 @@ func controller_screen() -> Control:
 func _ready() -> void:
 	$Canvas.add_child(_flight)
 	$Canvas.add_child(_watch)
+	$Canvas.add_child(_finish)
 	$Canvas.move_child(%Panel, -1)
 	Profile.changed.connect(_quality)
 	if replay and not challenge:
@@ -366,7 +369,7 @@ func sync_input() -> void:
 	var on_grid: bool = _sim.frame.phase != "intro"
 	%Controls.enable(on_grid and not _paused and not _finished and not couch)
 	%Tools.visible = on_grid and not _paused and not _split
-	%HUD.visible = on_grid and not _split
+	%HUD.visible = on_grid and not _split and not _finish.active
 	if _split:
 		_split.visible = on_grid
 	_watch.visible = on_grid and not _paused and not _split and _view.id != _id
@@ -459,6 +462,8 @@ func _refresh_watch() -> void:
 func _switch_target(direction := 0) -> void:
 	if not _finished or _results or _sim.frame.phase != "racing":
 		return
+	if not direction and $Fleet.finish_shot(_view.id):
+		return
 	var targets: Array[int] = []
 	var next_car: Dictionary
 	for car in _sim.frame.cars:
@@ -482,7 +487,7 @@ func _switch_target(direction := 0) -> void:
 			%HUD.spectating = false
 			_watch.hide()
 			circuit.set_next_gate(-1)
-			Sound.silence_car()
+		Sound.silence_car()
 		return
 	var current := targets.find(_view.id)
 	if direction:
@@ -612,6 +617,10 @@ func toggle_pause() -> void:
 	if _results:
 		%Panel.stay()
 		return
+	if _sim.frame.phase == "results":
+		# The last car has crossed. Do not reopen Retry or Leave between
+		# the clock stopping and the board awarding this round.
+		return
 	if _paused and couch and not online and couch.reconnect():
 		%Panel.pause(false, "Reconnect P%d’s pad to resume" % couch.reconnect())
 		return
@@ -712,17 +721,20 @@ func _physics_process(dt: float) -> void:
 	if _driver.get("swap_tick", 0):
 		_pending_handoff = true
 	_sync_radio()
+	_visuals(dt)
+	_events()
+	if _sim.frame.phase == "results":
+		%Tools.hide()
+		if not (_split.finishing() if _split else _finish.active):
+			_show_results()
+
+
+func _visuals(dt: float) -> void:
+	$Fleet.advance_finish(_sim.frame, _sim.laps, dt)
 	if _finished:
 		_switch_target()
 	if _actions:
 		_actions.sync(_sim.frame, _watch, _view.id, %HUD.display_name(_view.id))
-	_visuals(dt)
-	_events()
-	if _sim.frame.phase == "results":
-		_show_results()
-
-
-func _visuals(dt: float) -> void:
 	var visual_tick := int(_sim.frame.get("render_tick", _sim.frame.tick))
 	circuit.low_gravity = bool(Disasters.effects(_sim.frame, _sim.mods) & Rules.GRAVITY)
 	circuit.tick(maxi(0, visual_tick - LocalRace.COUNTDOWN), _sim.frame.cars.size() > 1)
@@ -730,7 +742,7 @@ func _visuals(dt: float) -> void:
 		_weather.tick(int(_sim.frame.tick) - LocalRace.COUNTDOWN, dt, Disasters.active(_sim.frame))
 	$Fleet.prepare_frame(_sim.frame, _roster, _view.id)
 	for s in _sim.frame.cars:
-		$Fleet.move_car(s, dt, s.id == _view.id or (_split != null and _sim.frame.phase == "results"))
+		$Fleet.move_car(s, dt, s.id == _view.id or (_split != null and _split.following(s.id)))
 	_feedback(dt)
 	$Fleet.draw_links(_sim.frame)
 	circuit.props.step(dt)
@@ -742,11 +754,18 @@ func _visuals(dt: float) -> void:
 		sync_input()
 	if _split:
 		_split.tick(_sim.frame, dt, couch.rear)
+	elif _view.finish_ms > 0 or _finish.active:
+		var title := "PERSONAL BEST" if _record and _roster.size() == 1 else "FINISH"
+		if _view.id != _id:
+			title = %HUD.display_name(_view.id)
+		_finish.follow($Fleet.finish_shot(_view.id), _view, title, _roster.size() == 1)
+		%HUD.visible = not _finish.active
+	var shown: Dictionary = $Fleet.presented(_view)
 	var local: Vehicle = $Fleet.vehicles[_view.id]
 	var surface: Dictionary = $Fleet.road[_view.id]
-	var velocity := Vector2(_view.vx, _view.vz)
+	var velocity := Vector2(shown.vx, shown.vz)
 	var speed := velocity.length()
-	var forward := Vector2(-sin(_view.yaw), -cos(_view.yaw))
+	var forward := Drive.forward(shown.yaw)
 	var gear := Sound.gear_for(speed, _roster[_view.id].car)
 	if int(_view.get("tune", 0)) % 6:
 		gear = int(_view.tune) % 6
@@ -759,7 +778,7 @@ func _visuals(dt: float) -> void:
 		var view := int(_view.get("view", 0))
 		$Chase.remote_angle = 0.66 * view if view != 2 else 0.0
 		rear = view == 2
-	$Chase.follow(_view, focus, surface.grade, dt, rear and not %HUD.blind(), _sim.frame.cars, $Fleet)
+	$Chase.follow(shown, focus, surface.grade, dt, rear and not %HUD.blind(), _sim.frame.cars, $Fleet)
 	if not Events.platform(_sim.event):
 		$Chase.limit_to_road(_sim.track, surface.segment)
 	%HUD.show_mirror = Profile.mirror and not rear and not _split and not _paused and _view.finish_ms == 0 and not %HUD.blind()
@@ -786,7 +805,7 @@ func _visuals(dt: float) -> void:
 	var next := path[int(_view.gate) * (path.size() / 8)]
 	%HUD.distance = roundi(Vector2(_view.x, _view.z).distance_to(next))
 	%HUD.gear = -1 if velocity.dot(forward) < -0.6 else gear
-	if not _paused and _view.finish_ms == 0:
+	if not _paused and (_view.finish_ms == 0 or $Fleet.finish_shot(_view.id)):
 		var pedal: float = %Controls.axes.y
 		if %HUD.shared or _finished or couch:
 			pedal = _view.get("throttle", 0.0)
@@ -795,8 +814,8 @@ func _visuals(dt: float) -> void:
 			and not practice and not _sim.frame.has("drill") and _sim.event not in Events.DURATIONS
 		)
 		Sound.cabin(dt, $Chase._inside, local.driver_view.tunnel, last, local.driver_view.scraping)
-		Sound.driving(dt, speed, pedal, _view.drifting, gear)
-		Sound.rivals(dt, _view, _sim.frame.cars, _roster, $Chase.global_basis.x, -$Chase.global_basis.z)
+		Sound.driving(dt, speed, pedal, shown.drifting, gear)
+		Sound.rivals(dt, shown, _sim.frame.cars, _roster, $Chase.global_basis.x, -$Chase.global_basis.z)
 
 
 func _feedback(dt: float) -> void:
@@ -914,7 +933,9 @@ func _events() -> void:
 		_finished = true
 		circuit.set_next_gate(-1)
 		%Controls.enable(false)
-		Sound.silence_car()
+		$Fleet.move_ghost({}, _driver)
+		if not $Fleet.finish_shot(_id):
+			Sound.silence_car()
 		Sound.effect("finish")
 		if _eligible() and _driver.finish_ms > 0:
 			_record = Profile.record_result(_sim.track.id, _sim.laps, _driver.finish_ms, _sim.adaptive, _roster.size() > 1)

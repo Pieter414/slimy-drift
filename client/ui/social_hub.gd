@@ -19,14 +19,17 @@ var _paint := 0
 var _title: LineEdit
 var _symbol: Button
 var _color: Button
+var _guide_button: Button
 var _refresh_button: Button
 var _revealed := false
+var _delete_id := ""
+var _delete_input: LineEdit
+var _delete_now: Button
+var _deleting := false
 
 
 func _build() -> void:
 	name = "Friends"
-	heading.text = "Friends & clubs"
-	close_button.text = "Back"
 	add_child(_client)
 	_client.completed.connect(_reply)
 	for i in SECTIONS.size():
@@ -40,7 +43,8 @@ func _build() -> void:
 	var footer := UI.row()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	footer.add_child(UI.expand(_status))
-	footer.add_child(UI.button("Guide", func(): GUIDE.open(self, ["friends", "party", "clubs", "identity"][_page] if Social.signed_in() else "identity"), "Quiet", 49))
+	_guide_button = UI.button("Guide", func(): GUIDE.open(self, ["friends", "party", "clubs", "identity"][_page] if Social.signed_in() else "identity"), "Quiet", 49)
+	footer.add_child(_guide_button)
 	_refresh_button = UI.button("Refresh", _send.bind("status"), "", 49)
 	footer.add_child(_refresh_button)
 	content.add_child(footer)
@@ -60,6 +64,10 @@ func _select(index: int) -> void:
 func _rebuild() -> void:
 	UI.clear(_list)
 	_scroll.scroll_vertical = 0
+	heading.text = "Friends & clubs"
+	close_button.text = "Back"
+	close_button.focus_neighbor_bottom = NodePath()
+	_guide_button.show()
 	_tabs.visible = Social.signed_in()
 	_refresh_button.visible = _tabs.visible
 	_refresh_button.disabled = _client.busy()
@@ -289,7 +297,79 @@ func _account(data: Dictionary) -> void:
 			_revealed = true
 			_rebuild()
 		)
-	_action(_row(), "Sign out", _confirm.bind("logout", ""))
+	var actions := _row()
+	_action(actions, "Sign out", _confirm.bind("logout", ""))
+	var remove := _action(actions, "Delete Friends profile", _ask_delete)
+	remove.name = "DeleteProfile"
+	remove.add_theme_color_override("font_color", Color("#a33351"))
+
+
+func _ask_delete() -> void:
+	if _client.busy():
+		_status.text = "Wait for your profile to refresh, then try again."
+		return
+	if not Social.signed_in() or not _delete_id.is_empty():
+		return
+	_delete_id = Social.profile.id
+	_pending = ""
+	_revealed = false
+	_tabs.hide()
+	_guide_button.hide()
+	_refresh_button.hide()
+	UI.clear(_list)
+	_scroll.scroll_vertical = 0
+	heading.text = "Delete Friends profile?"
+	detail.text = "%s   ·   %s" % [Social.profile.name, Social.endpoint().get_slice("/", 2)]
+	close_button.text = "Cancel"
+	_note("This permanently deletes your Friends profile on this server.", true)
+	_note("You lose your friend list, requests, blocks, party invites, published courses, ratings and favorites. You leave your club. If you own it, it closes for everyone.")
+	_note("Your local progress, saved copies of courses, cloud saves and time boards stay intact.")
+	_share("Your public D code", _delete_id)
+	var actions := _row()
+	_delete_input = _field(actions, "Enter the public D code above to confirm", 28)
+	_delete_input.accessibility_name = _delete_input.placeholder_text
+	close_button.focus_neighbor_bottom = close_button.get_path_to(_delete_input)
+	_delete_now = _action(actions, "Delete permanently", _delete_profile)
+	_delete_now.name = "DeletePermanently"
+	_delete_now.add_theme_color_override("font_color", Color("#a33351"))
+	_delete_now.disabled = true
+	_delete_input.text_changed.connect(func(_value): _delete_now.disabled = not _confirmed())
+	_status.text = "This cannot be undone."
+	close_button.grab_focus()
+
+
+func _confirmed() -> bool:
+	return (not _deleting and not _delete_id.is_empty() and Social.signed_in()
+		and Social.profile.id == _delete_id and _delete_input.text.strip_edges().to_upper() == _delete_id)
+
+
+func _delete_profile() -> void:
+	if not _confirmed():
+		return
+	_deleting = true
+	close_button.disabled = true
+	_delete_now.disabled = true
+	_delete_input.editable = false
+	_status.text = "Deleting your Friends profile…"
+	# Starting a race or losing a room can close this page. Keep the request
+	# alive so that a successful deletion still clears the in-memory session.
+	var removal := Social.new()
+	get_tree().root.add_child(removal)
+	removal.completed.connect(_deleted, CONNECT_ONE_SHOT)
+	removal.completed.connect(removal.queue_free.unbind(2), CONNECT_ONE_SHOT)
+	removal.send("delete_profile", {"id": _delete_id})
+
+
+func _deleted(_op: String, result: Dictionary) -> void:
+	if is_queued_for_deletion():
+		return
+	_deleting = false
+	close_button.disabled = false
+	_delete_id = ""
+	_select(3 if Social.signed_in() else 0)
+	_status.text = result.get("error", "Friends profile deleted on this server.")
+	if is_visible_in_tree():
+		gamepad_default().grab_focus()
 
 
 func _confirm(op: String, id: String) -> void:
@@ -331,6 +411,13 @@ func _reply(op: String, result: Dictionary) -> void:
 
 
 func back() -> void:
+	if _deleting:
+		return
+	if not _delete_id.is_empty():
+		_delete_id = ""
+		_select(3)
+		gamepad_default().grab_focus()
+		return
 	if _client.busy() and _client._op == "register":
 		_status.text = "Finishing your profile…"
 		return
@@ -342,6 +429,6 @@ func gamepad_default() -> Control:
 
 
 func gamepad_cycle(direction: int) -> void:
-	if Social.signed_in():
+	if Social.signed_in() and _delete_id.is_empty():
 		_select(posmod(_page + direction, SECTIONS.size()))
 		gamepad_default().grab_focus()

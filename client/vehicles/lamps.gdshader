@@ -6,6 +6,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 // plane but use the car's heading to fade out when seen edge-on.
 uniform vec3 signals = vec3(0.);
 uniform float braking = 0.;
+uniform float finish_opacity = 1.0;
 varying vec3 light_color;
 varying float intensity;
 
@@ -33,5 +34,5 @@ void fragment() {
 	float r = dot(UV, UV);
 	float falloff = max(0., 1. - r);
 	ALBEDO = light_color;
-	ALPHA = .69 * intensity * falloff * falloff / (1. + 24. * r);
+	ALPHA = .69 * finish_opacity * intensity * falloff * falloff / (1. + 24. * r);
 }

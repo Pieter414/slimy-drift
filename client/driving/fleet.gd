@@ -15,6 +15,7 @@ const RuleFX := preload("res://client/driving/rule_fx.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Circuit := preload("res://client/world/circuit.gd")
 const RoadSurface := preload("res://client/driving/road_surface.gd")
+const FinishRoll := preload("res://client/driving/finish_roll.gd")
 const Patches := preload("res://client/driving/surface.gd")
 const SurfaceEffects := preload("res://client/world/surface_effects.gd")
 const RoadLight := preload("res://client/vehicles/road_light.gd")
@@ -34,6 +35,8 @@ var invisible := false
 var surface: RoadSurface
 var size_factor := 1.0
 var _motion := {}
+var _track: Dictionary
+var _rolls: Dictionary[int, FinishRoll] = {}
 var _ghost: Vehicle
 var _circuit: Circuit
 var _bounces := {}
@@ -49,6 +52,7 @@ var _detail_phase := 0
 
 func setup(track: Dictionary, players: Array[Dictionary], circuit: Circuit, mods := 0) -> void:
 	_circuit = circuit
+	_track = track
 	surface = RoadSurface.new(track)
 	_tunnels = track.get("tunnels", PackedByteArray())
 	_verge = track.half_width
@@ -99,7 +103,7 @@ func practice_grid(players: Array[Dictionary]) -> void:
 			var car: Vehicle = vehicles[id]
 			remove_child(car)
 			car.queue_free()
-			for group in [road, _motion, _active, _bounces, layers, vehicles]:
+			for group in [road, _motion, _active, _bounces, _rolls, layers, vehicles]:
 				group.erase(id)
 	_sync_players(players)
 
@@ -296,6 +300,7 @@ func _contacts(transform_on_road: Transform3D, near: Dictionary, factor: float) 
 func cut() -> void:
 	# A replay seek is a cut, never a high-speed physical displacement.
 	road.clear()
+	_rolls.clear()
 	if _circuit and _circuit.props:
 		_circuit.props.reset()
 	if _patches:
@@ -307,15 +312,68 @@ func cut() -> void:
 		_ghost.hide()
 	for id in vehicles:
 		_motion[id] = {"velocity": Vector3.ZERO, "crash": 0.0, "recoveries": 0, "air": 0.0}
+		vehicles[id].finish_opacity = 1.
 		vehicles[id].repair()
 		vehicles[id].reset_physics_interpolation()
 
 
+func advance_finish(frame: Dictionary, laps: int, dt: float, tape: RefCounted = null) -> void:
+	if _platform:
+		return
+	for s in frame.cars:
+		# Timeouts, eliminations and mode-specific wins away from the
+		# finish line must never move a car to the start of the circuit.
+		if s.finish_ms <= 0 or s.gate != 1 or s.progress < laps:
+			# A shared objective can retire the whole crew after one
+			# teammate already crossed. Stop that shot on the same tick.
+			if not _rolls.is_empty() and _rolls.erase(s.id):
+				vehicles[s.id].finish_opacity = 1.
+				_motion[s.id].erase("finished")
+			continue
+		var id: int = s.id
+		var prev: Dictionary = _motion[id]
+		var age := (int(frame.time_ms) - int(s.finish_ms)) * .001
+		if not prev.get("finished", false):
+			prev.finished = true
+			var velocity: Vector3 = prev.velocity
+			var last: Vector3 = vehicles[id].position
+			if tape:
+				# Seek or export at any frame rate. The last sample before
+				# a finish interpolates to zero, so read a little earlier.
+				for earlier in tape.at(s.finish_ms - 150).cars:
+					if earlier.id == id:
+						velocity = Vector3(earlier.vx, earlier.vy, earlier.vz)
+						break
+				last = Vector3(s.x, s.y, s.z)
+			elif id not in road or age > .5 or last.distance_to(Vector3(s.x, s.y, s.z)) > 9.:
+				continue # A late join or resume missed this crossing.
+			_rolls[id] = FinishRoll.new(_track, s, velocity, last)
+		var roll := _rolls.get(id) as FinishRoll
+		if roll and roll.age < FinishRoll.END:
+			# Local presentation time continues when the server clock stops.
+			roll.sample(age if tape else roll.age + dt)
+
+
+func finish_shot(id: int) -> FinishRoll:
+	var roll := _rolls.get(id) as FinishRoll
+	return roll if roll and roll.age < FinishRoll.HOLD else null
+
+
+func presented(state: Dictionary) -> Dictionary:
+	return _rolls[state.id].pose if state.id in _rolls else state
+
+
 func move_car(s: Dictionary, dt: float, is_local := true) -> void:
 	var car: Vehicle = vehicles[s.id]
-	# The server takes finished cars out of collisions at the line.
-	# A parked rival there would hide the final ring from following drivers.
-	car.visible = is_local or s.finish_ms == 0
+	# Let drivers behind see the crossing, then clear the road. A selected
+	# replay subject or a driver waiting on reconnects stays in view.
+	if s.id in _rolls:
+		var roll := _rolls[s.id]
+		s = roll.pose
+		car.finish_opacity = 1. if is_local else 1. - smoothstep(FinishRoll.HOLD, FinishRoll.END, roll.age)
+		car.visible = car.finish_opacity > 0.
+	else:
+		car.visible = is_local or s.finish_ms == 0
 	if not car.visible:
 		return
 	var prev: Dictionary = _motion[s.id]

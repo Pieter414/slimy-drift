@@ -59,6 +59,8 @@ class MatrixTest(unittest.TestCase):
                 server.assert_called_once_with(True)
                 scripts.append("server")
             self.assertEqual(rooms.called, bool(set(scripts).intersection(project.ONLINE)))
+            if group == "all":
+                self.assertEqual(rooms.call_count, len(project.ROOMS))
             return scripts, shards
 
         local, whole = invoked("all")

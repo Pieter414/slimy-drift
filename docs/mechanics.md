@@ -6,9 +6,18 @@ original ice handling even after a pileup.
 
 ## Catch a slide
 
-Brake while the car is straight. Turn in, tap **Drift** to break rear grip
-and steer toward the outside of the bend as the tail swings out. Lift off
-before the car spins. The drift readout shows your angle and score. Each
+**Drift is a rear handbrake.** Brake while the car is straight. Turn in,
+tap **Drift** to swing the tail out, then release it and steer into the
+slide. Feed in **Gas** as you point toward the exit. Holding **Drift**
+scrubs speed even at full throttle. Release it well before the next jump.
+
+Try the same straight from 72 km/h for one second. Across the 60 stock cars
+on level ground, Gas alone averages 81.6 km/h, Gas + Drift averages 62.9
+km/h and Drift alone averages 55.7 km/h. A front-wheel-drive car keeps more
+pull during a slide than a rear-wheel-drive car. The handbrake has no effect
+in the air or under **No Brakes**.
+
+The drift readout shows your angle and score. Each
 1.5 seconds of uninterrupted drifting raises the multiplier by one, up to
 **×5**. Straightening up, jumping or taking a hit breaks the chain.
 In a circuit race, the finish line still decides the winner.

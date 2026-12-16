@@ -30,6 +30,7 @@ func _run() -> void:
 		_catalog()
 		_ice_and_edges()
 		_rival_speed()
+		_rival_skills()
 		_fuel_stops()
 		_empty_tank_recovery()
 		_contacts()
@@ -205,6 +206,9 @@ func _rival_speed() -> void:
 	for model in ["rocket", "bison"]:
 		for level in 3:
 			var race := _race("tide", model, 9, level)
+			var bots := race._pilots
+			_check(bots[0].caution < bots[2].caution and bots[2].caution < bots[1].caution,
+				"pro, midfield and rookie in style %d" % level)
 			for tick in Race.COUNTDOWN + 1:
 				race.step(Vector2.DOWN, false)
 			if level != Pilot.WILD:
@@ -226,6 +230,31 @@ func _rival_speed() -> void:
 				var axes := race._pilots[i - 1].input_for(s, rival, Race.STEP)
 				_check(axes.y == 1.0, "no cruise cap " + label)
 	_check(Data.cars == catalog, "solo engine matching left the multiplayer catalog intact")
+
+
+func _rival_skills() -> void:
+	# Repeat one lane in one car, so a softer corner entry is the only
+	# difference. The reference pilot for normal time trials stays neutral.
+	var previous := 0
+	var lead := INF
+	for index in [0, 2, 1]:
+		var race := _race("tide", "grt", 0, 1)
+		var pilot := Pilot.new(1, 1, race.track)
+		pilot.set_grid(index, 3)
+		_drive_to_finish(race, pilot)
+		var car := race.cars[0]
+		_check(car.recoveries == 0 and car.finish_ms > previous + 1000,
+			"clean, distinct lap for rival %d at %d ms" % [index, car.finish_ms])
+		previous = car.finish_ms
+		# The same driver must also anticipate a moving target in Arena.
+		var target := Drive.spawn(Vector2(0, -8), 0)
+		target.id = 2
+		target.vx = 5.0
+		var hunter := Drive.spawn(Vector2.ZERO, 0)
+		hunter.id = 1
+		var chase := Race.Events.chase("arena", 0, hunter, [hunter, target], Vector2.ZERO, pilot.caution)
+		_check(chase.y == 1.0 and chase.x >= 0.0 and chase.x < lead, "interception by rival %d" % index)
+		lead = chase.x
 
 
 func _fuel_stops() -> void:
@@ -306,8 +335,9 @@ func _contacts() -> void:
 	_check(chase.cars[1].hits == 1 and chase.cars[0].crash > 0, "rear hit")
 
 
-func _drive_to_finish(race: Race) -> bool:
-	var pilot := Pilot.new(1, 1, race.track)
+func _drive_to_finish(race: Race, pilot: Pilot = null) -> bool:
+	if pilot == null:
+		pilot = Pilot.new(1, 1, race.track)
 	var model: Dictionary = Data.cars[race.players[0].car]
 	var player: Dictionary = race.cars[0]
 	var waiting := false

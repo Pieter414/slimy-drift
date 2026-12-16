@@ -144,4 +144,11 @@ func TestFriendsHTTPAndConcurrency(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	if _, result := serve(fmt.Sprintf(`{"op":"delete_profile","key":"%s"}`, key)); result["error"] != "confirm" {
+		t.Fatal("missing deletion confirmation")
+	}
+	code, result := serve(fmt.Sprintf(`{"op":"delete_profile","key":"%s","id":"%s"}`, key, v["id"]))
+	if code != http.StatusOK || len(result) != 1 || result["ok"] != true {
+		t.Fatal("profile deletion did not return a plain acknowledgement")
+	}
 }

@@ -160,16 +160,17 @@ Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
 python -m unittest discover -s tools -p 'test_*.py'
-python tools/release.py v0.9.0
+python tools/release.py v0.9.1
 ```
 
-The packager checks the exported game data, version and empty public server
-setting, then builds both Linux servers and writes the archives with
+The packager checks the exported game data, version, empty public server
+setting and bundled copies of LICENSE, PRIVACY.md and TERMS.md. It then
+builds both Linux servers and writes the archives with
 `SHA256SUMS.txt` in `build/release/`. From that folder, run
 `sha256sum --check SHA256SUMS.txt` or use `Get-FileHash` on Windows.
 
 Add release notes in `docs/releases/vX.Y.Z.md` for the exact tag, following
-the [v0.9.0 example](releases/v0.9.0.md). If that file is absent, the workflow
+the [v0.9.1 example](releases/v0.9.1.md). If that file is absent, the workflow
 asks GitHub to generate the notes.
 
 To publish, update `config/version` in `project.godot` and increment the
@@ -178,7 +179,8 @@ release commit. Push an annotated `vX.Y.Z` tag on that commit. The tag must
 match the game version. The workflow rebuilds and verifies the packages.
 Only the final job has write permission and creates a GitHub Release. No
 server is deployed. Use matching packages for a fresh installation.
-Versions 0.8.0 and 0.9.0 both use [protocol 8](protocol.md).
+Versions 0.8.0 through 0.9.1 use [protocol 8](protocol.md). Update the
+server alongside the 0.9.1 game for matching handling and profile deletion.
 
 The complete trailer, update trailer, circuit tour, stereo demo, soundtrack
 sampler and three example replays are optional attachments. They stay out of client
@@ -195,8 +197,8 @@ for explicitly labeled downloads.
 
 ### Android
 
-**v0.9.0 uses Android version code 10.** It installs over the official
-v0.8.0 APK (version code 9) with the same application ID and signing key.
+**v0.9.1 uses Android version code 11.** It installs over the official
+v0.9.0 (code 10) and v0.8.0 (code 9) APKs with the same app ID and signing key.
 The release certificate has SHA-256 fingerprint
 `ef023d1195e51971c7de84a1c86a00c37649ad30176a80dfb232fcd3a0f5a4f5`.
 Test builds from v0.7.0 and earlier have a different signer. Before uninstalling one,

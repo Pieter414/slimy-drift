@@ -10,7 +10,8 @@ const Rules := preload("res://client/game/rules.gd")
 const PAGE_ICONS := {
 	"RoomChat": "chat", "Friends": "friends", "Ballot": "vote", "RoomGarage": "garage",
 	"PublicRooms": "online", "Invites": "qr", "GrandPrix": "cup", "EventPicker": "flag",
-	"CornerPractice": "practice",
+	"CornerPractice": "practice", "RoomListing": "online",
+	"PrivacyPolicy": "lock", "Terms": "rules",
 }
 
 var content := UI.column(12)

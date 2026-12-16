@@ -1,20 +1,36 @@
 # Hosting a game night
 
 The game runs on one Go process with a WebSocket at `/ws`. A single HTTPS
-site serves the browser files and proxies that path and the `/api/sync` and `/api/social` APIs. Native players type
+site proxies that path and the `/api/sync` and `/api/social` APIs. Serving
+the browser game at the same origin is optional. Native players type
 the same hostname in **Multiplayer**. No hostname is selected in this repo.
 The examples below are a runbook for a future deployment. GitHub Actions
 and the local test commands do not connect to a VPS.
 
 <a id="upgrade-to-080"></a>
+<a id="upgrade-to-090"></a>
 
-## Upgrade to 0.9.0
+## Upgrade to 0.9.1
 
-The visual update keeps the 0.8.0 protocol, server and race data.
-Quick Race, favorites and dashboard presets live on each device.
-Existing room hosts on protocol 8 can keep the server running during a
-client update. For a new installation, use the matching release bundle.
+Update clients and the server together for the new handbrake and bot
+behavior. The WebSocket messages remain compatible with v8. Older
+clients can see corrections when using Drift. The new Friends profile
+deletion action requires a 0.9.1 or newer server. Existing social and
+cloud data require no migration. Back up the private state directory
+while stopped and keep a copy of the previous binary for rollback.
 
+Before switching, check the lobby counters for connected and reserved
+seats. Wait for rooms to empty. Verify the new archive against the
+release checksums. Restart only the game process. Check local readiness
+and run a private two-player test including a rematch. A binary rollback
+can reuse the current data. Do not restore a pre-deletion social snapshot
+over the current one without reconciling removal requests.
+
+The [privacy policy](../PRIVACY.md) and [terms](../TERMS.md) cover the
+official game and service. If you run a separate server, tell players
+who runs it, which logs and backups you keep, how to contact you and how
+to remove their data. Avoid logging API request bodies, invite codes,
+WebSocket traffic and credentials.
 
 Use [**protocol 8**](protocol.md) on the server and every racing client. Different protocol versions can
 fail with `version_mismatch` or `invalid_message` if an older server receives

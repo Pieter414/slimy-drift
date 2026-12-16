@@ -364,6 +364,8 @@ func _lobby() -> void:
 	session.state = "in_room"
 	session.player_id = 1
 	session.host_id = 1
+	session.room_code = "ABCDEF"
+	session.capacity = 10
 	session.players.assign([
 		{"id": 1, "name": "Ab", "car": "grt", "paint": 0, "ready": false, "online": true},
 		{"id": 2, "name": "Friend", "car": "grt", "paint": 1, "ready": true, "online": true},
@@ -372,6 +374,22 @@ func _lobby() -> void:
 	await process_frame
 	await process_frame
 	_check(_focus() == "Ready", "focus when joining a room")
+	lobby._invite.grab_focus()
+	await _press([LEFT, A])
+	_check(lobby._page and root.gui_get_focus_owner() == lobby._page.close_button, "listing defaults to Keep private")
+	await _press([DOWN])
+	_check(_focus() == "ConfirmPublic", "gamepad reaches the sharing action")
+	await _press([B])
+	_check(not lobby._page and _focus() == "RoomVisibility", "listing cancel returns to visibility")
+	_key(KEY_ENTER)
+	await process_frame
+	_key(KEY_DOWN)
+	_check(_focus() == "ConfirmPublic", "keyboard reaches the sharing action")
+	_key(KEY_ESCAPE)
+	await process_frame
+	_check(not lobby._page and _focus() == "RoomVisibility", "keyboard cancels listing")
+	await _press([RIGHT])
+	_check(_focus() == "Manage", "controller returns to Invite from room visibility")
 	session.players[0].ready = true
 	lobby._refresh()
 	root.gui_release_focus()

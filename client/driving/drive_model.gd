@@ -23,6 +23,8 @@ const GRAVITY := 20.0
 const ROAD_GRAVITY := 2.0 # Gentler than airborne gravity so every car can climb.
 const ICE_GRIP := 0.23
 const BRAKE := 13.0 # m/s² before drag. Slow down well before a corner.
+const HANDBRAKE_DRAG := 4.2 # m/s² at the rear wheels.
+const LOCKED_DRIVE := [0.45, 0.65, 0.55] # RWD, FWD, AWD
 
 
 static func forward(yaw: float) -> Vector2:
@@ -194,14 +196,25 @@ static func step(
 				s.crash = maxf(s.crash, .72)
 		else:
 			s.burst = maxi(0, s.burst - 1)
-	# The engine runs out of push at rated speed, even in a powerslide.
-	# Lifting on ice leaves only a small amount of rolling resistance.
-	var drag := accel * pow(motion / top, 3) * (0.10 + 0.90 * maxf(0.0, throttle))
+	# Rear lock reduces engine thrust and its limiter together. Both brakes
+	# have less bite along the length of the car during a broadside slide.
+	var power := throttle
+	var lock := 0.0
+	if handbrake:
+		var brake_bite := 1.0 - 0.5 * clampf((absf(lateral) - 1.0) / 7.0, 0.0, 1.0)
+		lock = HANDBRAKE_DRAG * brake_bite
+		if opposite:
+			drive *= brake_bite
+		else:
+			var traction: float = LOCKED_DRIVE[int(car.get("layout", 0))]
+			drive *= traction
+			power *= traction
+	var drag := accel * pow(motion / top, 3) * (0.10 + 0.90 * maxf(0.0, power))
 	if longitudinal <= 0.0:
 		# A spin can send the car backwards faster than reverse gear. The
 		# gear limit cuts reverse thrust without instantly arresting the slide.
 		var reverse := minf(1.0, pow(motion / 12.0, 3))
-		drag = -accel * (0.60 * maxf(0.0, -throttle) * reverse + 0.02 * speed / 12.0)
+		drag = -accel * (0.60 * maxf(0.0, -power) * reverse + 0.02 * speed / 12.0)
 	var thrust := drive - clampf(drag, -40.0, 40.0)
 	var surface_loss := 0.0
 	if patch:
@@ -214,6 +227,11 @@ static func step(
 		if not opposite:
 			thrust -= drive * 0.45
 		thrust -= longitudinal * 0.43
+	var next_speed := longitudinal + thrust * dt
+	if handbrake:
+		# Apply weight transfer without braking past a standstill.
+		next_speed -= clampf(next_speed, -lock * dt, lock * dt)
+		thrust = (next_speed - longitudinal) / dt
 	var transfer := clampf(-thrust * signf(longitudinal) * Mechanics.TRANSFER[tune / 18], -0.085, 0.105)
 
 	# Single-track tire model. Front and rear contact velocities include yaw.
@@ -262,18 +280,18 @@ static func step(
 	if mods & Rules.MISSING_WHEEL:
 		target += 0.085 * maxf(0.0, throttle) * clampf(longitudinal / 12.0, -1.0, 1.0)
 	if sliding:
-		target = s.steer * car.turn * 1.35 * minf(1.0, motion / 12.0)
+		target = s.steer * car.turn * 1.40 * minf(1.0, motion / 12.0)
 	var slip_ratio := clampf(lateral / rolling, -1.2, 1.2)
 	var assist: float = slip_ratio * absf(slip_ratio) * (0.0 if sliding else Mechanics.ASSIST[tune / 6 % 3])
 	omega += dt * ((front - rear) * 0.19 + (target - omega) * 6.8 + assist)
 	s.yaw_rate = -omega
 	s.yaw = wrapf(s.yaw + (s.yaw_rate + s.spin) * dt, -PI, PI)
 	s.spin *= exp(-5.0 * dt)
-	longitudinal += thrust * dt
+	longitudinal = next_speed
 	# Brake to a stop before switching direction under engine power.
 	if opposite and longitudinal * throttle > 0.0:
 		longitudinal = 0.0
-	var losses := (0.18 if absf(throttle) < 0.01 else 0.0) + (0.85 if handbrake else 0.0)
+	var losses := 0.18 if absf(throttle) < 0.01 else 0.0
 	if mods & Rules.NO_BRAKES and throttle == 0.0:
 		# Lower gearing lets drivers lift well before a corner.
 		losses += 1.6 * minf(1.0, motion / 6.0)

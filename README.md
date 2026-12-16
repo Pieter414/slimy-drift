@@ -16,6 +16,8 @@
   <a href="#cross-play-and-controls">Platforms &amp; controls</a> ·
   <a href="#field-guide">Field guide</a> ·
   <a href="#full-trailer">All trailers</a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="TERMS.md">Terms</a> ·
   <a href="#license">License</a>
 </p>
 
@@ -24,6 +26,14 @@ co-drivers and no guardrails. Take the bus through Jakarta, dodge a herd
 of mammoths or meet an ambulance coming the other way on a mountain pass.
 
 **60 vehicles · 40 circuits · 80 routes · 22 events · 40 modifiers · 4 players on one desktop · 20 friends online**
+
+**[New in v0.9.1](docs/releases/v0.9.1.md)** · Tap Drift to swing the tail out.
+Hold it to scrub speed, even at full throttle. Race a rookie, a midfield
+driver and a pro together, then watch your car coast past the finish.
+
+| **At the line** · Your time locks as you cross | **In the lobby** · Make public sits under the code |
+| :---: | :---: |
+| [![Two drivers crossing the line and the winner’s time](docs/media/finish-v091.png)](docs/play.md#read-the-results) | [![The host's Make public button and lobby roster](docs/media/room-v091.png)](docs/play.md#invites-public-rooms-and-presets) |
 
 ## Watch the trailer
 
@@ -144,22 +154,22 @@ extras and take a lap around **Tidepool Bay**.
 
 ## Start playing
 
-**[Download Slimmy Drift v0.9.0 — Glow Up](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.9.0)**
+**[Download Slimmy Drift v0.9.1](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.9.1)**
 
 Pick your platform below. Solo works offline. Split screen and shared
 keyboards need a desktop. For online races, connect everyone to one
-[room server](#build-and-host). The v0.9.0 game and v0.8.0 use protocol 8.
+[room server](#build-and-host). Use v0.9.1 on both sides for matching handbrake physics.
 
 | Platform | Download | Getting started |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SlimmyDrift-v0.9.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
-| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SlimmyDrift-v0.9.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
-| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SlimmyDrift-v0.9.0-macos.zip) | This build is unsigned. |
-| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SlimmyDrift-v0.9.0-android.apk) | Install over the official v0.8.0 APK. See below for older builds. |
-| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SlimmyDrift-v0.9.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
+| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
+| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
+| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-macos.zip) | This build is unsigned. |
+| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-android.apk) | Install over the official v0.8.0 or v0.9.0 APK. See below for older builds. |
+| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
-[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
+[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
 
 > **Upgrading from an Android test build?** Before uninstalling, [export
 > your profile](docs/play.md#move-your-save) and [save your replays](docs/sharing.md)
@@ -174,10 +184,11 @@ watch for a green jump target and press **R** to recover at the last ring.
 
 ## Share a car
 
-[Create a room](docs/play.md#host-a-room) and open **Invite**. Share the
-six-character code or show the QR. Friends need the same server. A
-private room stays off the [public list](docs/play.md#invites-public-rooms-and-presets)
-until the host lists it. Save up to four favorite setups for another night.
+[Create a room](docs/play.md#host-a-room) and give friends the six-character
+code on the same server. To open the grid to everyone, press **Make public**
+under the code and confirm. Other players can use **Multiplayer → Find a room**.
+**Make private** [hides the listing](docs/play.md#invites-public-rooms-and-presets)
+and keeps the code working. Save up to four favorite setups under **Invite**.
 
 | **Your room** · Ping, signal and assignments | **Find a room** · Region, space and rules |
 | :---: | :---: |
@@ -737,9 +748,9 @@ go -C server run .
 ```
 
 Open two clients, choose **Multiplayer**, enter `localhost` and share the
-room code. The v0.9.0 server speaks [protocol 8](docs/protocol.md).
-Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SlimmyDrift-v0.9.0-server-linux-x86_64.tar.gz)
-or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/SlimmyDrift-v0.9.0-server-linux-arm64.tar.gz).
+room code. The v0.9.1 server speaks [protocol 8](docs/protocol.md).
+Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-server-linux-x86_64.tar.gz)
+or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-server-linux-arm64.tar.gz).
 For remote play, follow the [hosting guide](docs/deployment.md) using a
 matching server and secure WebSocket address.
 
@@ -754,6 +765,16 @@ The cars, slime passengers, scenery and music are original. The trailer
 mixes gameplay, replays of server-simulated crashes and staged shots.
 Some races use scripted inputs, including the two ghost laps. Lobby and career
 examples use sample profiles. The voice demo uses generated sound.
+
+## Privacy, terms and support
+
+Read the [privacy policy](PRIVACY.md) and [terms and conditions](TERMS.md)
+here or offline in **Settings → Account & saves**. You can race without
+a social profile. If you have one, **Friends → Account** lets you delete it
+separately from a [cloud save](PRIVACY.md#access-and-deletion).
+
+For privacy requests or safety reports, contact [slimmy.drift@gmail.com](mailto:slimmy.drift@gmail.com).
+Keep private keys, invite codes and backups out of emails and public issues.
 
 ## License
 

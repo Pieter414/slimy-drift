@@ -118,7 +118,9 @@ func _change(next: Dictionary, host_name: String, local: int) -> String:
 	if _last.host != next.host:
 		return "You are now the host" if next.host == local else "%s is now the host" % host_name
 	if _last.listed != next.listed:
-		return "Anyone on this server can join" if next.listed else "This room is private again"
+		if not next.listed:
+			return "Private again   ·   Your room code still works"
+		return "Public   ·   Listed while seats are available"
 	var summary := ""
 	if _last.track != next.track:
 		summary = "New circuit   " + Data.route(next.track).name

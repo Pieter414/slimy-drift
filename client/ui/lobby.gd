@@ -17,6 +17,7 @@ const SocialClient := preload("res://client/network/club_client.gd")
 const Chat := preload("res://client/ui/room_chat.gd")
 const Browser := preload("res://client/ui/room_browser.gd")
 const Invites := preload("res://client/ui/room_invites.gd")
+const Listing := preload("res://client/ui/room_listing.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Gallery := preload("res://client/ui/circuit_gallery.gd")
 const Ticket := preload("res://client/ui/room_ticket.gd")
@@ -164,6 +165,7 @@ func _build_entry() -> void:
 	%Entry.move_child(entry, %Create.get_index())
 	%Create.reparent(entry, false)
 	%Create.text = "Create room"
+	%Create.tooltip_text = "Rooms start private. Choose Make public under the room code to let others find yours."
 	%Create.add_theme_font_size_override("font_size", 21)
 	UI.expand(UI.symbol(%Create, "flag"))
 	_browse = UI.symbol(UI.button("Find a room", _directory, "Quiet", 65), "online")
@@ -284,7 +286,7 @@ func _build_roster() -> void:
 	invite.move_child(_invite, %Copy.get_index())
 	%Room.add_child(_ticket)
 	%Room.move_child(_ticket, 0)
-	_ticket.build(invite, _manage_room)
+	_ticket.build(invite, _manage_room, _change_listing)
 	%Copy.visible = DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
 	%Copy.pressed.connect(_copy_code)
 	%CopyTimer.timeout.connect(func(): %Copy.text = "Copy")
@@ -589,6 +591,10 @@ func _refresh_page() -> void:
 		return
 	if GameSession.state != "in_room" or GameSession.phase != "lobby":
 		_dismiss_page()
+	elif _page is Listing and (_ticket.listing.disabled or GameSession.listed):
+		_dismiss_page()
+	elif _page is Invites and _preparing:
+		_dismiss_page()
 	elif _page is PartyPage and (not _party or not _party.supported()):
 		_dismiss_page()
 	elif _page is Planner:
@@ -770,7 +776,23 @@ func receive_invite(code: String, join := false) -> void:
 
 
 func _manage_room() -> void:
-	_open_page(Invites.new(), _invite)
+	var invites := Invites.new()
+	invites.change_listing.connect(_change_listing)
+	_open_page(invites, _invite)
+
+
+func _change_listing() -> void:
+	if _ticket.listing.disabled:
+		return
+	var source := _ticket.listing
+	if _page is Invites:
+		source = _invite
+		_dismiss_page()
+	if GameSession.listed:
+		_ticket.listing.disabled = true
+		GameSession.set_listing(false)
+	else:
+		_open_page(Listing.new(), source)
 
 
 func _join() -> void:
@@ -895,7 +917,7 @@ func _refresh() -> void:
 	if not %Room.visible:
 		%Copy.text = "Copy"
 	else:
-		_ticket.refresh(GameSession.room_code, GameSession.listed, _invite.disabled)
+		_ticket.refresh(_invite.disabled)
 		if GameSession.phase == "lobby":
 			_status_strip.update_grid(_seats, GameSession.player_id, not reconnecting)
 	_ping(GameSession.ping_ms)

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded;
+#include "res://client/vehicles/finish_fade.gdshaderinc"
 
 uniform vec4 jelly : source_color;
 uniform vec4 base : source_color;
@@ -64,6 +65,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (finish_fade(FRAGCOORD.xy)) {
+		discard;
+	}
 	float part = UV.x;
 	if (part < 1.5 || (part > 4.5 && part < 6.5)) {
 		vec3 sun = normalize(vec3(0.38, 0.92, -0.42));

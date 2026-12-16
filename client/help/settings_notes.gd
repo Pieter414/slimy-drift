@@ -63,7 +63,7 @@ const PAGES := {
 		"voice_level": ["Voice level", "Set how loudly you hear nearby drivers.", "Lower it for loud rooms. In a room, mute an individual talker from the driver list. Proximity chat must be enabled to hear anyone."],
 	},
 	"Account & saves": {
-		"save": ["Backup and restore", "Move a local driver profile to another device.", "Export before removing an older Android build. Import and review the preview before confirming. Keep the backup private. Export favorite replays separately."],
+		"save": ["Backup and restore", "Move a local driver profile to another device.", "Keep backups private. Export replays separately. Review imports before confirming. For data and deletion help, read Privacy policy or Terms at the bottom of Account & saves."],
 		"cloud": ["Cloud saves", "Back up a profile on a room server that offers storage.", "Keep your private save key separate from board invites. If the server copy has changed, review it before replacing it. Local backups work without a server."],
 		"undo": ["Preview and undo", "Inspect the incoming name and progress before you replace a save.", "Import your own profile backup on the home screen. If it is the wrong one, use Undo before another transfer. Replays, login keys and room membership stay separate."],
 		"android": ["Updating Android", "Before replacing an older debug APK, export your driver and favorite replays.", "The signing identity changed in v0.8.0. Switching from an older debug install needs a reinstall. Keep your exports outside the app’s files. Install the official APK and import the backups."],

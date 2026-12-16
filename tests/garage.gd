@@ -192,6 +192,11 @@ func _progression() -> void:
 	_check(Archive.Legacy.record_id_7(Data.two_way("dino", true)) == "dino_ice7_6894dd1d"
 		and Archive.Legacy.record_id_7(Data.two_way(old_course)) == old_course + "_ice7_1a2cbfdc",
 		"v7 two-way replay fingerprints")
+	var previous: String = Data.tracks.tide.layout_id + "_3"
+	data.times.records[previous] = 220100
+	old = Archive.read(_profile, Archive.pack(data))
+	_check(not old.is_empty() and old.times.records.get(previous) == 220100
+		and not old.times.records.has(Data.tracks.tide.record_id + "_3"), "retain pre-handbrake times separately")
 	data.times.records["tide_ice6_4b9daebe_1"] = 1
 	_check(Archive.read(_profile, Archive.pack(data)).is_empty(), "unknown historical fingerprint")
 

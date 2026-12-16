@@ -138,6 +138,12 @@ func follow(
 	var position_goal := car - direction * (distance + pace * 0.62)
 	position_goal.y += height - clampf(_grade * distance * 0.63, -1.4, 1.4)
 	var aim := car + direction * lerpf(5.3, 2.9, _traffic) + Vector3.UP * (0.84 + _grade * 3.5)
+	if not Profile.reduced_motion and s.has("_finish_angle"):
+		# Ease into a rear three-quarter shot from the open side of the
+		# road. Keep the driver's current camera distance and lens.
+		var angle_offset := float(s._finish_angle)
+		position_goal += direction.cross(Vector3.UP) * (angle_offset * 3.8)
+		aim = aim.lerp(car + Vector3.UP * 1.05, absf(angle_offset))
 	if s.air > 0.0:
 		aim.y -= minf(1.4, s.air * 2.0)
 	if not snap:

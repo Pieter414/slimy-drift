@@ -165,10 +165,13 @@ static func _prepare(track: Dictionary) -> void:
 	track.slopes = slopes
 	track.road_accel = road_accel
 	track.distance = distance
-	# Separate records when the rules, course or playable engines change.
+	# Tapes store poses and remain compatible with the original v8 layout.
+	# Lap times and best ghosts also depend on the handbrake model.
 	var layout := [track.points, track.half_width, track.ramp_starts, track.ramps, track.landings,
 		track.get("hazards", []), track.get("shortcuts", []), cars]
-	track.record_id = "%s_ice8_%08x" % [storage_key(track.id), hash(layout)]
+	var prefix := storage_key(track.id) + "_ice8_"
+	track.layout_id = prefix + "%08x" % hash(layout)
+	track.record_id = prefix + "%08x" % hash([track.layout_id, "rear-lock-1"])
 
 
 static func _definitions(kind: String) -> Array:

@@ -334,7 +334,12 @@ func (r *race) chase(d *racer) {
 	if nearest == nil {
 		return
 	}
-	target := nearest.pos.add(nearest.vel.mul(.32))
+	// A rookie follows the bumper. A pro aims ahead to intercept.
+	lead := .32
+	if d.bot != nil {
+		lead *= 1 - d.bot.caution
+	}
+	target := nearest.pos.add(nearest.vel.mul(lead))
 	if !r.platform() && (gap > 14 || math.Abs(d.y-nearest.y) > 2 || forward(d.yaw).dot(target.sub(d.pos)) < 0) {
 		return
 	}

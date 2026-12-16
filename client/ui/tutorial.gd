@@ -118,7 +118,7 @@ func _show_lesson(focus_next := true) -> void:
 				"Steer with the stick or %s and %s. The D-pad navigates menus." % [Profile.pad.label("left"), Profile.pad.label("right")],
 				"Try five steering styles in Settings under Mobile."][_device])
 		1:
-			_step(_binding("drift", "Drift"), "Tap as you turn. Release and steer into the slide to straighten up.")
+			_step(_binding("drift", "Drift"), "Tap as you turn. Holding slows you even on Gas. Release and steer into the slide.")
 			_step("Jump", "Line up straight. When the speed cue turns green, keep the gas down to clear the gap.")
 			_step(_binding("reset", "Recover"), "Return to your last ring. The clock keeps running during a wipeout.")
 			_hint("Cars can bump each other off the road. Leave room at the ramp!")

@@ -3,8 +3,9 @@
 <a id="slimmy-drift-multiplayer-protocol-v7"></a>
 <a id="slimmy-drift-multiplayer-protocol-v6"></a>
 
-Slimmy Drift 0.9.0 and 0.8.0 both use **protocol 8**. The new interface
-keeps the same room messages, physics, roster and crew permissions. Earlier protocol versions receive `version_mismatch`.
+Slimmy Drift 0.9.1, 0.9.0 and 0.8.0 use **protocol 8**. Match the server and
+clients at 0.9.1 for identical handbrake prediction and the optional
+`delete_profile` social operation. Earlier protocol versions receive `version_mismatch`.
 Each human seat has its own WebSocket. The Go server owns membership,
 inputs, simulation time, collisions, progression, scores and results.
 The host chooses the rules and starts each race. A host change leaves
@@ -340,6 +341,11 @@ bot. The server recalculates the available bot slots on rematch.
 The [server pilot](../server/pilot.go) uses normal controls, car physics
 and checkpoint rules. The three `level` values are Chill (0), Quick (1,
 the default) and Wild (2). Wild can steer toward passing rivals for contact.
+Independently, both simulations assign cornering caution and passing
+behavior by bot order. One rival is midfield, two are pro and rookie,
+and larger grids mix the three. The extra lift into bends fades by the
+square of the lap number. Neither engine stats nor seat permissions change.
+Course checks and disconnect stand-ins retain the neutral pilot.
 
 A lobby ballot appears as the optional `vote` field on the seat. Only
 online players' ballots count. Voting does not change readiness. A tally
@@ -1095,10 +1101,20 @@ separately. A car can face backward while it continues sliding down the road.
   applies up to 13 m/s² of braking before drag and increases grip by 25%.
   Powered reverse reaches 12 m/s. A car that spins around at speed can slide
   backwards faster than this.
+- On the ground, a rear lock opposes longitudinal motion by up to 4.2 m/s²
+  and stops at zero. Powered thrust and its speed limiter retain 45% on
+  RWD, 65% on FWD and 55% on AWD. With both brakes applied, a broadside
+  slide reduces the longitudinal bite of each. Brake bite drops linearly
+  from 100% at 1 m/s of lateral speed to 50% at 8 m/s. No Brakes and
+  airborne cars ignore the handbrake.
 - Above 4 m/s of horizontal travel, the handbrake scales the remaining front
   grip to 68% and rear grip to 5%. It disables steering assistance so the
   driver can hold a turn through a full rotation. `braking` indicates
   opposing throttle or handbrake use.
+- On a valid finish, the authoritative car stops participating in contact.
+  The client draws a separate rollout for up to 2.5 seconds, following
+  the car for 1.6 seconds before switching views. That extra motion has no
+  effect on times, points or replay data.
 - `drifting` ranges from 0 to 1. Above 6 m/s of horizontal travel, the model
   measures slip as `atan2(abs(lateral), max(1, abs(longitudinal)))` in radians.
   Intensity rises linearly from zero at 0.11 radians to full at 0.56 radians.
@@ -1504,6 +1520,10 @@ Reads and publications return `revision`, optional `owner:true` and
 nonblank with at most 16 printable Unicode code points.
 
 `times` maps `<track>_ice8_<layout>_<laps>` to integer milliseconds.
+With 0.9.1 the layout field for times and best ghosts includes the
+handbrake revision. Older times survive local export and import but
+are excluded from new comparisons. Recorded poses retain the unchanged
+v8 course fingerprint so existing tapes still load.
 Use a built-in route, eight lowercase hexadecimal layout digits, and
 a lap count from 1 to 5. Allowed times are 1 through `360000 × laps`.
 The entry count cannot exceed five times the built-in circuit count. Godot
@@ -1549,6 +1569,7 @@ disable HTTP caching.
 | --- | --- |
 | `register` | Supply a 1–16 character printable `name` and no key. Save the returned private `F-` key separately. Share only the public `id`, a D followed by fourteen hex digits. |
 | `login`, `status`, `logout` | A profile includes `friends`, `requests`, `blocked`, `temporary` and optional `club`. Refresh roughly every 24 seconds. Presence expires after 65 seconds without contact. Logout clears presence. |
+| `delete_profile` | Supply the private `key` and its own public `id` to confirm. Returns `{"ok":true}`, or `signin` for an invalid key and `confirm` for a missing or mismatched ID. Introduced in 0.9.1. |
 | `request`, `accept`, `reject`, `remove`, `block`, `unblock` | Target a public `id`. Crossing requests create a mutual friendship. Up to 40 friends, 40 incoming requests and 40 blocks. |
 | `follow`, `unfollow`, `exclude` | Follow a friend by `id`, clear your own choice, or stop a specified follower. Follows live in memory. |
 | `invite`, `gather`, `dismiss` | Pass a six-character room `code` to invite a friend by `id` or gather all followers. Dismiss by sender `id`. Invitations expire in five minutes and do not reserve seats. |
@@ -1557,6 +1578,12 @@ disable HTTP caching.
 | `courses` | Public without a key. Returns `courses`, including code, author, rating totals and a weekly pick. An authenticated read also includes the caller’s own vote and favorites. |
 | `publish`, `withdraw` | Publish a `name` of up to 28 characters and a `track` code or withdraw your own course by `id`. Up to eight layouts per author, 100 per server. The server rejects duplicates and tests a new route with a pilot before committing. |
 | `rate`, `favorite` | Send the course `id` with `rating` 1–5 or the `favorite` boolean. Authors cannot rate their own entries. |
+
+Deletion revokes the key and removes the profile, relationships, requests,
+blocks, party activity, invites, club membership, publications, ratings
+and favorites. An owned club closes. Save sync, time boards and live
+seats have separate identities. A failed write returns `storage` and reloads
+the previous directory. Only a positive acknowledgement confirms deletion.
 
 A standalone server keeps the directory in memory by default. For durability
 use the same private `CLOUD_DIR` on restart, with one writer and backups.

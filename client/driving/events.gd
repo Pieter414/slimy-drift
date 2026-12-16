@@ -314,7 +314,7 @@ static func frozen(id: String, tick: int, s: Dictionary) -> bool:
 	return false
 
 
-static func chase(id: String, tick: int, s: Dictionary, cars: Array, fallback: Vector2) -> Vector2:
+static func chase(id: String, tick: int, s: Dictionary, cars: Array, fallback: Vector2, caution := 0.0) -> Vector2:
 	if not platform(id) and not chaser(id, s) and not (id == "potato" and s.job == 1):
 		return fallback
 	var nearest := {}
@@ -331,7 +331,8 @@ static func chase(id: String, tick: int, s: Dictionary, cars: Array, fallback: V
 	if nearest.is_empty():
 		return fallback
 	var t := Vector2(nearest.x, nearest.z)
-	var target := t + Vector2(nearest.vx, nearest.vz) * .32
+	# A rookie follows the bumper. A pro aims ahead to intercept.
+	var target := t + Vector2(nearest.vx, nearest.vz) * (.32 * (1.0 - caution))
 	var front := Vector2(-sin(s.yaw), -cos(s.yaw))
 	if not platform(id) and (gap > 14. or absf(s.y - nearest.y) > 2. or front.dot(target - p) < 0.):
 		return fallback

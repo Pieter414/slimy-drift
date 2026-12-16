@@ -4,6 +4,7 @@ extends Control
 const Chase := preload("res://client/driving/chase_camera.gd")
 const Fleet := preload("res://client/driving/fleet.gd")
 const Dash := preload("res://client/ui/split_hud.gd")
+const FinishCard := preload("res://client/ui/finish_card.gd")
 const UI := preload("res://client/ui/widgets.gd")
 # Scenery occupies bit 0 and the ten cars use bits 1–10. Reserve the top
 # five visibility bits for P1–P4 and the normal single-screen checkpoint.
@@ -19,6 +20,7 @@ class DriverView extends TextureRect:
 	var lens := Chase.new()
 	var screen := SubViewport.new()
 	var dash := Dash.new()
+	var finish := FinishCard.new()
 	var rings := MeshInstance3D.new()
 
 	func create(index: int, original: MeshInstance3D) -> void:
@@ -42,6 +44,7 @@ class DriverView extends TextureRect:
 		lens.make_current()
 		texture = screen.get_texture()
 		add_child(dash)
+		add_child(finish)
 		rings.name = "RingsP%d" % id
 		rings.mesh = original.mesh
 		rings.material_override = original.material_override.duplicate()
@@ -61,7 +64,7 @@ class DriverView extends TextureRect:
 		var focus := car.global_position
 		if view.fall > 0:
 			focus += car.global_basis.y * Fleet.CENTER_HEIGHT
-		lens.follow(view, focus, road.grade, delta, rear, frame.cars, fleet)
+		lens.follow(fleet.presented(view), focus, road.grade, delta, rear, frame.cars, fleet)
 		if not frame.get("event", "") in ["arena", "seek"]:
 			lens.limit_to_road(track, road.segment)
 		var next := int(view.gate) if view.finish_ms == 0 else -1
@@ -73,6 +76,10 @@ class DriverView extends TextureRect:
 			gate = next
 			rings.material_override.set_shader_parameter("next_gate", gate)
 		dash.sync(driver, view, frame, road, delta)
+		if view.finish_ms > 0 or finish.active:
+			var title: String = "P%d   FINISH" % dash._seat if driver.id == target else dash._names[target]
+			finish.follow(fleet.finish_shot(target), view, title, false)
+			dash.visible = not finish.active
 
 
 var _views: Array[DriverView] = []
@@ -204,6 +211,20 @@ func set_objective(index: int, driver: int, cue: String, target: int) -> void:
 		_views[index].dash.private_target = target
 
 
+func following(id: int) -> bool:
+	for view in _views:
+		if view.target == id:
+			return true
+	return false
+
+
+func finishing() -> bool:
+	for view in _views:
+		if view.finish.active:
+			return true
+	return false
+
+
 func tick(frame: Dictionary, dt: float, rear: Array[bool]) -> void:
 	# Finishing one seat does not stop any other. Follow the frontmost
 	# remaining driver without changing the finisher's result or controls.
@@ -215,7 +236,12 @@ func tick(frame: Dictionary, dt: float, rear: Array[bool]) -> void:
 	for i in _views.size():
 		var view := _views[i]
 		var driver: Dictionary = _drivers[view.id]
-		var target: Dictionary = leader if driver.finish_ms != 0 and not leader.is_empty() else driver
+		var target := driver
+		if driver.finish_ms != 0:
+			if _fleet.finish_shot(view.target):
+				target = _drivers[view.target]
+			elif not leader.is_empty():
+				target = leader
 		view.follow(driver, target, frame, dt, rear[i] if i < rear.size() else false, _fleet, _track)
 
 

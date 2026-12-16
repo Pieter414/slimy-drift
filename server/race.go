@@ -273,6 +273,7 @@ func (room *room) start() string {
 		position++
 		d := r.addCar(&seat{id: bot.ID, name: bot.Name, car: cars[bot.Car], paint: bot.Paint}, position)
 		d.bot = newPilot(position, room.options.Level)
+		d.bot.setGrid(i, len(r.grid))
 		r.grid[i].Car, r.grid[i].Paint = d.spec.ID, d.paint
 	}
 	for i, s := range room.seats {

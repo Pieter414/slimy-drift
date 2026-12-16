@@ -167,7 +167,14 @@ func _run() -> void:
 			race._events()
 		if race._sim.frame.phase == "results":
 			break
-	race._physics_process(1.0 / 60)
+	_check(race._finish.active and race._record and not race._results, "time trial finish shot before results")
+	var final_tick: int = race._sim.frame.tick
+	var finish_ms: int = race._driver.finish_ms
+	var frames: int = race._tape.frames
+	for i in 120:
+		race._physics_process(1.0 / 60)
+	_check(race._sim.frame.tick == final_tick and race._driver.finish_ms == finish_ms and race._tape.frames == frames,
+		"finish shot never extends the race or recording")
 	_check(race._results and race._record and race._driver.finish_ms > 0, "finish")
 	_check(race.get_node("%Panel").visible and not race.get_node("%HUD").visible, "scoreboard")
 	race.get_node("%Panel").retry.emit()

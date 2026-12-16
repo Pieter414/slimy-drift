@@ -14,6 +14,7 @@ const (
 	fallTime        = 1.35
 	iceGrip         = .23
 	brake           = 13.0 // m/s² before drag
+	handbrakeDrag   = 4.2  // m/s² at the rear wheels, including at low speed
 	tinyScale       = .62
 	weatherTicks    = 15 * 60
 	transitionTicks = 5 * 60
@@ -223,13 +224,28 @@ func (b *body) drive(car *carSpec, in controls) {
 			b.Burst = max(0, b.Burst-1)
 		}
 	}
-	// Rated speed limits powered slides. Coasting preserves momentum.
-	drag := car.Accel * math.Pow(motion/car.Speed, 3) * (.1 + .9*max(0, in.throttle))
+	// Locking the rear tires costs more drive on RWD than on FWD or AWD.
+	// Reduce engine thrust and its speed limiter together. When the car
+	// is skating broadside there's less bite for either brake along the car.
+	power := in.throttle
+	lock := 0.
+	if in.handbrake {
+		bite := 1 - .5*clamp((math.Abs(lateral)-1)/7, 0, 1)
+		lock = handbrakeDrag * bite
+		if opposite {
+			drive *= bite
+		} else {
+			traction := [3]float64{.45, .65, .55}[car.Layout]
+			drive *= traction
+			power *= traction
+		}
+	}
+	drag := car.Accel * math.Pow(motion/car.Speed, 3) * (.1 + .9*max(0, power))
 	if longitudinal <= 0 {
 		// The reverse gear limits thrust. A car spun around at speed can
 		// still slide backwards faster than its powered reverse speed.
 		reverse := min(1, math.Pow(motion/12, 3))
-		drag = -car.Accel * (.60*max(0, -in.throttle)*reverse + .02*speed/12)
+		drag = -car.Accel * (.60*max(0, -power)*reverse + .02*speed/12)
 	}
 	thrust := drive - clamp(drag, -40, 40)
 	surfaceLoss := 0.
@@ -246,6 +262,12 @@ func (b *body) drive(car *carSpec, in controls) {
 			thrust -= drive * .45
 		}
 		thrust -= longitudinal * .43
+	}
+	// Include the lock in weight transfer, without braking through zero.
+	next := longitudinal + thrust*dt
+	if in.handbrake {
+		next -= clamp(next, -lock*dt, lock*dt)
+		thrust = (next - longitudinal) / dt
 	}
 	transfer := 0.0
 	if longitudinal != 0 {
@@ -310,7 +332,7 @@ func (b *body) drive(car *carSpec, in controls) {
 		front *= .68
 		rear *= .05
 		assist = 0
-		target = b.steer * car.Turn * 1.35 * min(1, motion/12)
+		target = b.steer * car.Turn * 1.40 * min(1, motion/12)
 	}
 	ratio := clamp(lateral/rolling, -1.2, 1.2)
 	counter := ratio * math.Abs(ratio) * assist
@@ -320,7 +342,7 @@ func (b *body) drive(car *carSpec, in controls) {
 	b.spin *= math.Exp(-5 * dt)
 	// Opposing throttle brakes to a stop. Only engine power can start
 	// driving the other way, even during a spin with a large side speed.
-	longitudinal += thrust * dt
+	longitudinal = next
 	if opposite && longitudinal*in.throttle > 0 {
 		longitudinal = 0
 	}
@@ -332,9 +354,6 @@ func (b *body) drive(car *carSpec, in controls) {
 	}
 	if math.Abs(in.throttle) < .01 {
 		losses += .18
-	}
-	if in.handbrake {
-		losses += .85
 	}
 	longitudinal -= clamp(longitudinal, -losses*dt, losses*dt)
 	sideEnergy := lateral * lateral

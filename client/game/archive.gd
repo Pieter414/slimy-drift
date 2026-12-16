@@ -20,7 +20,7 @@ static func _courses(circuits: Array) -> Dictionary:
 	for id in Data.tracks.keys() + Array(circuits):
 		var route := Data.route(id)
 		if not route.is_empty():
-			for key: String in [route.record_id, Legacy.record_id_7(route), Legacy.record_id(route)]:
+			for key: String in [route.record_id, route.layout_id, Legacy.record_id_7(route), Legacy.record_id(route)]:
 				if key.is_empty():
 					continue
 				for laps in range(1, 6):

@@ -52,6 +52,16 @@ var _wheels: MultiMesh
 var _jelly: Jelly
 var _paint: ShaderMaterial
 var _shadow: MeshInstance3D
+var finish_opacity := 1.0:
+	set(value):
+		if value == finish_opacity:
+			return
+		finish_opacity = value
+		_paint.set_shader_parameter("finish_opacity", value)
+		_jelly.material_override.set_shader_parameter("finish_opacity", value)
+		_shadow.material_override.set_shader_parameter("finish_opacity", value)
+		if driver_view:
+			driver_view._glow.set_shader_parameter("finish_opacity", value)
 var _preview := false
 var _effects_enabled := true
 var _particle_level := 2

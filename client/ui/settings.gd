@@ -3,6 +3,9 @@ signal closed
 signal restored
 var allow_restore := true
 const SavePanel := preload("res://client/ui/save_panel.gd")
+const LegalReader := preload("res://client/ui/legal_reader.gd")
+var _notices := UI.row(9)
+var _reader: LegalReader
 
 const Guide := preload("res://client/ui/field_guide.gd")
 const UI := preload("res://client/ui/widgets.gd")
@@ -62,6 +65,13 @@ func _ready() -> void:
 	%Guide.pressed.connect(_explain)
 	%Reset.pressed.connect(_request_reset)
 	%Done.pressed.connect(close)
+	%Reset.get_parent().add_child(_notices)
+	for id in LegalReader.FILES:
+		var privacy: bool = id == "PrivacyPolicy"
+		var button := UI.button("Privacy policy" if privacy else "Terms", _open_notice.bind(id), "Quiet", 48)
+		button.name = id
+		button.add_theme_font_size_override("font_size", 18)
+		_notices.add_child(button)
 	for button in [%Guide, %Done, %Reset]:
 		button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	resized.connect(_layout)
@@ -99,6 +109,9 @@ func _on_pad_changed(_id: int, _connected: bool) -> void:
 
 
 func gamepad_cycle(direction: int) -> void:
+	if _reader:
+		_reader.gamepad_cycle(direction)
+		return
 	if is_instance_valid(_setup):
 		_setup.cycle()
 		return
@@ -124,6 +137,7 @@ func _select(index: int) -> void:
 	if Profile.handheld and index == 0:
 		%Note.text = "Swipe across a label to change pages. Scroll to see more options."
 	%Reset.visible = index != 5
+	_notices.visible = index == 5
 	match index:
 		0: _graphics()
 		1: _driving()
@@ -252,6 +266,29 @@ func _account() -> void:
 		%Controls.add_child(saves)
 	else:
 		_info("Return to the main menu to transfer your profile.")
+
+
+func _open_notice(id: String) -> void:
+	if _reader:
+		return
+	var origin := _notices.get_node(id) as Button
+	var was_focused := origin.has_focus()
+	_reader = LegalReader.new()
+	_reader.document = id
+	_reader.canceled.connect(func():
+		_reader.hide()
+		_reader.queue_free()
+		_reader = null
+		$Center.show()
+		if was_focused:
+			origin.grab_focus()
+		else:
+			UI.focus(origin)
+	)
+	$Center.hide()
+	add_child(_reader)
+	if was_focused:
+		_reader.close_button.grab_focus()
 
 
 func _hud() -> void:
@@ -709,7 +746,9 @@ func _swipe(event: InputEvent) -> void:
 
 
 func back() -> void:
-	if _confirm:
+	if _reader:
+		_reader.back()
+	elif _confirm:
 		_dismiss_reset()
 	elif is_instance_valid(_setup):
 		_setup.back()
