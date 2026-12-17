@@ -309,6 +309,11 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 	set_effects(_effects_enabled)
 
 
+func tint_passenger(top: Color, base: Color) -> void:
+	_jelly.material_override.set_shader_parameter("jelly", top)
+	_jelly.material_override.set_shader_parameter("base", base)
+
+
 ## Fixed at the rest pose. Impacts can launch the slime without moving its label.
 func tag_height() -> float:
 	return _tag_height

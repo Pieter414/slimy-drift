@@ -50,13 +50,16 @@ var _frame_limit: int
 
 
 ## The loader and offline simulation must agree on each track’s grid.
-static func rival_models(id: String, model: String, count: int) -> Array:
+static func rival_models(id: String, model: String, count: int, featured: Array = []) -> Array:
 	var pool := Data.cars.keys()
 	pool.erase(model)
 	var start := 3 * Data.tracks.keys().find(id)
 	var result := []
 	for i in count:
-		result.append(pool[posmod(start + i, pool.size())])
+		var other: String = pool[posmod(start + i, pool.size())]
+		if i < featured.size() and featured[i] in Data.cars:
+			other = featured[i]
+		result.append(other)
 	return result
 
 
@@ -80,14 +83,15 @@ func _init(
 	players.append(driver.duplicate())
 	for other in extra_drivers:
 		players.append(other.duplicate())
-	var models := rival_models(track.id, driver.car, rivals)
+	var models := rival_models(track.id, driver.car, rivals, options.get("story_models", []))
+	var names: Array = options.get("story_rivals", [])
 	var limits := Pilot.speed_plan(track) if rivals > 0 else PackedFloat32Array()
 	var reverse_limits := Pilot.speed_plan(_other) if not _other.is_empty() and rivals > 0 else PackedFloat32Array()
 	for i in rivals:
 		var id := players.size() + 1
 		var model_id: String = models[i]
 		players.append({
-			"id": id, "name": NAMES[i], "car": model_id,
+			"id": id, "name": names[i] if i < names.size() else NAMES[i], "car": model_id,
 			"paint": int(Data.cars[model_id].paint), "online": true,
 		})
 		if event == "wrong_way" and id % 2 == 0:

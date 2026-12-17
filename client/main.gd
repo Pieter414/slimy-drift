@@ -13,6 +13,9 @@ const Preparation := preload("res://client/driving/preparation.gd")
 const GridCache := preload("res://client/driving/grid_cache.gd")
 const Gamepad := preload("res://client/ui/gamepad.gd")
 const Series := preload("res://client/game/series.gd")
+const RoadTrip := preload("res://client/story/road_trip.gd")
+const TravelBoard := preload("res://client/ui/trip/travel_board.gd")
+const DrillSetup := preload("res://client/ui/drill_setup.gd")
 const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
 const ReplayLibrary := preload("res://client/ui/replay_library.gd")
@@ -27,6 +30,9 @@ var _stage: Preparation
 var _grid_cache := GridCache.new()
 var _update := UpdateNotice.new()
 var _series: Series
+var _trip: TravelBoard
+var _trip_drill: DrillSetup
+var _trip_return := ""
 var _library: ReplayLibrary
 var _library_selection := ""
 var _replay: Tape
@@ -83,6 +89,7 @@ func _ready() -> void:
 		_lobby.open_friends()
 	)
 	$Menu.open_replays.connect(_replays)
+	$Menu.open_story.connect(_open_trip)
 	$Menu.open_settings.connect(_settings)
 	$Menu.open_guide.connect(_guide)
 	$Menu.open_workshop.connect(_edit_track)
@@ -119,6 +126,85 @@ func _can_prompt() -> bool:
 		and not _library and not _lobby and not %Loading.visible
 		and $Menu/Stage.is_visible_in_tree() and $Menu._page == "home"
 	)
+
+
+func _open_trip(id := "", after_win := false) -> void:
+	if _trip or _race or _opening or _lobby:
+		return
+	$Menu/Stage.hide()
+	_trip = TravelBoard.new()
+	_trip.initial_id = id
+	_trip.after_win = after_win
+	_trip.closed.connect(_close_trip)
+	_trip.depart.connect(_depart)
+	_trip.practice.connect(_practice_trip)
+	_trip.play_with_friends.connect(_host_trip)
+	_trip.chapter_changed.connect(func(chapter: int): Sound.play_music("trip%d" % (chapter + 1)))
+	$Overlay.add_child(_trip)
+
+
+func _close_trip() -> void:
+	_trip.queue_free()
+	_trip = null
+	$Menu/Stage.show()
+	$Menu._home(true)
+	Sound.play_music("menu")
+
+
+func _depart(id: String, car: String, assist: bool, practice := {}) -> void:
+	var rules := RoadTrip.config(Profile.story, id, car, Profile.driver_name, Profile.style_for(car), assist)
+	if rules.is_empty() or not _trip:
+		return
+	if practice:
+		# A drill keeps only the selected driver and course. It cannot earn
+		# story stars, inherit modifiers or replace Quick Race.
+		rules = {
+			"track": rules.track, "drivers": rules.drivers, "drill": practice, "story_return": id,
+			"laps": 2, "rounds": 1, "schedule": [], "event": "", "mods": 0,
+			"level": 0, "bots": 0, "swap": false, "devices": [], "adaptive": false, "shared": false,
+		}
+	else:
+		Profile.story.resume = id
+		if not RoadTrip.mission(id).car:
+			Profile.story.car = rules.drivers[0].car
+		Profile.update()
+	_trip.queue_free()
+	_trip = null
+	_series = Series.new(rules)
+	_begin(false)
+
+
+func _practice_trip(id: String, car: String) -> void:
+	if _trip_drill or car not in RoadTrip.cars(Profile.story, id):
+		return
+	_trip_drill = DrillSetup.new()
+	_trip_drill.course = RoadTrip.mission(id).track
+	_trip_drill.canceled.connect(func():
+		_trip_drill.queue_free()
+		_trip_drill = null
+		_trip.show()
+		UI.focus(_trip.gamepad_default())
+	)
+	_trip_drill.launch.connect(func(settings: Dictionary):
+		_trip_drill.queue_free()
+		_trip_drill = null
+		_depart(id, car, false, settings)
+	)
+	_trip.hide()
+	$Overlay.add_child(_trip_drill)
+	_trip_drill.close_button.text = "Trip map"
+
+
+func _host_trip(id: String) -> void:
+	# Only room rules travel. A host and one friend must fit on the grid.
+	var rules := Social.sanitize(RoadTrip.config(Profile.story, id))
+	if rules.is_empty() or not _trip:
+		return
+	rules.bots = mini(rules.bots, 8)
+	_trip_return = id
+	_close_trip()
+	_online_menu()
+	_lobby.offer_challenge(RoadTrip.mission(id).title, rules)
 
 
 func _replays() -> void:
@@ -381,14 +467,14 @@ func _backwards() -> bool:
 
 
 func _preview_grid() -> String:
-	if _race or _stage or _opening or _workshop or _library:
+	if _race or _stage or _opening or _workshop or _library or _trip:
 		return ""
 	if _lobby:
 		if GameSession.state == "in_room" and GameSession.phase == "lobby":
 			return GridCache.path_for(GameSession.track_id, _backwards(), _two_way())
 		return ""
 	var options: Dictionary = $Menu._local_options if $Menu._local else $Menu._options
-	return GridCache.path_for(Profile.track, bool(options.mods & Rules.REVERSE),
+	return GridCache.path_for($Menu.selected_track(), bool(options.mods & Rules.REVERSE),
 		Events.two_way(options.get("event", ""), options.mods))
 
 
@@ -402,7 +488,8 @@ func _stage_models(track_id: String) -> Array:
 		var config := _series.config
 		for player in config.drivers:
 			models.append(player.car)
-		models.append_array(LocalRace.rival_models(track_id, config.drivers[0].car, config.bots))
+		models.append_array(LocalRace.rival_models(track_id, config.drivers[0].car, config.bots,
+			config.get("story_models", [])))
 		if config.get("event") == "kiri":
 			models = ["angkot"]
 		elif config.get("event") == "convoy":
@@ -724,6 +811,8 @@ func _quit_race() -> void:
 		GameSession.practice(false)
 		return
 	var was_online := _online
+	var stop: String = _series.config.get("story_id", _series.config.get("story_return", "")) if _series else ""
+	var first_clear: bool = not stop.is_empty() and _race != null and _race.story_result.get("first", false)
 	_discard_race()
 	if was_online:
 		_lobby.show()
@@ -734,6 +823,8 @@ func _quit_race() -> void:
 		_series = null
 		if _workshop:
 			_workshop.show()
+		elif stop:
+			_open_trip(stop, first_clear)
 		elif _replay:
 			_replay = null
 			_challenge = 0
@@ -749,6 +840,10 @@ func _home() -> void:
 		_lobby = null
 	$Menu.show()
 	$Menu._home()
+	if _trip_return:
+		var id := _trip_return
+		_trip_return = ""
+		_open_trip(id)
 
 
 func _controller_screen() -> Control:
@@ -759,6 +854,12 @@ func _controller_screen() -> Control:
 		return _update
 	if _library:
 		return _library
+	if _trip_drill:
+		return _trip_drill
+	if _trip:
+		return _trip
+	if $Menu.visible and $Menu.presets:
+		return $Menu.presets
 	if $Menu.visible and $Menu.gallery:
 		return $Menu.gallery
 	if $Menu.visible and $Menu._browser:
@@ -836,6 +937,10 @@ func _back() -> void:
 		_update.back()
 	elif _library:
 		_library.back()
+	elif _trip_drill:
+		_trip_drill.back()
+	elif _trip:
+		_trip.back()
 	elif is_instance_valid(_options):
 		_options.back()
 	elif _workshop and _workshop.visible:

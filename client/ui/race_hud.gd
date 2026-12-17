@@ -155,6 +155,20 @@ var _cue: Rect2
 var _rank: Rect2
 var _speed: Rect2
 var _compact := false
+var _mission := {}
+var _goal: Label
+var _goal_elapsed := 0.0
+
+
+func set_mission(options: Dictionary) -> void:
+	_mission = options
+	_goal = UI.centered(UI.label("", 16, true, UI.PAPER))
+	_goal.name = "MissionGoal"
+	_goal.mouse_filter = MOUSE_FILTER_IGNORE
+	_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_goal.add_theme_constant_override("line_spacing", -2)
+	_goal.text = preload("res://client/story/road_trip.gd").objective(options)
+	add_child(_goal)
 
 
 func set_ping(ms: int) -> void:
@@ -281,8 +295,12 @@ func _fit(safe: Vector4, touch: bool) -> void:
 		tools.offset_top = top
 		tools.offset_bottom = tool_bottom
 	var link_width := 145.0 if _compact else 190.0
-	var details := online and Profile.diagnostics
+	var details := (online and Profile.diagnostics) or not _mission.is_empty()
 	_link = Rect2(right - tool_width - link_width - 12, top, link_width, 76 if details else 56)
+	if _goal:
+		_goal.add_theme_font_size_override("font_size", 14 if _compact else 16)
+		_goal.position = _link.position + Vector2(7, 24)
+		_goal.size = _link.size - Vector2(14, 30)
 	var mid := size.x * 0.5
 	var room := minf(mid - _clock.end.x, _link.position.x - mid)
 	var width := clampf((room - 16.0) * 2.0, 104.0, 338.0)
@@ -365,6 +383,13 @@ func blind() -> bool:
 
 func _process(dt: float) -> void:
 	_notice_time = maxf(0, _notice_time - dt)
+	if _goal:
+		_goal_elapsed -= dt
+		if _goal_elapsed <= 0.0:
+			_goal_elapsed = 0.18
+			# Following an opponent after the finish must not borrow their score.
+			if driver.get("id") == local_id:
+				_goal.text = preload("res://client/story/road_trip.gd").objective(_mission, driver)
 	_blindfold.hiding = event_id == "seek" and driver.get("job", 0) == 1 and int(frame.get("tick", 0)) < Events.GREEN + Events.HIDE
 	_blindfold.relay = special_role == "Messenger"
 	_blindfold.tunnel = guided and not _blindfold.hiding and not _blindfold.relay
@@ -467,7 +492,7 @@ func _draw_dials() -> void:
 		for i in range(-1, 2):
 			var start := edge + Vector2(i * 10 - 2, 2)
 			_dials.draw_line(start, start + Vector2(3, -4), UI.MINT if i else LIGHT, 4., true)
-	if online:
+	if online or _goal:
 		_dials.draw_style_box(_plate, _link)
 	if not _ghost_time.is_empty():
 		_dials.draw_style_box(_plate, _ghost_bounds)
@@ -489,6 +514,9 @@ func _draw() -> void:
 	_draw_rule_status()
 	if online:
 		_draw_connection()
+	elif _goal:
+		var tag := "TRIP GOAL" if not _mission.story_assist else "ASSIST ON"
+		_text(tag, Vector2(_link.get_center().x, _link.position.y + 16), 14, UI.MINT)
 	if not spectating and driver.finish_ms == 0:
 		if not local_roles.is_empty():
 			_draw_local_roles()

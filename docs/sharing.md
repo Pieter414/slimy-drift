@@ -9,13 +9,13 @@ recordings.
 Can you outrun an office chair on an icy Alpine pass? Pick either
 **recorded autopilot run** below. Each driver completed one lap with
 five jumps, no modifiers and zero recoveries. Nia's file is the original
-v0.5.0 recording. Both laps are included in v0.9.0.
+v0.5.0 recording. Both laps are included in the v0.10.0 release.
 
 | **Bean on Swiss Cheese** | **Nia on Aurora Fjord** |
 | :---: | :---: |
 | [![Bean's ghost on the alpine route](media/bean-v06.jpg)](media/bean-v06.jpg) | [![Nia’s ghost crosses the first gap](media/nia-v05.jpg)](media/nia-v05.jpg) |
 | Chairman GT · **4:18.698** | Nassin GRT · **4:16.267** |
-| [Download Bean’s ghost (130 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Bean-Swiss-Cheese-v0.9.0.sdr) | [Download Nia’s ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Nia-Aurora-Fjord-v0.9.0.sdr) |
+| [Download Bean’s ghost (130 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Bean-Swiss-Cheese-v0.10.0.sdr) | [Download Nia’s ghost (128 KB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Nia-Aurora-Fjord-v0.10.0.sdr) |
 
 1. From home, choose **Studio → Replays → Import**. In an empty library,
    **Import replay** opens the same panel.
@@ -29,7 +29,7 @@ v0.5.0 recording. Both laps are included in v0.9.0.
 
 ## Rescue the night bus
 
-[Download Sari’s race at Pasar Malam (1.67 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Sari-Pasar-Malam-v0.9.0.sdr).
+[Download Sari’s race at Pasar Malam (1.67 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Sari-Pasar-Malam-v0.10.0.sdr).
 This five-car race uses the built-in drivers, seven jumps and no extra
 rules. Sari’s **Truk Oleng** finished in **4:27.000** without a recovery.
 All five drivers finished, so any of them can be your ghost.
@@ -110,7 +110,7 @@ button. Browser clipboard access may require HTTPS and permission.
 - A damaged file or a changed circuit or car catalog can make a replay
   unreadable. Check that both players use the same release and ask for
   a fresh export. Only import files from people you trust.
-- v0.9.0 can play earlier recordings from their original circuits. New
+- v0.10.0 can play earlier recordings from their original circuits. New
   exports use SDR4, even when you export a classic lap. Keep the
   original file if you also play on an older version.
 - Profile backups and replays travel separately. To bring your garage,

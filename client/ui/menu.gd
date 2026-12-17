@@ -1,6 +1,7 @@
 extends Control
 signal play_solo
 signal play_online
+signal open_story
 signal open_friends
 signal open_replays
 signal open_settings
@@ -12,6 +13,7 @@ const Lane := preload("res://client/ui/pit_lane.gd")
 const Ticket := preload("res://client/ui/race_button.gd")
 const Brief := preload("res://client/ui/race_brief.gd")
 const Gallery := preload("res://client/ui/circuit_gallery.gd")
+const PresetLibrary := preload("res://client/ui/presets/preset_library.gd")
 const Quick := preload("res://client/game/quick_race.gd")
 const CupPlan := preload("res://client/game/cup_plan.gd")
 const UI := preload("res://client/ui/widgets.gd")
@@ -38,6 +40,9 @@ var _local := false
 var _seats := {}
 var _options := Rules.DEFAULT.duplicate()
 var _local_options := Rules.DEFAULT.duplicate()
+## The Solo draft lives in Profile. A local course change must never rewrite
+## the opening race of a Solo GP, even when leaving through seat setup.
+var _local_grid := {}
 var _rules: Button
 var _event: Button
 var event_picker: EventPicker
@@ -56,6 +61,8 @@ var _paint_name: Label
 var _advice: PanelContainer
 var _browser: GarageBrowser
 var gallery: Gallery
+var presets: PresetLibrary
+var _preset_button: Button
 var _brief: Brief
 var _choosing_driver := false
 var _driver: Button
@@ -65,7 +72,6 @@ var _hero_extra: Control
 var _from_profile := false
 var _sky := ShaderMaterial.new()
 var _fade: Tween
-var _quick_options := {}
 var _favorite: Button
 var _keys := preload("res://client/ui/navigation_strip.gd").new()
 var _input_kind := ""
@@ -144,13 +150,14 @@ func _layout() -> void:
 
 
 func _begin(id: String) -> void:
-	for modal in [_browser, gallery]:
+	for modal in [_browser, gallery, presets]:
 		if modal:
 			modal.queue_free()
 			$Stage.show()
 	_browser = null
 	_choosing_driver = false
 	gallery = null
+	presets = null
 	for old in [_advice,_quick,_hero_extra]:
 		if old:
 			%Hero.remove_child(old)
@@ -158,7 +165,6 @@ func _begin(id: String) -> void:
 	_advice = null
 	_quick = null
 	_hero_extra = null
-	_quick_options = {}
 	_page = id
 	_navigation()
 	_swatches.clear()
@@ -167,7 +173,7 @@ func _begin(id: String) -> void:
 	var home := id == "home"
 	var panel := UI.shape(Color.TRANSPARENT,0) if home else UI.STYLE.get_stylebox("panel","PanelContainer")
 	%Card.add_theme_stylebox_override("panel",panel)
-	%Page.add_theme_constant_override("separation", 13 if home else 10)
+	%Page.add_theme_constant_override("separation", 11 if home else 10)
 	$Background.stretch_mode = TextureRect.STRETCH_SCALE if home else TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	$Background.material = _sky if home else null
 	$Background.modulate = Color.WHITE if home else Color("d1bff6")
@@ -184,7 +190,7 @@ func _begin(id: String) -> void:
 		_fade.tween_property(%Card,"modulate:a",1.,.135)
 
 
-func _home() -> void:
+func _home(focus_story := false) -> void:
 	_local = false
 	_from_profile = false
 	_begin("home")
@@ -202,15 +208,19 @@ func _home() -> void:
 	friends.custom_minimum_size.x = 142
 	strip.add_child(friends)
 	%Page.add_child(strip)
-	var separator := Control.new()
-	separator.custom_minimum_size.y = 12.
-	%Page.add_child(separator)
 	var solo := Ticket.new("Solo","Race","Solo, practice and GP" if Profile.handheld else "Solo, local play and GP",
-		"flag",UI.HONEY,105,_solo,39)
+		"flag",UI.HONEY,95,_solo,36)
 	%Page.add_child(solo)
-	UI.focus(solo)
-	var online := Ticket.new("Online","Multiplayer","Create or join a room","online",UI.PURPLE,94,play_online.emit,31)
+	var online := Ticket.new("Online","Multiplayer","Create or join a room","online",UI.PURPLE,86,play_online.emit,30)
 	%Page.add_child(online)
+	var trip := preload("res://client/story/road_trip.gd").progress(Profile.story)
+	var label := "The world's worst road trip"
+	if trip.main:
+		label = "%d%%  ·  %d/40 stops  ·  %d/20 detours" % [trip.percent, trip.main, trip.side]
+	var story := Ticket.new("Story", "Story Mode", label,
+		"map", UI.MINT, 86, open_story.emit, 30)
+	%Page.add_child(story)
+	UI.focus(story if focus_story else solo)
 	var other := UI.row(11)
 	var bay := Ticket.new("Garage","Garage","","garage",UI.PAPER,72,garage,23)
 	var settings := Ticket.new("Settings","Settings","","settings",UI.PAPER,72,open_settings.emit,23)
@@ -236,7 +246,11 @@ func _home() -> void:
 	_quick.focus_entered.connect(%Car.react)
 	solo.focus_neighbor_bottom = solo.get_path_to(online)
 	online.focus_neighbor_top = online.get_path_to(solo)
-	online.focus_neighbor_bottom = online.get_path_to(bay)
+	online.focus_neighbor_bottom = online.get_path_to(story)
+	story.focus_neighbor_top = story.get_path_to(online)
+	story.focus_neighbor_bottom = story.get_path_to(bay)
+	bay.focus_neighbor_top = bay.get_path_to(story)
+	settings.focus_neighbor_top = settings.get_path_to(story)
 	bay.focus_neighbor_right = bay.get_path_to(settings)
 	settings.focus_neighbor_left = settings.get_path_to(bay)
 
@@ -274,7 +288,7 @@ func _quick_start() -> void:
 	Profile.rivals = last.bots
 	Profile.difficulty = last.level
 	# Recall race-specific catch-up without silently editing Driving settings.
-	_quick_options = {"adaptive": last.adaptive}
+	_options.adaptive = last.adaptive
 	play_solo.emit()
 
 
@@ -312,6 +326,10 @@ func _solo(local := false) -> void:
 	_begin("solo")
 	%Page.add_theme_constant_override("separation", 8)
 	if local:
+		if _local_grid.is_empty():
+			_local_grid = {"track": Profile.track, "laps": Profile.laps, "level": Profile.difficulty}
+		elif _local_grid.track not in Data.tracks and _local_grid.track not in Profile.circuits:
+			_local_grid.track = "tide"
 		%Car.display(false, _seats.drivers[0])
 		_local_rivals = mini(Profile.rivals if _local_rivals < 0 else _local_rivals, _max_rivals())
 	else:
@@ -365,8 +383,14 @@ func _solo(local := false) -> void:
 	_section("Rules")
 	_rules = UI.symbol(UI.button("", _edit_rules, "Quiet", 51),"rules",UI.PURPLE)
 	_rules.name = "RaceRules"
-	_rules.add_theme_font_size_override("font_size", 18)
+	_rules.add_theme_font_size_override("font_size", 17)
+	_rules.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var line := UI.row(9)
+	_preset_button = UI.button("Presets", _show_presets, "", 51)
+	_preset_button.name = "Presets"
+	_preset_button.add_theme_font_size_override("font_size", 18)
+	_preset_button.tooltip_text = "Try a starter race, save this setup or import a race code."
+	line.add_child(_preset_button)
 	line.add_child(UI.expand(_rules))
 	_plan = UI.button("Plan GP", _plan_cup, "Quiet", 51)
 	_plan.name = "PlanGP"
@@ -397,7 +421,15 @@ func _solo(local := false) -> void:
 	start.name = "Start"
 	%Page.add_child(start)
 	UI.focus(start)
-	_choose_course(Profile.track, Profile.laps)
+	_choose_course(selected_track(), _lap_count())
+
+
+func selected_track() -> String:
+	return _local_grid.track if _local else Profile.track
+
+
+func _lap_count() -> int:
+	return _local_grid.laps if _local else Profile.laps
 
 
 func _section(title: String) -> void:
@@ -417,9 +449,63 @@ func _select_driver() -> void:
 		_browse()
 
 
+func _assist_value() -> bool:
+	var options := _local_options if _local else _options
+	return options.get("adaptive", Profile.adaptive)
+
+
 func _toggle_assist() -> void:
-	Profile.adaptive = not Profile.adaptive
+	if _local:
+		_local_options.adaptive = not _assist_value()
+	else:
+		Profile.adaptive = not _assist_value()
+		_options.erase("adaptive")
 	_update_rivals()
+
+
+func _show_presets() -> void:
+	if presets or (_local and Profile.handheld):
+		return
+	var config := race_config()
+	config.adaptive_requested = _assist_value()
+	var current := PresetLibrary.Preview.snapshot(config, _plan_mode())
+	$Stage.hide()
+	presets = PresetLibrary.new()
+	add_child(presets)
+	presets.canceled.connect(_close_presets)
+	presets.applied.connect(_apply_preset)
+	presets.open(current, {"scope": "local" if _local else "solo", "mode": _plan_mode(),
+		"seats": _seats.devices.size() if _local else 1, "handheld": Profile.handheld, "circuits": Profile.circuits})
+
+
+func _apply_preset(options: Dictionary) -> void:
+	if _local and Profile.handheld:
+		_close_presets()
+		return
+	if options.track not in Data.tracks and not Profile.add_circuit(options.track):
+		return
+	var settings := Quick.options(options)
+	settings.swap = options.swap
+	# Applying a preset changes this race without editing Driving settings.
+	settings.adaptive = options.adaptive
+	if _local:
+		_local_options = settings
+		_local_rivals = options.bots
+		_local_grid.level = options.level
+	else:
+		_options = settings
+		Profile.rivals = options.bots
+		Profile.difficulty = options.level
+	_choose_course(options.track, options.laps)
+	_close_presets()
+
+
+func _close_presets() -> void:
+	presets.hide()
+	presets.queue_free()
+	presets = null
+	$Stage.show()
+	UI.focus(_preset_button)
 
 
 func _browse_circuits() -> void:
@@ -430,13 +516,13 @@ func _browse_circuits() -> void:
 	add_child(gallery)
 	gallery.canceled.connect(_close_gallery)
 	gallery.selected.connect(_pick_route)
-	gallery.open(Profile.track, Profile.laps, _local_options if _local else _options)
+	gallery.open(selected_track(), _lap_count(), _local_options if _local else _options)
 
 
 func _pick_route(track_id: String, reverse: bool) -> void:
 	var options := _local_options if _local else _options
 	options.mods = options.mods | Rules.REVERSE if reverse else options.mods & ~Rules.REVERSE
-	_choose_course(track_id, Profile.laps)
+	_choose_course(track_id, _lap_count())
 	_close_gallery()
 
 
@@ -471,12 +557,13 @@ func _plan_cup() -> void:
 			elif _seats.shared:
 				_local_rivals = maxi(1, _local_rivals)
 		if order:
-			_choose_course(order[0], Profile.laps)
+			_choose_course(order[0], _lap_count())
 		else:
 			_update_rivals()
 		_close_plan()
 	)
-	planner.open(Profile.track, settings.rounds, settings.get("schedule", []), false, settings, _plan_mode(), _local)
+	planner.open(selected_track(), settings.rounds, settings.get("schedule", []), false,
+		settings.merged({"laps": _lap_count()}, true), _plan_mode(), _local)
 
 
 func _close_plan() -> void:
@@ -568,11 +655,11 @@ func _close_rules() -> void:
 
 func race_config() -> Dictionary:
 	var config: Dictionary = (_local_options if _local else _options).duplicate()
-	config.track = Profile.track
-	config.laps = Profile.laps
+	config.track = selected_track()
+	config.laps = _lap_count()
 	config.bots = _local_rivals if _local else Profile.rivals
-	config.level = Profile.difficulty
-	var catch_up: bool = _quick_options.get("adaptive", Profile.adaptive)
+	config.level = _local_grid.level if _local else Profile.difficulty
+	var catch_up := _assist_value()
 	config.adaptive = catch_up and not Events.platform(config.get("event", ""))
 	if config.get("playlist", []):
 		config.adaptive_requested = catch_up
@@ -603,15 +690,22 @@ func _change_rivals(direction: int) -> void:
 
 
 func _change_level(direction: int) -> void:
-	Profile.difficulty = posmod(Profile.difficulty + direction, 3)
+	if _local:
+		_local_grid.level = posmod(_local_grid.level + direction, 3)
+	else:
+		Profile.difficulty = posmod(Profile.difficulty + direction, 3)
 	_update_rivals()
 
 
 func _update_rivals() -> void:
 	var config := race_config()
 	var minimum := Rules.minimum_laps(config)
-	Profile.laps = maxi(Profile.laps, minimum)
-	_course.display(Profile.track, Profile.laps, true, minimum, config.get("event", ""))
+	config.laps = maxi(config.laps, minimum)
+	if _local:
+		_local_grid.laps = config.laps
+	else:
+		Profile.laps = config.laps
+	_course.display(config.track, config.laps, true, minimum, config.get("event", ""))
 	var bots := int(config.bots)
 	var id: String = config.get("event", "")
 	_event.text = Events.title(id)
@@ -619,18 +713,18 @@ func _update_rivals() -> void:
 	var span := font.get_string_size(_event.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 	_event.add_theme_font_size_override("font_size", mini(20, floori(20. * 225. / maxf(1., span))))
 	_assist.disabled = Events.platform(id) or (bots == 0 and config.drivers.size() == 1)
-	_assist.text = "Adaptive  " + ("Off" if _assist.disabled or not Profile.adaptive else "On")
+	_assist.text = "Adaptive  " + ("Off" if _assist.disabled or not _assist_value() else "On")
 	_assist.tooltip_text = "Trailing cars gain grip, steering and speed."
 	_event.tooltip_text = Events.tip(id)
 	var missing: bool = CupPlan.needs_rival(config) != "" and bots + config.drivers.size() < 2
 	%Page.get_node("Start").disabled = missing
 	var time_trial: bool = not _local and id.is_empty() and not config.mods
 	_rivals.get_node("Value").text = str(bots) if bots else ("Time trial" if time_trial else "None")
-	_level.get_node("Value").text = DIFFICULTY[Profile.difficulty] if bots else "Off"
+	_level.get_node("Value").text = DIFFICULTY[config.level] if bots else "Off"
 	for key in ["Previous", "Next"]:
 		_level.get_node(key).disabled = bots == 0
 	var adaptive: bool = config.adaptive and (bots > 0 or config.drivers.size() > 1)
-	var record := Profile.best_time(Profile.track, Profile.laps, adaptive, bots > 0)
+	var record := Profile.best_time(config.track, config.laps, adaptive, bots > 0)
 	var rule := "Adaptive" if adaptive else ("Fixed" if bots or _local else "Time trial")
 	var series := "GP × %d" % config.rounds if config.rounds > 1 else "Single"
 	if config.get("knockout", false):
@@ -665,8 +759,12 @@ func _choose_course(track: String, laps: int) -> void:
 			opts.schedule[0] = track
 		else:
 			opts.erase("schedule")
-	Profile.track = track
-	Profile.laps = laps
+	if _local:
+		_local_grid.track = track
+		_local_grid.laps = laps
+	else:
+		Profile.track = track
+		Profile.laps = laps
 	_update_rivals()
 
 
@@ -921,7 +1019,9 @@ func _choose() -> void:
 
 
 func back() -> void:
-	if gallery:
+	if presets:
+		presets.back()
+	elif gallery:
 		gallery.back()
 	elif drill_page:
 		_close_drill()

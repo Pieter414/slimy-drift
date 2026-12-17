@@ -58,9 +58,9 @@ func present(config: Dictionary, adaptive: bool, names: PackedStringArray, event
 	var count: int = config.drivers.size() + config.bots
 	var rule := "Adaptive" if adaptive else ("Fixed pace" if count > 1 else "Solo")
 	var direction := "Reverse" if config.mods & Rules.REVERSE else "Forward"
-	var distance := "%s %s" % [Profile.laps, "lap" if Profile.laps == 1 else "laps"]
+	var distance := "%s %s" % [config.laps, "lap" if config.laps == 1 else "laps"]
 	_direction.text = "Browse scenery" if arena else "Browse circuits"
-	_course._title.text = Data.route(Profile.track).name + ("    /    " + direction if direction == "Reverse" else "")
+	_course._title.text = Data.route(config.track).name + ("    /    " + direction if direction == "Reverse" else "")
 	_caption.text = "Scenery" if arena else "Circuit"
 	_flags.text = "%d %s    /    %s    /    %s" % [count, "car" if count == 1 else "cars",
 		"Timed" if arena else distance, rule]

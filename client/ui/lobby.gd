@@ -17,6 +17,7 @@ const SocialClient := preload("res://client/network/club_client.gd")
 const Chat := preload("res://client/ui/room_chat.gd")
 const Browser := preload("res://client/ui/room_browser.gd")
 const Invites := preload("res://client/ui/room_invites.gd")
+const PresetLibrary := preload("res://client/ui/presets/preset_library.gd")
 const Listing := preload("res://client/ui/room_listing.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Gallery := preload("res://client/ui/circuit_gallery.gd")
@@ -58,6 +59,7 @@ var _page: Control
 var _page_source: Button
 var _page_revision := -1
 var _rules: Button
+var _presets: Button
 var _event: Button
 var _vote: Button
 var _cup: Button
@@ -79,6 +81,8 @@ var _ticket := Ticket.new()
 var _status_strip := GridStatus.new()
 var _host_controls := UI.row(10)
 var _guest_info := UI.centered(UI.label("", 17, true, UI.MINT))
+var _challenge_rules := {}
+var _creating_challenge := false
 
 
 func _ready() -> void:
@@ -230,6 +234,10 @@ func _build_setup() -> void:
 	_crews = UI.button("", _open_crews, "Quiet", 49)
 	_crews.name = "Crews"
 	rules.add_child(UI.expand(_adaptive))
+	_presets = UI.button("Presets", _show_presets, "", 49)
+	_presets.name = "Presets"
+	_presets.tooltip_text = "Preview starters, save these rules or import a race code."
+	rules.add_child(UI.expand(_presets))
 	rules.add_child(UI.expand(_crews))
 	if not Profile.handheld:
 		_party = LocalParty.new()
@@ -593,8 +601,12 @@ func _refresh_page() -> void:
 		_dismiss_page()
 	elif _page is Listing and (_ticket.listing.disabled or GameSession.listed):
 		_dismiss_page()
-	elif _page is Invites and _preparing:
+	elif (_page is Invites or _page is PresetLibrary) and _preparing:
 		_dismiss_page()
+	elif _page is PresetLibrary:
+		if _page_revision != GameSession.revision or _page.context != _preset_grid():
+			_dismiss_page()
+			_notice("Room updated. Reopen Presets to review the new grid.")
 	elif _page is PartyPage and (not _party or not _party.supported()):
 		_dismiss_page()
 	elif _page is Planner:
@@ -676,9 +688,24 @@ func _submit_name(_text: String) -> void:
 		_create()
 
 
+## The story board offers a one-time host shortcut. No rule follows a
+## join, a later host migration, or a reconnect into somebody else's room.
+func offer_challenge(title: String, rules: Dictionary) -> void:
+	if GameSession.state != "idle" or rules.is_empty():
+		return
+	_challenge_rules = rules
+	%Create.text = "Host challenge"
+	%Create.accessibility_name = "Host " + title
+	%Create.tooltip_text = "Private room with these race rules. Only solo missions earn story stars."
+	var label := %Entry.get_node("Name/Label") as Label
+	label.text = "Driver   ·   " + title
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+
 func _create() -> void:
-	if _select_server():
+	if GameSession.state == "idle" and _select_server():
 		GameSession.create_room(%PlayerName.text, Profile.model, Profile.paint, Profile.style)
+		_creating_challenge = GameSession.state == "connecting" and not _challenge_rules.is_empty()
 
 
 func _ready_pressed() -> void:
@@ -778,7 +805,36 @@ func receive_invite(code: String, join := false) -> void:
 func _manage_room() -> void:
 	var invites := Invites.new()
 	invites.change_listing.connect(_change_listing)
+	invites.show_presets.connect(_show_presets)
 	_open_page(invites, _invite)
+
+
+func _preset_grid() -> Dictionary:
+	return {"scope": "room", "mode": GameSession.mode, "seats": GameSession.players.size(),
+		"current_track": GameSession.track_id,
+		"host": GameSession.is_host(), "split": _party != null and not _party.guests.is_empty()}
+
+
+func _show_presets(slot := -1) -> void:
+	if _presets.disabled:
+		return
+	if _page is Invites:
+		_dismiss_page()
+	var library := PresetLibrary.new()
+	_open_page(library, _presets)
+	library.applied.connect(_apply_preset)
+	library.open(GameSession.Social.preset(GameSession), _preset_grid(), slot)
+
+
+func _apply_preset(options: Dictionary) -> void:
+	if _page is not PresetLibrary:
+		return
+	var valid: bool = _page_revision == GameSession.revision and _page.context == _preset_grid()
+	_dismiss_page()
+	if valid and GameSession.is_host() and not _preparing:
+		GameSession.use_preset(options)
+	else:
+		_notice("Room updated. Review the settings before applying a preset.")
 
 
 func _change_listing() -> void:
@@ -854,6 +910,16 @@ func _error(message: String) -> void:
 func _refresh() -> void:
 	var connecting := GameSession.state == "connecting"
 	var reconnecting := GameSession.state == "reconnecting"
+	if _creating_challenge and not connecting:
+		_creating_challenge = false
+		if GameSession.state == "in_room" and GameSession.is_host():
+			GameSession.use_preset(_challenge_rules)
+	if not _challenge_rules.is_empty() and GameSession.state == "in_room":
+		_challenge_rules = {}
+		%Create.text = "Create room"
+		%Create.accessibility_name = "Create room"
+		%Create.tooltip_text = "Rooms start private. Choose Make public under the room code to let others find yours."
+		%Entry.get_node("Name/Label").text = "Display name"
 	if GameSession.state == "idle":
 		_opening_sheet = false
 		_last.clear()
@@ -1012,7 +1078,7 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 		_split.disabled = not editable or _party.max_seats() < 2
 		_split.text = "Split screen" if _party.guests.is_empty() else "Local  ·  %d" % (_party.guests.size() + 1)
 		_practice.text = "Practice" if _party.guests.is_empty() else "P1 practice"
-	_adaptive.get_parent().visible = host or shared or (_split and _split.visible)
+	_presets.disabled = not editable
 	_crews.disabled = not editable or not shared or players.size() < 2
 	_hint.text = "Trailing cars gain grip, steering and speed."
 	if not GameSession.adaptive:

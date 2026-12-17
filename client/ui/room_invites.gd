@@ -1,5 +1,6 @@
 extends "res://client/ui/room_page.gd"
 signal change_listing
+signal show_presets(slot: int)
 
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const Social := preload("res://client/network/social.gd")
@@ -12,7 +13,6 @@ var _save: Array[Button] = []
 var _load: Array[Button] = []
 var _slots := Social.load_slots()
 var _pending := -1
-var _apply := false
 var _status := UI.label("", 17, false, UI.SUBTLE)
 
 
@@ -41,7 +41,10 @@ func _build() -> void:
 	_public = UI.button("", change_listing.emit, "", 52)
 	_public.name = "Visibility"
 	side.add_child(_public)
-	side.add_child(UI.label("Saved setups on this device", 23, true))
+	var slots := UI.row(9)
+	slots.add_child(UI.expand(UI.label("Room slots on this device", 21, true)))
+	slots.add_child(UI.button("All presets", show_presets.emit.bind(-1), "Quiet", 44))
+	side.add_child(slots)
 	for i in Social.SLOTS:
 		var line := UI.row(9)
 		var summary := UI.label("", 16, true)
@@ -49,8 +52,8 @@ func _build() -> void:
 		summary.add_theme_stylebox_override("normal", UI.shape(UI.SOFT, 12, 0, 8))
 		line.add_child(UI.expand(summary))
 		_summary.append(summary)
-		_save.append(UI.button("Save", _request.bind(i, false), "Quiet", 61))
-		_load.append(UI.button("Load", _request.bind(i, true), "", 61))
+		_save.append(UI.button("Save", _save_slot.bind(i), "Quiet", 61))
+		_load.append(UI.button("Load", show_presets.emit.bind(i), "", 61))
 		for item in [_save[i], _load[i]]:
 			item.custom_minimum_size.x = 103
 			item.add_theme_font_size_override("font_size", 18)
@@ -90,23 +93,16 @@ func refresh() -> void:
 		_summary[i].text = "%d.    %s" % [i + 1, label]
 		_summary[i].tooltip_text = label
 		_summary[i].add_theme_color_override("font_color", UI.SUBTLE if slot.is_empty() else UI.INK)
-		_save[i].text = "Confirm" if i == _pending and not _apply else "Save"
-		_load[i].text = "Confirm" if i == _pending and _apply else "Load"
+		_save[i].text = "Confirm" if i == _pending else "Save"
 		_load[i].disabled = not host or slot.is_empty()
 	if _status.text.is_empty():
 		_status.text = "Load restores rules and course, starts a fresh cup and clears ready checks. Only the host can apply."
 
 
-func _request(slot: int, apply: bool) -> void:
-	if (_pending != slot or _apply != apply) and not _slots[slot].is_empty():
+func _save_slot(slot: int) -> void:
+	if _pending != slot and not _slots[slot].is_empty():
 		_pending = slot
-		_apply = apply
-		_status.text = "Confirm to restart the cup with this setup." if apply else "Confirm to replace the saved setup."
-	elif apply:
-		GameSession.use_preset(_slots[slot])
-		_pending = -1
-		back()
-		return
+		_status.text = "Confirm to replace the saved setup."
 	else:
 		var saved := Social.save_slot(slot, Social.preset(GameSession))
 		_status.text = "Room setup saved." if saved else "Could not save this setup."

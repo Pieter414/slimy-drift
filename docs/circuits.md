@@ -180,8 +180,9 @@ Watch the first 18 circuits with their songs below. Jump to
 
 https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
-[Download the full 40-circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Circuit-Tour-v0.9.0.mp4) ·
-[Download the 40-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Soundtrack-v0.9.0.m4a)
+[Download the full 40-circuit tour (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Circuit-Tour-v0.10.0.mp4) ·
+[Download the 40-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Soundtrack-v0.10.0.m4a) ·
+[Eight Story Mode themes (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Road-Trip-OST-v0.10.0.m4a)
 · [Player guide](play.md)
 
 | **1:02 · Aurora Fjord** | **1:08 · Caldera Run** |

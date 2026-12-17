@@ -56,6 +56,13 @@ var _panel := UI.shape(Color(UI.NIGHT, .94), 20)
 var _edge := UI.shape(UI.MINT, 5)
 var _directions := ""
 var _arena := false
+var _story_badge := ""
+
+
+func set_mission(stop: Dictionary, goal: String) -> void:
+	_story_badge = "DETOUR" if stop.side else "STORY   %02d" % (stop.chapter + 1)
+	_directions = stop.title
+	_lap_text = goal
 
 
 func setup(world: Node3D, track: Dictionary, laps: int, online: bool, event := "") -> void:
@@ -174,6 +181,8 @@ func _draw() -> void:
 	var badge := Rect2(lower + Vector2(179, 19), Vector2(127, 28))
 	draw_style_box(_badge, badge)
 	var tag := "ARENA" if _arena else ("CIRCUIT  %02d" % n if n else "CUSTOM")
+	if _story_badge:
+		tag = _story_badge
 	_type(tag, badge.position + Vector2(0, 20), 16, UI.INK, 127, true)
 	_type(_directions, lower + Vector2(319, 40), 18, _tint, w - 340.)
 	_type(_circuit.name, lower + Vector2(176, 102), 52, UI.PAPER, w - 199.)

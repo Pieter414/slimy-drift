@@ -245,6 +245,14 @@ func _menus() -> void:
 	_button(DOWN, false)
 	await _press([UP])
 	_check(_focus() == "Online", "navigation resumes after switching windows")
+	await _press([DOWN])
+	_check(_focus() == "Story", "story between multiplayer and garage")
+	await _press([A])
+	_check(_game._trip != null and _game._trip.is_ancestor_of(root.gui_get_focus_owner()), "enter story by pad")
+	if _game._trip and _game._trip._popup:
+		await _press([B])
+	await _press([B])
+	_check(_focus() == "Story" and not _game._trip, "return to story ticket")
 	await _press([DOWN, RIGHT, A, RB, RB, DOWN])
 	_check(_focus() == "deadzone", "controls tab")
 	var previous: int = _profile.deadzone

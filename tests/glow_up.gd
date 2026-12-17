@@ -166,6 +166,8 @@ func _race() -> void:
 	_check(live.adaptive and not _profile.adaptive and live.drivers[0].car == "grt", "current car, saved race assist")
 	loader.cancel_requested.emit()
 	_check(_profile.quick_race == settings, "cancel leaves last race intact")
+	_menu._solo()
+	_check(_menu.race_config().adaptive and not _profile.adaptive, "return to setup retains Quick Race assist")
 
 
 func _profiles() -> void:

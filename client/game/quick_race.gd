@@ -22,6 +22,8 @@ static func read(source: Variant, custom: Array) -> Dictionary:
 
 
 static func capture(config: Dictionary, custom: Array) -> Dictionary:
+	if config.has("story_id"):
+		return {}
 	if not config.get("devices", []).is_empty() or config.get("shared", false) or config.get("drill") or config.get("trial", false):
 		return {}
 	var draft := config.merged({"mode": "classic", "event": "", "schedule": []})

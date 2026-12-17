@@ -317,5 +317,5 @@ the cabin. In a multi-lap race, the song speeds up on the last lap.
 
 https://github.com/user-attachments/assets/9ead3053-7d9e-4d65-8aa0-db978fd80c3c
 
-[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Stereo-v0.9.0.mp4) ·
+[Download the stereo demo (MP4)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Stereo-v0.10.0.mp4) ·
 [Race rules](play.md#race-rules) · [Watch the trailer](../README.md#watch-the-trailer)

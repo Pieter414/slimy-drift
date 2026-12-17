@@ -22,6 +22,13 @@ func _run() -> void:
 	_sound._muted = false
 	var voices: int = _sound.get_child_count()
 	_bank()
+	var chapter_titles := {}
+	for chapter in range(1, 9):
+		_sound.play_music("trip%d" % chapter)
+		var song: AudioStreamOggVorbis = _sound._music.stream
+		var title: String = song.tags.get("title", "")
+		_check(song.loop and song.get_length() >= 27 and title != "" and title not in chapter_titles, "Chapter %d music" % chapter)
+		chapter_titles[title] = true
 	_sound.begin_race("tide", "grt")
 	await _stereo()
 	_cabin()

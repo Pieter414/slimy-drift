@@ -221,7 +221,8 @@ func _browse() -> void:
 	add_child(_gallery)
 	var options := _options.duplicate()
 	options.event = playlist[_selected]
-	_gallery.open(order[_selected], GameSession.laps if _online else Profile.laps, options, true, false, true)
+	_gallery.open(order[_selected], GameSession.laps if _online else _options.get("laps", Profile.laps),
+		options, true, false, true)
 	_gallery.canceled.connect(_close_gallery)
 	_gallery.selected.connect(func(id: String, _reverse: bool):
 		if id in Data.tracks:

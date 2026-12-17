@@ -29,6 +29,7 @@ const CORNERS := [Vector2(-.86, -1.35), Vector2(.86, -1.35), Vector2(-.86, 1.35)
 const CENTER_HEIGHT := 0.72
 
 var vehicles := {}
+var story_driver := 0
 var road := {}
 var layers: Dictionary[int, int] = {}
 var invisible := false
@@ -112,6 +113,9 @@ func _install(player: Dictionary) -> void:
 	var car: Vehicle = vehicles[player.id]
 	car.set_effects(Profile.effects, Profile.particle_level())
 	car.setup(player.car, Data.PAINTS[player.paint], false, player.get("style", 0))
+	if player.id == story_driver:
+		# Bloop travels with the driver even after a random garage swap.
+		car.tint_passenger(Color("a0f868"), Color("38dec3"))
 	if _mods & Rules.MISSING_WHEEL:
 		car.set_missing_wheel(true)
 	_apply_quality(player.id, car)

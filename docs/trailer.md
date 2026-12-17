@@ -1,15 +1,17 @@
 # Watch Slimmy Drift
 
-**[Play Glow Up](#glow-up)** · [Watch from the beginning](../README.md#full-trailer) ·
-[Get the game](../README.md#start-playing)
+**[The World’s Worst Road Trip](#road-trip)** · [All 48 new chapter times](#road-trip-chapter-times) · [Watch from the beginning](../README.md#full-trailer) · [Get the game](../README.md#start-playing)
 
-Turn on the sound for four short films you can play here. The full
-**21m 37s** edition keeps all 313 earlier chapters and adds 54 more.
+The **24m 17s** edition keeps the first 367 chapters in their original
+order. The new trip starts at **21:36.67**. Turn on the sound for Bloop’s
+eight chapter themes, from steel pans at the beach to a space station
+with an office chair problem.
 
-[Download Glow Up (900p MP4, 106 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Glow-Up-v0.9.0.mp4) ·
-[Download all 367 chapters (900p MP4, 1.33 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Trailer-v0.9.0.mp4) ·
-[Media checksums](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/MEDIA-SHA256SUMS.txt)
+[Download the new trailer (900p MP4, 183 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Road-Trip-v0.10.0.mp4) ·
+[Download all 415 chapters (900p MP4, 1.51 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Trailer-v0.10.0.mp4) ·
+[Media checksums](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/MEDIA-SHA256SUMS.txt)
 
+[Glow Up](#glow-up) ·
 [Trust Issues](#trust-issues) ·
 [Wrong Way!](#wrong-way) ·
 [No Insurance](#no-insurance) ·
@@ -20,10 +22,112 @@ Turn on the sound for four short films you can play here. The full
 [Platforms and controls](#platforms-and-controls) ·
 [Race guide](#race-guide)
 
+<a id="road-trip"></a>
+
+## The World’s Worst Road Trip
+
+**2m 40s · v0.10.0** &nbsp; [Story guide](road-trip.md) · [Race presets](presets.md) ·
+[Download Postcards from Bloop, all eight themes (4m 13s, M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Road-Trip-OST-v0.10.0.m4a)
+
+### Bloop’s bargain GPS
+
+**1 · 44 seconds.** Take one ordinary lap at Tidepool Bay, put a Comet
+in the garage and pick your next job. The oncoming cars are friendly.
+Their bumpers are less so.
+
+https://github.com/user-attachments/assets/ebfbe779-718c-4a1d-b961-63041938d7d6
+
+### Recalculating
+
+**2 · 39 seconds.** Jump in tandem, take a bad turn on Spaghetti Junction
+and drift through cherry blossoms. Get some help, visit Paris and take
+a shift in a Jakarta angkot.
+
+https://github.com/user-attachments/assets/74344d9b-08e8-4c15-a3fb-3e9728f6d875
+
+### The room key
+
+**3 · 39 seconds.** Return a baby dinosaur. Invite friends to try
+the delivery, take a detour through space and see what it takes to
+check in at the beach.
+
+https://github.com/user-attachments/assets/9acdf50c-dc09-4e3e-b1fe-d9dbb1bb5659
+
+### A race to send to friends
+
+**4 · 39 seconds.** Start from Zero Gravity, add one more rival and
+save Weekend orbit. Follow the code from Share to the import preview.
+[Try the setup from the film](presets.md#try-weekend-orbit).
+
+https://github.com/user-attachments/assets/1828f261-fcf8-405a-909a-68448d7cc9ee
+
+### Road Trip chapter times
+
+The times below start at the beginning of the indicated second.
+The MP4 chapter markers match each cut. The four players above each
+start at zero.
+
+| Scene | In Road Trip | In the complete film |
+| --- | ---: | ---: |
+| The World’s Worst Road Trip | 0:00 | 21:36 |
+| Story Mode | 0:03 | 21:40 |
+| Two days in Bali | 0:06 | 21:42 |
+| One way to Bali | 0:11 | 21:47 |
+| Beach or bust | 0:15 | 21:51 |
+| One ordinary lap | 0:17 | 21:54 |
+| Tidepool Bay | 0:21 | 21:57 |
+| Matsa Comet unlocked | 0:25 | 22:01 |
+| Choose your next job | 0:29 | 22:05 |
+| Keep it cool | 0:32 | 22:09 |
+| The scenic route | 0:36 | 22:12 |
+| Wrong Way | 0:39 | 22:16 |
+| 20 optional detours | 0:43 | 22:20 |
+| The wrong side of the Pacific | 0:47 | 22:23 |
+| Miss an exit in Tokyo | 0:49 | 22:26 |
+| Last boarding | 0:53 | 22:29 |
+| Petal post | 0:57 | 22:33 |
+| Need a hand? | 1:01 | 22:37 |
+| A pit stop in Paris | 1:04 | 22:41 |
+| Mudik Simulator | 1:07 | 22:44 |
+| Kiri, Bang! | 1:11 | 22:47 |
+| Three-wheel holiday | 1:15 | 22:51 |
+| 60 cars to earn | 1:18 | 22:54 |
+| Recalculating… | 1:22 | 22:58 |
+| Stone wheels | 1:25 | 23:01 |
+| Which came first? | 1:28 | 23:05 |
+| Play with friends | 1:32 | 23:08 |
+| Host challenge | 1:34 | 23:11 |
+| We Have a Problem | 1:37 | 23:13 |
+| Packing light | 1:40 | 23:17 |
+| Chairman GT | 1:44 | 23:21 |
+| Travel passport | 1:47 | 23:23 |
+| Check-in at sunset | 1:51 | 23:27 |
+| The last Grand Prix | 1:53 | 23:30 |
+| Finally, Bali | 1:57 | 23:33 |
+| Race presets | 2:01 | 23:37 |
+| Open Presets | 2:04 | 23:40 |
+| 10 ready-made races | 2:06 | 23:43 |
+| Midnight Run | 2:10 | 23:47 |
+| Zero Gravity | 2:12 | 23:49 |
+| Star a favorite | 2:15 | 23:51 |
+| Make it yours | 2:17 | 23:53 |
+| Save setup | 2:19 | 23:56 |
+| My races | 2:23 | 23:59 |
+| Copy code | 2:26 | 24:02 |
+| Import a preset | 2:28 | 24:05 |
+| Weekend orbit | 2:31 | 24:08 |
+| Slimmy Drift v0.10.0 | 2:36 | 24:12 |
+
+The footage comes from Godot with a simulated driver, prepared profiles
+for later stops and extra camera angles for the film. The titles and
+stereo mix were added during editing. The trip and its races work offline.
+
 ## Glow Up
 
 **2m 58s · v0.9.0**. Try a new car on yesterday’s grid. Spot the next
 jump in the flyover. Leave a little space for that bus in the mirror.
+
+[Download Glow Up (900p MP4, 106 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Glow-Up-v0.9.0.mp4)
 
 ### First lap
 

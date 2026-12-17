@@ -1,6 +1,6 @@
 <h1 align="center">
   <a href="#watch-the-trailer">
-    <img src="docs/media/glow-up-v09.jpg" width="100%" alt="Slimmy Drift — watch the gameplay trailer">
+    <img src="docs/media/road-trip-v010.jpg" width="100%" alt="Slimmy Drift · The World’s Worst Road Trip · Watch the trailer">
   </a>
 </h1>
 
@@ -9,7 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="#watch-the-trailer"><b>Watch Glow Up</b></a> ·
+  <a href="#watch-the-trailer"><b>Watch the trailer</b></a> ·
+  <a href="#story-mode">Story Mode</a> ·
+  <a href="#race-presets">Race presets</a> ·
   <a href="#start-playing">Get the game</a> ·
   <a href="https://github.com/slimmy-drift/slimy-drift/releases/latest">Latest release</a> ·
   <a href="docs/play.md#host-a-room">Host a room</a> ·
@@ -27,52 +29,88 @@ of mammoths or meet an ambulance coming the other way on a mountain pass.
 
 **60 vehicles · 40 circuits · 80 routes · 22 events · 40 modifiers · 4 players on one desktop · 20 friends online**
 
-**[New in v0.9.1](docs/releases/v0.9.1.md)** · Tap Drift to swing the tail out.
-Hold it to scrub speed, even at full throttle. Race a rookie, a midfield
-driver and a pro together, then watch your car coast past the finish.
+**[New in v0.10.0 · The World’s Worst Road Trip](docs/releases/v0.10.0.md)**
 
-| **At the line** · Your time locks as you cross | **In the lobby** · Make public sits under the code |
-| :---: | :---: |
-| [![Two drivers crossing the line and the winner’s time](docs/media/finish-v091.png)](docs/play.md#read-the-results) | [![The host's Make public button and lobby roster](docs/media/room-v091.png)](docs/play.md#invites-public-rooms-and-presets) |
+You booked two days in Bali. Bloop bought a GPS with a 1.2-star rating.
+There’s a ferry to catch, six bags of ice in the boot and a small problem
+with the directions.
 
 ## Watch the trailer
 
-**Glow Up · v0.9.0** &nbsp; [What’s new](docs/releases/v0.9.0.md) ·
-[Jump to a chapter](docs/trailer.md#glow-up) · [Earlier trailers](#full-trailer)
+**1 · Bloop’s bargain GPS · 44s** &nbsp; [All 48 chapter times](docs/trailer.md#road-trip-chapter-times) · [Earlier trailers](#full-trailer)
 
-**1 · First lap · 41s** &nbsp; The yellow hatchback just found a shortcut.
-
-https://github.com/user-attachments/assets/e552be5f-ab6c-454b-b454-ffce8ff8a155
+https://github.com/user-attachments/assets/ebfbe779-718c-4a1d-b961-63041938d7d6
 
 <details>
-<summary><strong>2 · Garage and grid · 46s</strong></summary>
+<summary><strong>2 · Recalculating · 39s</strong></summary>
 
-Find the night bus, pin a rival, scout the jumps and set up a race.
+Catch a tow, miss an exit in Tokyo and work the night shift in Jakarta.
 
-https://github.com/user-attachments/assets/586725b4-9192-4e7f-8f84-805b415b3992
+https://github.com/user-attachments/assets/74344d9b-08e8-4c15-a3fb-3e9728f6d875
 
 </details>
 
 <details>
-<summary><strong>3 · Crew night · 45s</strong></summary>
+<summary><strong>3 · The room key · 39s</strong></summary>
 
-Fill a room, trade pedals, vote on a circuit and see who gets the bill.
+Return a baby dinosaur, launch an office chair into orbit and race for the last room in Bali.
 
-https://github.com/user-attachments/assets/9e029407-9c74-49b4-8146-485243ed638a
+https://github.com/user-attachments/assets/9acdf50c-dc09-4e3e-b1fe-d9dbb1bb5659
 
 </details>
 
 <details>
-<summary><strong>4 · Cockpit and Studio · 46s</strong></summary>
+<summary><strong>4 · Race presets · 39s</strong></summary>
 
-Preview each HUD, try the touch layouts and turn a crash into a highlight.
+Turn Zero Gravity into your own race and send the setup to a friend.
 
-https://github.com/user-attachments/assets/70c3a56f-1ca2-4aeb-801a-756323e689d4
+https://github.com/user-attachments/assets/1828f261-fcf8-405a-909a-68448d7cc9ee
 
 </details>
 
-[Download Glow Up (2m 58s, 900p MP4, 106 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Glow-Up-v0.9.0.mp4) ·
-[Download all 367 chapters (21m 37s, 1.33 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Trailer-v0.9.0.mp4)
+[Download the new trailer (2m 40s, 900p MP4, 183 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Road-Trip-v0.10.0.mp4) ·
+[Download all 415 chapters (24m 17s, 1.51 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Trailer-v0.10.0.mp4) ·
+[Download the eight chapter themes (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Road-Trip-OST-v0.10.0.m4a)
+
+## Story Mode
+
+Start with the yellow Henda Sprint. All you have to do is finish one
+ordinary lap of Tidepool Bay. The reward is a Matsa Comet and a choice
+between a delivery across the desert and oncoming traffic in the pines.
+
+| [Meet Bloop](docs/road-trip.md) · The GPS has one review | [Choose a stop](docs/road-trip.md#read-the-map) · Take either branch first |
+| :---: | :---: |
+| [![Bloop’s first postcard and a worrying GPS review](docs/media/postcard-v010.jpg)](docs/media/postcard-v010.jpg) | [![The fork after the first race, an optional detour and the ice delivery ticket](docs/media/route-v010.jpg)](docs/media/route-v010.jpg) |
+| **The scenic route** · Wave at oncoming traffic | **Kiri, Bang!** · Pick up a fare at the night market |
+| [![A purple coupe spins across the Comet’s path at Moonlight Pines](docs/media/crash-v010.jpg)](docs/media/crash-v010.jpg) | [![Driving an angkot at Pasar Malam with the fare target on the HUD](docs/media/pasar-v010.jpg)](docs/media/pasar-v010.jpg) |
+| **[Travel passport](docs/road-trip.md#earn-a-star)** · Eight stamps and 180 stars | **We Have a Problem** · Our hotel is on Earth |
+| [![A travel album with chapter stamps and an orbital postcard](docs/media/passport-v010.jpg)](docs/media/passport-v010.jpg) | [![A slime and its office chair airborne above the space station](docs/media/flight-v010.jpg)](docs/media/flight-v010.jpg) |
+
+**40 main stops get you to 100%.** Take 20 optional detours to fill the
+garage. Retry a stop for missed stars or practice the bend that keeps
+sending you into the sea. The [route book](docs/road-trip.md#route-book)
+lists every goal, reward and driving tip.
+
+Play the trip offline. To race the same challenge with friends, open
+**Options → Play with friends** on its ticket. Only solo Story runs earn
+passport stamps. **All 60 cars and 40 circuits stay open outside Story Mode.**
+
+## Race presets
+
+Open **Presets** in Solo, desktop Local play or a multiplayer room.
+Browse [ten starter races](docs/presets.md#pick-a-starting-point).
+Give your friends the horn that sends cars flying, or see how long you
+can share the wheel when the controls switch every 15 seconds.
+
+| **[Jakarta Rush Hour](docs/presets.md)** · Nine rival angkots | **[Weekend orbit](docs/presets.md#try-weekend-orbit)** · Tiny cars in low gravity |
+| :---: | :---: |
+| [![The starter library and Jakarta Rush Hour’s route, rules and difficulty](docs/media/presets-v010.jpg)](docs/media/presets-v010.jpg) | [![Two tiny cars leaving the ramp on Orbital Mistake](docs/media/weekend-v010.jpg)](docs/media/weekend-v010.jpg) |
+
+Keep the route, swap in your favorite track or shuffle the whole cup.
+Apply the setup, make your changes, then **Save setup**. Keep up to
+**24 custom races**, star your favorites and [share a code](docs/presets.md#share-a-race).
+Your friend can preview every rule before saving. Only the host can
+change a room’s setup.
 
 ## From the garage to the grid
 
@@ -82,7 +120,7 @@ braking distance.
 
 | [Home](docs/play.md#find-your-way) · Your car at sunset | [Garage](docs/garage.md#compare-two-cars) · Pin a car to compare |
 | :---: | :---: |
-| [![The Nassin GRT at Tidepool Bay with a Quick Race shortcut](docs/media/home-v09.jpg)](docs/media/home-v09.jpg) | [![The pinned Nassin compared with a faster car on the turntable](docs/media/compare-v09.jpg)](docs/media/compare-v09.jpg) |
+| [![The home screen with the yellow Sprint, Story Mode and Quick Race](docs/media/home-v010.jpg)](docs/media/home-v010.jpg) | [![The pinned Nassin compared with a faster car on the turntable](docs/media/compare-v09.jpg)](docs/media/compare-v09.jpg) |
 | **[Circuit gallery](docs/circuits.md#choose-a-circuit)** · Star a favorite | **[Race](docs/play.md#solo-race)** · Choose the grid |
 | [![Sakura Ridge, its route and a music preview in the circuit gallery](docs/media/circuits-v09.jpg)](docs/media/circuits-v09.jpg) | [![Solo setup with a preview of the course, laps, rivals, event and rules](docs/media/setup-v09.jpg)](docs/media/setup-v09.jpg) |
 
@@ -154,22 +192,22 @@ extras and take a lap around **Tidepool Bay**.
 
 ## Start playing
 
-**[Download Slimmy Drift v0.9.1](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.9.1)**
+**[Download Slimmy Drift v0.10.0](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.10.0)**
 
-Pick your platform below. Solo works offline. Split screen and shared
+Pick your platform below. Story Mode and Solo work offline. Split screen and shared
 keyboards need a desktop. For online races, connect everyone to one
-[room server](#build-and-host). Use v0.9.1 on both sides for matching handbrake physics.
+[room server](#build-and-host). Both v0.9.1 and v0.10.0 servers support this release.
 
 | Platform | Download | Getting started |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
-| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
-| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-macos.zip) | This build is unsigned. |
-| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-android.apk) | Install over the official v0.8.0 or v0.9.0 APK. See below for older builds. |
-| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
+| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SlimmyDrift-v0.10.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
+| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SlimmyDrift-v0.10.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
+| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SlimmyDrift-v0.10.0-macos.zip) | This build is unsigned. |
+| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SlimmyDrift-v0.10.0-android.apk) | Install over any official APK from v0.8.0 onward. See below for older builds. |
+| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SlimmyDrift-v0.10.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
-[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
+[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
 
 > **Upgrading from an Android test build?** Before uninstalling, [export
 > your profile](docs/play.md#move-your-save) and [save your replays](docs/sharing.md)
@@ -178,9 +216,17 @@ keyboards need a desktop. For online races, connect everyone to one
 > ghosts stay on the old installation. Future APKs signed with the same
 > release key can update in place.
 
-**First lap?** Open **How to play**, then try **Race → Tidepool Bay**.
+**First lap?** Open **How to play**, then try **Story Mode → Beach or bust**.
 Aim for the rings in order. Brake before you turn. Save speed for climbs,
 watch for a green jump target and press **R** to recover at the last ring.
+
+**[The v0.9.1 handbrake update](docs/releases/v0.9.1.md)** · Tap Drift to swing the tail out.
+Hold it to scrub speed, even at full throttle. Race a rookie, a midfield
+driver and a pro together, then watch your car coast past the finish.
+
+| **At the line** · Your time locks as you cross | **In the lobby** · Make public sits under the code |
+| :---: | :---: |
+| [![Two drivers crossing the line and the winner’s time](docs/media/finish-v091.png)](docs/play.md#read-the-results) | [![The host's Make public button and lobby roster](docs/media/room-v091.png)](docs/play.md#invites-public-rooms-and-presets) |
 
 ## Share a car
 
@@ -374,7 +420,7 @@ https://github.com/user-attachments/assets/fb864a72-bd44-4fd4-bbd1-85938cdec085
 
 [Explore all 80 routes](docs/circuits.md) ·
 [Listen to the full tracks](docs/circuits.md#music-and-scenery) ·
-[Download the 40-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Soundtrack-v0.9.0.m4a)
+[Download the 40-song sampler (M4A)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Soundtrack-v0.10.0.m4a)
 
 ## Build a track or plan a championship
 
@@ -586,7 +632,7 @@ Voice chat and microphone audio stay private.
 
 ## Ghost challenge
 
-**Can you save the night bus?** [Download the five-car Pasar Malam replay](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Sari-Pasar-Malam-v0.9.0.sdr).
+**Can you save the night bus?** [Download the five-car Pasar Malam replay](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Sari-Pasar-Malam-v0.10.0.sdr).
 [Jump into Pudding’s bus](docs/sharing.md#rescue-the-night-bus) five seconds
 before the big hit, or race Sari’s Truk Oleng ghost and beat **4:27.000**.
 
@@ -595,7 +641,7 @@ before the big hit, or race Sari’s Truk Oleng ghost and beat **4:27.000**.
 | **Bean · Chairman GT** | **Nia · Nassin GRT** |
 | :---: | :---: |
 | [![An office chair clears an Alpine gap in the Swiss Cheese replay](docs/media/bean-v06.jpg)](docs/sharing.md) | [![A green ghost and an orange MacLarin clear a gap by the fjord](docs/media/nia-v05.jpg)](docs/sharing.md) |
-| [Download Swiss Cheese · 4:18.698](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Bean-Swiss-Cheese-v0.9.0.sdr) | [Download Aurora Fjord · 4:16.267](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Nia-Aurora-Fjord-v0.9.0.sdr) |
+| [Download Swiss Cheese · 4:18.698](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Bean-Swiss-Cheese-v0.10.0.sdr) | [Download Aurora Fjord · 4:16.267](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Nia-Aurora-Fjord-v0.10.0.sdr) |
 
 Open **Studio → Replays → Import → Choose .sdr file**. Pick **Ghost race**, choose
 a car, then press **Race ghost**. Both laps were recorded with the game’s
@@ -608,9 +654,10 @@ Recordings include driver names and any custom course. Voice stays out.
 
 ## Full trailer
 
-Start with the first **9m 18s** below. Continue with [Wrong Way!](#wrong-way), [Trust Issues](#trust-issues)
-and [Glow Up](#watch-the-trailer) in release order. The complete film
-keeps every earlier scene and adds 54 chapters beginning at 18:38.
+Start with the first **9m 18s** below. Continue with [Wrong Way!](#wrong-way),
+[Trust Issues](#trust-issues), [Glow Up](#glow-up) and
+[The World’s Worst Road Trip](#watch-the-trailer). The complete film
+keeps all 367 earlier chapters. Bloop’s trip starts at **21:37**.
 
 https://github.com/user-attachments/assets/1325e232-c734-4ad5-ac5e-c92becb20707
 
@@ -644,7 +691,7 @@ https://github.com/user-attachments/assets/1325e232-c734-4ad5-ac5e-c92becb20707
 
 **Next up** · [Wrong Way!](docs/trailer.md#wrong-way) ·
 [Watch the earlier chapters in higher resolution](docs/trailer.md#no-insurance) ·
-[Download all 367 chapters (900p MP4, 1.33 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Trailer-v0.9.0.mp4) ·
+[Download all 415 chapters (900p MP4, 1.51 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/Trailer-v0.10.0.mp4) ·
 [Watch the circuit tour](docs/circuits.md#watch-the-circuit-tour)
 
 <details>
@@ -690,7 +737,7 @@ https://github.com/user-attachments/assets/19081f0d-d826-4767-9e39-80ffa55408bc
 ### Trust Issues
 
 **Trust Issues · v0.8.0** &nbsp; [What’s new](docs/releases/v0.8.0.md) ·
-[Chapter guide](docs/trailer.md#trust-issues) · [Next up · Glow Up](#watch-the-trailer)
+[Chapter guide](docs/trailer.md#trust-issues) · [Next up · Glow Up](#glow-up)
 
 Turn up the sound. The fridge is about to land.
 
@@ -736,6 +783,45 @@ https://github.com/user-attachments/assets/8c04a785-7816-4720-bea1-8e88dbfff2e4
 [Download Trust Issues (900p MP4, 278 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Trust-Issues-v0.8.0.mp4) ·
 [Download all 313 chapters (18m 38s, 1.22 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.8.0/Trailer-v0.8.0.mp4)
 
+### Glow Up
+
+**Glow Up · v0.9.0** &nbsp; [What’s new](docs/releases/v0.9.0.md) ·
+[Jump to a chapter](docs/trailer.md#glow-up) · [Next up · The World’s Worst Road Trip](#watch-the-trailer)
+
+**1 · First lap · 41s** &nbsp; The yellow hatchback just found a shortcut.
+
+https://github.com/user-attachments/assets/e552be5f-ab6c-454b-b454-ffce8ff8a155
+
+<details>
+<summary><strong>2 · Garage and grid · 46s</strong></summary>
+
+Find the night bus, pin a rival, scout the jumps and set up a race.
+
+https://github.com/user-attachments/assets/586725b4-9192-4e7f-8f84-805b415b3992
+
+</details>
+
+<details>
+<summary><strong>3 · Crew night · 45s</strong></summary>
+
+Fill a room, trade pedals, vote on a circuit and see who gets the bill.
+
+https://github.com/user-attachments/assets/9e029407-9c74-49b4-8146-485243ed638a
+
+</details>
+
+<details>
+<summary><strong>4 · Cockpit and Studio · 46s</strong></summary>
+
+Preview each HUD, try the touch layouts and turn a crash into a highlight.
+
+https://github.com/user-attachments/assets/70c3a56f-1ca2-4aeb-801a-756323e689d4
+
+</details>
+
+[Download Glow Up (2m 58s, 900p MP4, 106 MB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Glow-Up-v0.9.0.mp4) ·
+[Download all 367 chapters (21m 37s, 1.33 GB)](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.0/Trailer-v0.9.0.mp4)
+
 ## Build and host
 
 [![Game and server checks](https://github.com/slimmy-drift/slimy-drift/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/slimmy-drift/slimy-drift/actions/workflows/ci.yml)
@@ -748,9 +834,9 @@ go -C server run .
 ```
 
 Open two clients, choose **Multiplayer**, enter `localhost` and share the
-room code. The v0.9.1 server speaks [protocol 8](docs/protocol.md).
-Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-server-linux-x86_64.tar.gz)
-or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.9.1/SlimmyDrift-v0.9.1-server-linux-arm64.tar.gz).
+room code. The v0.10.0 server speaks [protocol 8](docs/protocol.md).
+Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SlimmyDrift-v0.10.0-server-linux-x86_64.tar.gz)
+or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.0/SlimmyDrift-v0.10.0-server-linux-arm64.tar.gz).
 For remote play, follow the [hosting guide](docs/deployment.md) using a
 matching server and secure WebSocket address.
 

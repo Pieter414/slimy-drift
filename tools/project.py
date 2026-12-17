@@ -26,13 +26,14 @@ CLIENT = (
     "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
     "events", "mechanics", "training", "performance", "field_guide", "disasters", "crash_props", "tournament", "friendship",
     "glow_up", "dashboard", "galleries", "paddock_ui", "finish", "legal",
+    "story", "travel_board", "trip_integration", "presets",
 )
 ROAD = ("road_surface", "road_clearance", "road_features_view")
 ROOMS = {
     "lobby": ("multiplayer", "lobby", "room_play", "shared_race", "crew_play", "guided_online", "road_online", "social"),
     "party": ("party_online", "watch_party", "court_online"),
     "paddock": ("practice", "cloud"),
-    "social": ("friends_online", "director_online", "control_room", "co_build"),
+    "social": ("friends_online", "director_online", "control_room", "co_build", "trip_online"),
     "hybrid": ("hybrid",),
     "race": ("online_race",),
     "spectating": ("spectate_online",),
@@ -209,6 +210,7 @@ def check_package(preset):
     required.extend(f"client/world/baked/{track['id']}_reverse.scn" for track in tracks)
     required.extend(f"client/world/previews/{track['id']}.png.import" for track in tracks)
     required.extend(f"client/audio/{track['id']}.ogg.import" for track in tracks)
+    required.extend(f"client/audio/trip{i}.ogg.import" for i in range(1, 9))
     required.extend(["client/audio/menu.ogg.import", "client/ui/art/car_cards.webp.import",
                      "client/ui/art/callouts.svg.import", "client/ui/fonts/SlimmySigns.ttf.import"])
     required.extend(icon.relative_to(ROOT).as_posix() + ".import"

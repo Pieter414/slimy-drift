@@ -44,7 +44,7 @@ func _ready() -> void:
 	_note = UI.label("", 17, false, UI.SUBTLE)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_folder.add_child(_note)
-	_status("Save to a cloud folder or another device. Includes your driver name, career, garage, best times, settings, workshop and cups. Share replays separately. Keep backups private.")
+	_status("Your backup includes your name, career, story, presets, garage, times, settings, Workshop and cups. Share replays separately. Keep backups private.")
 	_folder.add_child(_actions)
 	if FileTransfer.can_pick():
 		var files := UI.row()
@@ -108,6 +108,10 @@ func _preview(bytes: PackedByteArray) -> void:
 	_summary.text = "%s   ·   %s\n%d races   ·   %d wins   ·   %d custom tracks" % [
 		data.name if data.name else "Driver", Archive.Data.cars[data.car].name,
 		data.totals.races, data.totals.wins, data.circuits.size()
+	]
+	var trip := Archive.RoadTrip.progress(data.story)
+	_summary.text += "\nRoad Trip  %d%%   ·   %d stars   ·   %d saved presets" % [
+		trip.percent, trip.stars, data.race_presets.get("items", []).size(),
 	]
 	_status("Replace this device’s progress and settings? Your current profile will be saved here as a backup. Server address and privacy choices stay on this device.")
 	if Profile.voice_mode == 2 and Profile.keys.talk != data.keys.talk:

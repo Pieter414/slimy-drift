@@ -3,9 +3,12 @@
 <a id="slimmy-drift-multiplayer-protocol-v7"></a>
 <a id="slimmy-drift-multiplayer-protocol-v6"></a>
 
-Slimmy Drift 0.9.1, 0.9.0 and 0.8.0 use **protocol 8**. Match the server and
-clients at 0.9.1 for identical handbrake prediction and the optional
-`delete_profile` social operation. Earlier protocol versions receive `version_mismatch`.
+Slimmy Drift 0.10.0, 0.9.1, 0.9.0 and 0.8.0 use **protocol 8**. Use 0.9.1
+or newer for matching handbrake prediction and the optional `delete_profile`
+social operation. Earlier protocol versions receive `version_mismatch`.
+In 0.10.0 a host can bring a Story challenge into a room through the existing
+`preset` message. Its race rules travel without the trip ID, characters,
+goals, unlocks or Assist. A room result never awards Story progress.
 Each human seat has its own WebSocket. The Go server owns membership,
 inputs, simulation time, collisions, progression, scores and results.
 The host chooses the rules and starts each race. A host change leaves
@@ -234,10 +237,11 @@ driving in the paddock.
 
 ### Room presets
 
-Godot stores four slots in `user://room_presets.json`. The client saves only
-the setup fields below, excluding `v`, `type` and `revision`. Applying a
-slot uses the room's current revision. Keep server addresses, invitations,
-listing consent and seat data out of presets.
+Godot stores four room slots in `user://room_presets.json` and up to 24
+[named race presets](presets.md) in the local profile. The ten starter
+recipes ship with the client. All use the same host command and the room's
+current revision. The client sends only race settings. Names, stars, server
+addresses, invitations, listing consent and seat data stay out of the packet.
 
 ```json
 {"v":8,"type":"preset","revision":4,"track":"grove","laps":2,"mode":"pairs","adaptive":true,"bots":2,"level":1,"rounds":3,"event":"relay","mods":0,"swap":false,"schedule":["grove","tide","mesa"]}
@@ -248,7 +252,19 @@ schedule must be an array. Use `[]` for no plan, otherwise `track` must
 equal the first built-in stop. The server validates the complete setup
 before applying it. Success rebuilds crews if the mode changes, resets
 the cup and ballots, increments `revision` and clears all readiness.
-The host and listing choice remain unchanged.
+The host and listing choice remain unchanged. Mixed cups also carry
+`playlist`, with one event per scheduled round and the opening event in
+`event`. Send `knockout: true` for an eligible knockout cup.
+
+The client handles race share codes locally. A code contains `SR1.`, a
+Base64URL body without padding, a dot and the first eight lowercase hex
+digits of SHA-256 over that encoded body. The body is UTF-8 JSON with a
+`name` of up to 24 characters and an `options` object using the setup
+fields above without `v`, `type` or `revision`. A custom `track` includes
+the Workshop layout. The entire code is limited to 1,536 characters.
+The checksum detects copying mistakes. The [client validator](../client/game/race_presets.gd)
+still checks every field before showing the preview. Importing a code
+never sends a command to the room.
 
 ### Vehicle style
 

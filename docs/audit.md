@@ -1,11 +1,23 @@
-# Gameplay audit for 0.9.1
+# Gameplay audit for 0.10.0
 
 A driver should know what they can control, who can see their screen,
 and what will count toward a result. These are the cases to recheck
 when changing a mode, a room or a vehicle. See the [player guide](play.md)
 for instructions and the [protocol](protocol.md) for server rules.
 
-## Patch checks
+## Road Trip and presets
+
+| Case | What to verify |
+| --- | --- |
+| [Progress](../tests/story.gd) | Start with the Sprint at Tidepool Bay. Try both fork orders. Clear all 40 main stops without detours for 100%. Collect 20 more cars on the optional routes. Run with `-- --tour` to drive the whole trip. |
+| [Assist](../tests/story.gd) | Miss an eligible goal twice. Confirm the easier rule, one-star limit and normal prize. Revisit unassisted to collect both bonuses. Check the 1.8-second slide boundary and the one-hider challenge. |
+| [Map and passport](../tests/travel_board.gd) | Check every ticket at phone width, including locks, required vehicles and reward details. Return from the garage and passport by touch, keyboard and controller. |
+| [Results](../tests/trip_integration.gd) | Cancel loading, pause, practice, retry and return home. Verify the regular car and Quick Race remain intact. Award the final stamp only after all three GP rounds. Check profile preview, restore and undo. |
+| [Challenge rooms](../tests/trip_online.gd) | Carry a ticket into a new private room. Joining an existing room and inheriting the host role must leave its settings alone. A room never earns trip stars. |
+| [Presets](../tests/presets.gd) | Import a code, preview settings and apply only on request. Reject malformed codes. Retain a Solo GP across a Local play race. Verify the current room course and the saved cup opener separately. |
+| [Room presets](../tests/lobby.gd) | Check host confirmation, guest browsing, crew regrouping, the ready reset and a shared series with two connected clients. |
+
+## Handbrake and finish checks
 
 | Case | What to verify |
 | --- | --- |

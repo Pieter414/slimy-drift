@@ -43,6 +43,9 @@ var circuits: Array[String] = []
 var favorite_cars: Array[String] = []
 var favorite_tracks: Array[String] = []
 var quick_race := {}
+var story: Dictionary = {}
+var race_presets: Dictionary = {}
+var last_save_ok := true
 var hud_preset := 1
 var reduced_motion := false
 var defaults := {}
@@ -192,6 +195,8 @@ func _ready() -> void:
 	favorite_cars = clean_favorites(_saved.get_value("driver", "favorite_cars", []), true, circuits)
 	favorite_tracks = clean_favorites(_saved.get_value("driver", "favorite_tracks", []), false, circuits)
 	quick_race = preload("res://client/game/quick_race.gd").read(_saved.get_value("driver", "quick", {}), circuits)
+	story = preload("res://client/story/road_trip.gd").sanitize(_saved.get_value("driver", "story", {}))
+	race_presets = preload("res://client/game/race_presets.gd").sanitize(_saved.get_value("driver", "race_presets", {}))
 	career.load_from(_saved)
 	crews.read(_saved.get_value("career", "crews", []))
 	for car: String in Data.cars:
@@ -366,6 +371,7 @@ func update() -> void:
 
 
 func save() -> bool:
+	last_save_ok = true
 	if not persistent:
 		return true
 	for id in LIMITS:
@@ -386,6 +392,8 @@ func save() -> bool:
 	_saved.set_value("driver", "favorite_cars", favorite_cars)
 	_saved.set_value("driver", "favorite_tracks", favorite_tracks)
 	_saved.set_value("driver", "quick", quick_race)
+	_saved.set_value("driver", "story", story)
+	_saved.set_value("driver", "race_presets", race_presets)
 	_saved.set_value("workshop", "circuits", circuits)
 	_saved.set_value("workshop", "draft", draft)
 	_saved.set_value("workshop", "championships", championships)
@@ -396,6 +404,7 @@ func save() -> bool:
 	career.save_to(_saved)
 	_saved.set_value("career", "crews", crews.rows)
 	if _saved.save(PATH) != OK:
+		last_save_ok = false
 		push_warning("Could not save driver settings")
 		return false
 	return true

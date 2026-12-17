@@ -10,9 +10,9 @@ import numpy as np
 from scipy.signal import butter, sosfilt
 
 if __package__:
-    from . import compose_routes7, compose_routes8
+    from . import compose_routes7, compose_routes8, compose_trip
 else:
-    import compose_routes7, compose_routes8
+    import compose_routes7, compose_routes8, compose_trip
 
 OUT = Path(__file__).resolve().parents[1] / "client/audio"
 SR = 32000
@@ -27,6 +27,7 @@ TITLES = {
     "kitchen": "Whisk Taker", "port": "Heavy Freight", "junction": "Unlimited Loops",
     **compose_routes7.TITLES,
     **compose_routes8.TITLES,
+    **compose_trip.TITLES,
 }
 
 
@@ -1070,14 +1071,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--vehicles-only", action="store_true", help="Render only engines and horns")
-    group.add_argument("--music-only", action="store_true", help="Render the menu and circuit music")
+    group.add_argument("--music-only", action="store_true", help="Render the menu, story and circuit music")
+    group.add_argument("--story-only", action="store_true", help="Render only the eight Road Trip chapter themes")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    if args.story_only:
+        compose_trip.render(SR, drums, drum_skin, note, solo, place, finish_song)
+        raise SystemExit
     if not args.vehicles_only:
         for track in HOOKS:
             music(track)
         for track, score in SCORES.items():
             circuit_music(track, score)
+        compose_trip.render(SR, drums, drum_skin, note, solo, place, finish_song)
         if not args.music_only:
             effects()
     if not args.music_only:

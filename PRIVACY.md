@@ -1,6 +1,6 @@
 # Slimmy Drift Privacy Policy
 
-Effective 16 December 2026 · Published with v0.9.1
+Effective 17 December 2026 · Published with v0.10.0
 
 Heraldo Arman operates Slimmy Drift and its official multiplayer service. For privacy, safety or deletion requests, email slimmy.drift@gmail.com. Never send a private key, room code or save file with a request.
 
@@ -12,7 +12,9 @@ You choose the multiplayer server. This policy covers the official game and the 
 
 ## On your device
 
-The game saves settings, controller calibration, driver name, selected server, garage, race records, crew history, progress and Workshop projects locally. A browser build uses site storage. Tilt steering processes motion on the device. Only driving commands go into online races.
+The game saves settings, controller calibration, driver name, selected server, garage, race records, crew history, story progress, race presets and Workshop projects locally. A browser build uses site storage. Tilt steering processes motion on the device. Only driving commands go into online races.
+
+If you share a race preset code, anyone with it can read the preset name, race rules and any included Workshop layout. Choose a name without personal information. A preset code excludes player identities, room invitations, progress and private keys.
 
 Race footage may be buffered locally for highlights. Saved replays, screenshots and shared clips can identify other players by name, appearance, driving and recording time. Replays exclude voice, room chat and sign-in keys. Players can keep their own copies, including local teammate history. Think before sharing.
 
@@ -32,7 +34,7 @@ Voice goes through the server to eligible listeners within 60 metres, including 
 
 ## Optional online data
 
-Cloud saves contain a readable backup of your profile, including your name, game settings, controls, crew history, times, career and custom circuits. The server operator can read it. It excludes private keys, replays, microphone preferences, motion calibration and your saved server address. People with a time-board invite can see the names and best times published there.
+Cloud saves contain a readable backup of your profile, including your name, game settings, controls, crew history, times, career, story progress, named race presets and custom circuits. The server operator can read it. It excludes private keys, replays, microphone preferences, motion calibration and your saved server address. People with a time-board invite can see the names and best times published there.
 
 Friends stores a display name, public D code, relationships, requests, blocks, clubs, published tracks, votes and favorites. Friends and club members can see relevant names and activity. Presence goes offline after 65 seconds without a refresh. Party activity and invites are temporary. Room invitations expire in five minutes. Public tracks show the author, layout and rating information even to signed-out visitors.
 

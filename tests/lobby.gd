@@ -53,6 +53,8 @@ func _run() -> void:
 		return
 	if not await _controller_room():
 		return
+	if not await _room_presets():
+		return
 	if not await _room_tools():
 		return
 	await _click("%Ready")
@@ -85,6 +87,11 @@ func _run() -> void:
 	if _lobby._ticket.listing.visible:
 		_fail("guest must not see the host visibility switch")
 		return
+	await _press(_lobby._presets)
+	if not _lobby._page or not _lobby._page._apply.disabled or _lobby._page._save.disabled:
+		_fail("a guest can keep a setup but only the host applies presets")
+		return
+	_lobby.back()
 	await _press(_lobby._crews)
 	var editor := _lobby.get_node("%CrewEditor")
 	if not editor.visible or editor.editable or not _lobby._adaptive.disabled or editor.get_node("%Save").visible:
@@ -161,6 +168,42 @@ func _controller_room() -> bool:
 	profile.handheld = handheld
 	_lobby._refresh()
 	return true
+
+
+func _room_presets() -> bool:
+	var code := _local.room_code
+	var revision := _local.revision
+	var initial := _local.Social.preset(_local)
+	_guest.set_ready(true)
+	if not await _until("guest ready before preset", func(): return _local.players[1].ready):
+		return false
+	await _press(_lobby._presets)
+	var library: Control = _lobby._page
+	library.select("survival")
+	await _press(library._apply)
+	if not library._dialog.visible or _local.revision != revision:
+		_fail("the host must confirm a room preset before returning to setup")
+		return false
+	await _press(library._dialog._submit)
+	if not await _until("GP preset reaches both drivers", func():
+		return _guest.options.event == "journey" and _guest.cup.get("schedule") == ["kelok", "dragon", "volcano"] \
+			and not _guest.players[1].ready and _local.room_code == code and _guest.room_code == code
+	):
+		return false
+	await _press(_lobby._presets)
+	library = _lobby._page
+	library.select("couples")
+	await _press(library._apply)
+	await _press(library._dialog._submit)
+	if not await _until("pair preset regroups existing drivers", func():
+		return _guest.mode == "pairs" and _local.mode == "pairs" and _guest.cup.rounds == 1 \
+			and _guest.options.mods == (Rules.TRUST | Rules.WEATHER) and _guest.team_id() == _local.team_id()
+	):
+		return false
+	_local.use_preset(initial)
+	return await _until("original settings restored", func():
+		return _guest.mode == "classic" and _local.Social.preset(_local) == initial
+	)
 
 
 func _room_tools() -> bool:

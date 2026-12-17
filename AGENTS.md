@@ -28,6 +28,18 @@ floppy slime co-drivers original. There are no guardrails.
   display, all three HUD presets and Reduced motion. Keep stars and Quick
   Race usable offline. `client/game/quick_race.gd` recalls a validated solo
   setup with the current car. Never resume a room or store seat data there.
+- `client/story/` defines the offline [Road Trip](docs/road-trip.md). Keep
+  stop IDs and star masks stable. Rebuild unlocks from prerequisites.
+  `client/ui/trip/` owns the map and passport. Only a validated final
+  Story result can award progress. Keep Quick Race, ordinary selections,
+  drills, invited friends, replays and room results separate. Test both
+  fork orders, Assist, the final cup, save transfer and replaying a stop.
+- `client/game/race_presets.gd` validates [saved races](docs/presets.md)
+  and share codes. Keep codes free of identity, invite, seat and save data.
+  `client/ui/presets/` owns previews and scope checks. Previewing, starring
+  and importing must leave active race settings unchanged. Preserve Solo
+  and Local play drafts separately. Test room changes, host migration,
+  full grids, a later GP round and missing Workshop layouts.
 - `client/help/` and `client/ui/field_guide.gd` explain the catalog, events,
   controls, rules, settings and room options. Keep each guide entry, preview,
   contextual `?` and eligibility message aligned with the feature. Test
@@ -147,6 +159,9 @@ Use `python tools/project.py matrix` to list the CI groups and
 `check --group paddock` to isolate practice and proximity chat.
 Use `check --group social` for friends, Race Director, shared controls and
 collaborative Workshop. The full check exercises all 16 solo shards.
+To drive all 60 Story stops in a fresh campaign, use
+`godot --headless --path . --script tests/story.gd -- --tour`.
+Use `python tools/compose.py --story-only` to rebuild the eight chapter themes.
 Keep race detection separate from the coverage and bot-matrix pass.
 
 ## Repository boundaries

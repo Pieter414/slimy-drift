@@ -88,7 +88,7 @@ func _heading(title: String, subtitle: String) -> void:
 	show()
 
 
-func pause(online: bool, circuit: String) -> void:
+func pause(online: bool, circuit: String, goal := "", trip := false) -> void:
 	_results = false
 	_column.add_theme_constant_override("separation", 10)
 	var practice := online and GameSession.phase == "practice"
@@ -96,6 +96,8 @@ func pause(online: bool, circuit: String) -> void:
 		_heading("Free drive", "Return to the room to ready up.")
 	else:
 		_heading("Race menu" if online else "Paused", "The race is still running" if online else circuit)
+	if goal:
+		_column.add_child(UI.centered(UI.label(goal, 20, true, UI.PURPLE)))
 	if online and GameSession.mode != "classic" and GameSession.phase != "practice":
 		_crew = UI.column(4)
 		_column.add_child(_crew)
@@ -106,7 +108,8 @@ func pause(online: bool, circuit: String) -> void:
 	if not online:
 		_column.add_child(UI.symbol(UI.button("Restart race", retry.emit), "replay", UI.PAPER))
 	_column.add_child(UI.symbol(UI.button("Settings", options.emit, "Quiet"), "settings"))
-	_column.add_child(UI.symbol(UI.button("Back to room" if practice else ("Leave room" if online else "Quit race"), leave.emit, "Quiet"), "exit"))
+	var destination := "Back to room" if practice else ("Leave room" if online else "Quit race")
+	_column.add_child(UI.symbol(UI.button("Trip map" if trip else destination, leave.emit, "Quiet"), "map" if trip else "exit"))
 	UI.focus(go)
 
 
@@ -177,9 +180,17 @@ func results(
 		title = extras.outcome
 	elif extras.get("event", "") in ["arena", "potato", "lava"] and me.finish_ms < 0 and not observer:
 		title = "Eliminated!"
+	var story: Dictionary = extras.get("story", {})
+	var passed: bool = story.get("passed", false)
+	if story:
+		title = "Stop complete!" if passed else "Goal missed"
+	elif extras.has("story") and (not gp or final):
+		title = "Couldn’t verify trip result"
 	_results_header(title, me, rows, observer or extras.get("split", false))
 	_tabs_row = UI.row(10)
 	_column.add_child(_tabs_row)
+	if story:
+		_add_page("Road Trip", preload("res://client/ui/trip_report.gd").new(story))
 	var finishers := rows.filter(func(row): return row.time_ms > 0)
 	var overview := UI.row(16)
 	overview.name = "Overview"
@@ -231,7 +242,11 @@ func results(
 	_footer(extras, gp, final, int(me.finish_ms))
 	_actions = UI.row()
 	_column.add_child(_actions)
-	_exit = UI.button("Leave room" if online else "Race setup", _ask_leave if online else leave.emit, "Quiet")
+	var exit_title := "Leave room" if online else "Race setup"
+	if extras.has("story"):
+		exit_title = "Race again" if passed else "Trip map"
+	var exit_action := _ask_leave if online else (retry.emit if passed else leave.emit)
+	_exit = UI.button(exit_title, exit_action, "Quiet")
 	_actions.add_child(UI.expand(_exit))
 	_replay = UI.button("Watch partial" if extras.get("partial", false) else "Watch replay", _watch.bind(false), "Quiet")
 	_replay.name = "PlayReplay"
@@ -246,14 +261,16 @@ func results(
 	var again := "Race again"
 	if gp:
 		again = "New series" if final else "Next race"
-	_rematch = UI.button("Back to room" if online else again, retry.emit, "Primary")
-	_rematch.name = "Retry"
+	if story:
+		again = "Continue" if passed else "Retry"
+	_rematch = UI.button("Back to room" if online else again, leave.emit if passed else retry.emit, "Primary")
+	_rematch.name = "Continue" if passed else "Retry"
 	_rematch.size_flags_stretch_ratio = 1.3
-	UI.symbol(_rematch, "flag")
+	UI.symbol(_rematch, "arrow" if passed else "flag")
 	_actions.add_child(UI.expand(_rematch))
 	UI.symbol(_replay, "replay")
 	UI.symbol(_save, "save")
-	UI.symbol(_exit, "exit" if online else "back")
+	UI.symbol(_exit, "exit" if online else ("replay" if passed else "back"))
 	_confirm = UI.row()
 	_confirm.hide()
 	_column.add_child(_confirm)
@@ -358,7 +375,9 @@ func _footer(extras: Dictionary, gp: bool, final: bool, finish_ms: int) -> void:
 	_hint.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var hints := PackedStringArray()
-	if extras.get("trial", false):
+	if not extras.get("story", {}).get("saved", true):
+		hints.append("Couldn’t save progress to this device. Check free space before quitting.")
+	elif extras.get("trial", false):
 		hints.append("Lap verified! Return to Workshop to share." if finish_ms > 0 else "Finish one lap to share this layout.")
 	elif extras.has("ghost"):
 		hints.append(_comparison(extras.ghost, finish_ms))

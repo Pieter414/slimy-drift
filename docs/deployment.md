@@ -10,11 +10,18 @@ and the local test commands do not connect to a VPS.
 <a id="upgrade-to-080"></a>
 <a id="upgrade-to-090"></a>
 
-## Upgrade to 0.9.1
+<a id="upgrade-to-091"></a>
 
-Update clients and the server together for the new handbrake and bot
-behavior. The WebSocket messages remain compatible with v8. Older
-clients can see corrections when using Drift. The new Friends profile
+## Upgrade to 0.10.0
+
+The v0.9.1 server already handles the v0.10.0 client, including room
+presets and shared challenges. Story progress and custom presets travel
+in the optional save backup. Keep both clients on v0.10.0 or newer when
+moving a save between devices.
+
+When upgrading from before v0.9.1, update clients and the server together
+for matching handbrake and bot behavior. The WebSocket messages remain
+compatible with v8. Older clients can see corrections when using Drift. The Friends profile
 deletion action requires a 0.9.1 or newer server. Existing social and
 cloud data require no migration. Back up the private state directory
 while stopped and keep a copy of the previous binary for rollback.

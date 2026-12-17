@@ -23,6 +23,7 @@ const Events := preload("res://client/driving/events.gd")
 const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Series := preload("res://client/game/series.gd")
+const RoadTrip := preload("res://client/story/road_trip.gd")
 const Awards := preload("res://client/game/awards.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Couch := preload("res://client/driving/couch.gd")
@@ -43,6 +44,9 @@ var online := false
 var online_rewards := PackedStringArray()
 var online_xp := {}
 var series: Series
+var story_result := {}
+var _story := {}
+var _last_quip_ms := -15000
 var couch: Couch
 var _hybrid: Hybrid
 var replay: Tape
@@ -137,6 +141,9 @@ func _ready() -> void:
 		_view = _driver
 	_sim.frame.event = _sim.event
 	_flight.setup(self, _sim.track, _sim.laps, online, _sim.event)
+	if _story:
+		_flight.set_mission(_story, RoadTrip.objective(series.config))
+		%HUD.set_mission(series.config)
 	_flight.skip_requested.connect(_skip_intro)
 	_flight.pause_requested.connect(toggle_pause)
 	_watch.cycle_requested.connect(_switch_target)
@@ -232,6 +239,8 @@ func update_practice(snapshot: Dictionary) -> void:
 
 func _setup_local() -> void:
 	var config := series.config
+	if not replay and not challenge and config.has("story_id"):
+		_story = RoadTrip.mission(config.story_id)
 	if not config.devices.is_empty():
 		couch = Couch.new(config.devices, config.shared)
 		if config.get("event") == "double":
@@ -255,6 +264,8 @@ func _world(track: Dictionary, players: Array[Dictionary], mods: int) -> void:
 	_quality()
 	_mark_gate()
 	$Fleet.size_factor = Drive.TINY_SCALE if mods & Rules.TINY else 1.0
+	if _story or (series and series.config.has("story_return")):
+		$Fleet.story_driver = _id
 	$Fleet.setup(track, players, circuit, mods)
 	$Fleet.set_event(_sim.event if _sim else replay.event, track)
 	$Fleet.hit.connect(_impact)
@@ -272,7 +283,10 @@ func _mark_gate() -> void:
 
 
 func _eligible() -> bool:
-	return not online and not couch and not challenge and _sim.mods == 0 and _sim.event == "" and not series.config.get("drill", false)
+	return (
+		not online and not couch and not challenge and _story.is_empty() and _sim.mods == 0
+		and _sim.event == "" and not series.config.get("drill", false)
+	)
 
 
 func _record_race() -> void:
@@ -630,7 +644,14 @@ func toggle_pause() -> void:
 		$Mirror.stop()
 		var missing := couch.reconnect() if couch and not online else 0
 		var message := "Reconnect P%d’s pad to resume" % missing if missing else str(_sim.track.name)
-		%Panel.pause(online, message)
+		var goal := ""
+		var trip := false
+		if _story:
+			goal = RoadTrip.objective(series.config, _driver)
+			trip = true
+		elif not online and series.config.has("story_return"):
+			trip = true
+		%Panel.pause(online, message, goal, trip)
 	else:
 		%Panel.hide()
 	sync_input()
@@ -922,11 +943,19 @@ func _events() -> void:
 		Sound.effect("lap")
 	if _driver.hits > _hits:
 		_hits = _driver.hits
-		%HUD.notify("SPLAT!", 0.82)
+		if _story and frame.time_ms - _last_quip_ms > 22000 and _hits % 3 == 1:
+			_last_quip_ms = frame.time_ms
+			%HUD.notify("Bloop  ·  That was our good door!", 1.7)
+		else:
+			%HUD.notify("SPLAT!", 0.82)
 	if _driver.recoveries != _recoveries:
 		_recoveries = _driver.recoveries
 		var note := "Back inside!" if _sim.event == "seek" else "Back to checkpoint"
-		%HUD.notify("Try again!" if frame.has("drill") else note, 1.0)
+		if _story and frame.time_ms - _last_quip_ms > 22000:
+			_last_quip_ms = frame.time_ms
+			%HUD.notify("GPS  ·  Scenic route selected", 1.75, UI.MINT)
+		else:
+			%HUD.notify("Try again!" if frame.has("drill") else note, 1.0)
 	if _sim.event != "" and not _split and _driver.finish_ms == 0:
 		_objective_cues()
 	if _driver.finish_ms != 0 and not _finished:
@@ -1000,6 +1029,8 @@ func _objective_cues() -> void:
 
 
 func _show_results() -> void:
+	if _results:
+		return
 	if _actions:
 		_actions.hide()
 	_results = true
@@ -1023,11 +1054,18 @@ func _show_results() -> void:
 		next_course = Data.tracks[series.course_ids[series.current + 1]].name
 	var unlocked := online_rewards
 	var xp := online_xp
-	if not online:
+	if _story and not series.has_next():
+		story_result = RoadTrip.result(Profile.story, series.config, _sim.frame, cup)
+		if story_result:
+			Profile.story = story_result.state
+			story_result.aid = series.config.story_assist
+	if not online and not challenge and not series.config.get("trial", false) and not series.config.get("drill"):
 		var xp_before := Profile.career.xp()
 		unlocked = Profile.log_race(_sim.track.id, _sim.laps, _driver, _roster[_id],
 			_roster.size(), false, _mode_label(cup))
 		xp = {"before": xp_before, "after": Profile.career.xp()}
+		if story_result:
+			story_result.saved = Profile.last_save_ok
 	var report := online_report
 	if not online and not challenge and not series.config.get("trial", false) and (_roster.size() > 1 or couch):
 		series.recap.add(_sim.frame.cars, _roster, _sim.track.name)
@@ -1044,6 +1082,8 @@ func _show_results() -> void:
 		"highlights": reel, "tape": _tape,
 		"sudden_death": bool(_sim.mods & Rules.DEATH),
 	}
+	if _story:
+		extras.story = story_result
 	if online and not GameSession.court.is_empty():
 		var moment := int(GameSession.court.at_ms)
 		extras.case_available = _tape.frames >= 2 and _tape.start_ms <= moment and _tape.end_ms + 60 >= moment
@@ -1051,11 +1091,13 @@ func _show_results() -> void:
 	if challenge and not _guest_ghost.is_empty():
 		extras.ghost = _guest_ghost
 	%Panel.results(_sim.frame, _driver, _roster, online, _record, extras)
-	if highlight and (reel.any(func(shot): return shot.has("gap")) or _tape.highlight_ms >= 0):
+	if _story.is_empty() and highlight and (reel.any(func(shot): return shot.has("gap")) or _tape.highlight_ms >= 0):
 		_play_replay(true)
 
 
 func _mode_label(cup: Dictionary) -> String:
+	if _story:
+		return "Story  ·  " + _story.title
 	if _sim.event:
 		return Events.title(_sim.event)
 	if challenge:

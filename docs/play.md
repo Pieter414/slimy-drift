@@ -1,11 +1,11 @@
 # Playing Slimmy Drift
 
-[Overview](../README.md) · [First race](#solo-race) · [Events](#choose-an-event) · [Local play](#local-play) · [Online](#host-a-room) · [Blind crews](#blind-pairs-and-trios) · [Voice](#talk-to-nearby-drivers) · [HUD](#read-the-dashboard) · [Controls](#controls) · [Settings](#tune-the-view-and-sound) · [Studio](#save-and-share-a-replay) · [Saves](#move-your-save)
+[Overview](../README.md) · [Story](#story-mode) · [Presets](presets.md) · [First race](#solo-race) · [Events](#choose-an-event) · [Local play](#local-play) · [Online](#host-a-room) · [Blind crews](#blind-pairs-and-trios) · [Voice](#talk-to-nearby-drivers) · [HUD](#read-the-dashboard) · [Controls](#controls) · [Settings](#tune-the-view-and-sound) · [Studio](#save-and-share-a-replay) · [Saves](#move-your-save)
 
 ## Start playing
 
 **[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)**
-and open **Assets** for your platform. This guide covers **v0.9.1**.
+and open **Assets** for your platform. This guide covers **v0.10.0**.
 For an older download, open the guide at its release tag. Solo works
 offline on every platform. Local multiplayer needs a desktop. For
 online play, choose the same release and room server as your friends.
@@ -15,12 +15,12 @@ online play, choose the same release and room server as your friends.
 | Windows | Extract the entire ZIP. Run `SlimmyDrift.exe` with `SlimmyDrift.pck` beside it. |
 | Linux | Extract the archive and launch `SlimmyDrift.x86_64` alongside its PCK. If needed, run `chmod +x SlimmyDrift.x86_64`. |
 | macOS | Extract the universal app. The release build is unsigned. |
-| Android | Install the official APK over v0.8.0 or v0.9.0 without uninstalling. |
+| Android | Install the official APK over v0.8.0, v0.9.0 or v0.9.1 without uninstalling. |
 | Web | Serve the extracted Web folder over HTTP locally or HTTPS online. See [Browser preview](#browser-preview). |
 | iOS | Open your group's Web version in a browser or [export and sign a native build](builds.md#ios) on a Mac with Xcode. |
 
-**Upgrading Android from an official v0.8.0 or v0.9.0 installation?** Install the
-official v0.9.1 APK over it. These builds use the same app ID and
+**Upgrading Android from an official release since v0.8.0?** Install the
+official v0.10.0 APK over it. These builds use the same app ID and
 [release key](builds.md#android), so Android can update in place and
 keep local progress. For an extra copy, open **Settings → Saves → Files**
 in v0.8.0 and export your profile. From v0.9.0 onward, look under
@@ -38,11 +38,13 @@ A fresh checkout can generate scenery on demand.
 
 ### Find your way
 
-![Home screen showing the current car and the Quick Race shortcut](media/home-v09.jpg)
+![Home screen showing Story Mode, the current car and Quick Race](media/home-v010.jpg)
 
 | I want to… | Start here |
 | --- | --- |
 | Race with the car on screen | **Quick Race** starts your [last compatible solo setup](#solo-race). |
+| Start a campaign or resume a stop | **Story Mode** opens [the trip to Bali](#story-mode). |
+| Try a race someone else designed | **Race → Presets** opens [ten starters and your saved races](presets.md). |
 | Choose a circuit, rivals or rules | **Race** opens solo setup. On desktop you can also choose [Local play](#local-play) here. |
 | Join friends | **Multiplayer** opens [room setup](#host-a-room). **Friends** goes directly to [friends, parties and clubs](#friends-clubs-and-chat). |
 | Change car or check progress | **Garage** opens your collection. Your driver card at the top opens **Career**. |
@@ -55,6 +57,26 @@ open **Field guide**, search for an event, control or setting and choose
 its card. Look for **?** beside an option or press **F1** during setup.
 
 ![Field guide with a preview and tips for the selected topic](media/guide-v09.jpg)
+
+### Story Mode
+
+Open **Story Mode** and choose **See route → Beach or bust → Start race**.
+The first lap uses Classic rules. Aim for the mint rings, keep enough
+speed to jump the gaps and cross the finish line in any place.
+
+![Your first three stars and the Matsa Comet in the Story garage](media/comet-v010.jpg)
+
+- **Resume** finds an unfinished stop. Pick a number to see the goal,
+  optional stars and reward. Both branches lead to the chapter rival.
+  Lettered detours earn extra cars. You can skip them and still reach 100%.
+- **Options** has a tip, event guide, practice on supported courses and
+  **Play with friends**. On eligible stops, **Get help** appears after
+  two misses. The assisted version awards one star and the same prize.
+- **Passport** keeps your stamps and best stars. The normal garage,
+  Quick Race and room setups stay separate. Only your own Story races
+  advance the trip. Everything stays available in the other modes.
+
+[Read the route book](road-trip.md) · [Watch the trip](trailer.md#road-trip)
 
 ### Get updates
 
@@ -80,14 +102,23 @@ the [terms and conditions](../TERMS.md) on GitHub.
 
 From home, open **Settings → Account & saves → Files**. Use **Export .sdsave**
 to save a file or **Copy backup** to transfer the full code, depending on
-the device. Keep it private. It includes your driver name, career, garage,
-times, controls, settings, Workshop circuits, GP presets, favorites and
-Quick Race setup. Gamepad bindings and deadzones travel with the save.
+the device. Keep it private. It includes your driver name, career, Road Trip
+progress, garage, times, controls, settings, Workshop circuits, GP plans,
+favorites, [named race presets](presets.md), preset stars and Quick Race
+setup. Gamepad bindings and deadzones travel with the save.
 Controller calibration and best-time ghosts stay on the device.
 [Export replays separately](#save-and-share-a-replay).
 
+Use v0.10.0 or newer on both devices when transferring a trip or preset
+library. An older build has no place to store those fields and could lose
+them on the next upload.
+
 On the other device choose **Import .sdsave** or **Paste backup**.
-Check the driver, car and totals before choosing **Replace profile**.
+Check the driver, car, race and win counts, custom tracks, Road Trip
+percentage, story stars and saved preset count before choosing **Replace
+profile**. The preset count covers **My races**. The four local slots
+under **Invite** stay on each device. To take a slot with you, choose
+**Presets → Slots**, select it and press **Duplicate** before exporting.
 Your previous progress stays available under **Restore previous profile**.
 The server address, voice settings, license sharing, fullscreen and
 launch update preference stay on each device. If a backup changes the
@@ -461,10 +492,16 @@ You can browse tracks before signing in.
   space. Full rooms and races in progress are hidden. Public status
   carries over to a rematch. Press **Make private** to remove the listing.
   Anyone with the code can still join. Create a new room for a fresh code.
-- **Invite** has four local preset slots. Save a course, lap count, mode,
-  event, rules and schedule together. Loading a preset as host resets the
-  cup and clears readiness. It does not save the room's invite code or
-  player list.
+- Open **Presets** in the lobby, **Solo race** or desktop **Local play**
+  to preview [ten starters](presets.md#pick-a-starting-point). Keep your
+  track, shuffle the route or use the original. **Save setup** stores up
+  to 24 named races. Use **Share** to send a race code and **Import** to
+  preview one from a friend.
+- **Invite** still has four local room slots. **Presets → Slots** also
+  shows your saved GP plans. Only the host can apply a race in a room.
+  Confirming restarts the cup, clears votes and resets ready checks.
+  Changing crew modes regroups drivers. Your room code, players and
+  public or private setting stay the same.
 
 ### Practice while you wait
 

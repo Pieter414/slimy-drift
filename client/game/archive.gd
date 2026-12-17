@@ -8,6 +8,8 @@ const Book := preload("res://client/game/career.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const Layout := preload("res://client/driving/touch_layout.gd")
 const Pad := preload("res://client/driving/pad_input.gd")
+const RoadTrip := preload("res://client/story/road_trip.gd")
+const Presets := preload("res://client/game/race_presets.gd")
 const MAX_BYTES := 128 * 1024
 const PREVIOUS := "user://before-restore.sdsave"
 const SECTIONS := ["records", "adaptive_records", "rivals_records"]
@@ -50,6 +52,7 @@ static func collect(p: Node) -> Dictionary:
 	return {
 		"name": p.driver_name, "car": p.model, "track": p.track,
 		"favorite_cars": p.favorite_cars, "favorite_tracks": p.favorite_tracks, "quick": p.quick_race,
+		"story": RoadTrip.sanitize(p.story), "race_presets": Presets.sanitize(p.race_presets),
 		"settings": settings, "keys": p.keys, "touch": p.touch_layouts, "styles": p._styles,
 		"pad": p.pad.buttons, "trigger_zone": p.pad.trigger_zone,
 		"crews": p.crews.rows, "history": p.career.history, "totals": p.career.totals, "times": times,
@@ -232,6 +235,17 @@ static func read(p: Node, bytes: PackedByteArray) -> Dictionary:
 	value.quick = preload("res://client/game/quick_race.gd").read(quick, value.circuits)
 	if quick is not Dictionary or (not quick.is_empty() and value.quick.is_empty()):
 		return {}
+	# Older files have neither section. A present section must be canonical,
+	# so a damaged import cannot quietly reset a trip or drop a saved setup.
+	var story := RoadTrip.sanitize(value.get("story"))
+	var presets := Presets.sanitize(value.get("race_presets"))
+	# JSON numbers decode as floats. Compare the small, bounded sanitized
+	# sections in that same representation before restoring typed integers.
+	var expected: Array = JSON.parse_string(JSON.stringify([story, presets]))
+	if value.get("story", expected[0]) != expected[0] or value.get("race_presets", expected[1]) != expected[1]:
+		return {}
+	value.story = story
+	value.race_presets = presets
 	return value
 
 
@@ -249,6 +263,8 @@ static func _replace(p: Node, data: Dictionary, rollback := false) -> bool:
 	p.favorite_cars.assign(data.favorite_cars)
 	p.favorite_tracks.assign(data.favorite_tracks)
 	p.quick_race = data.quick
+	p.story = data.story
+	p.race_presets = data.race_presets
 	p.draft = data.draft
 	p.certified = data.certified
 	p.cup_events.clear()
