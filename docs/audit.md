@@ -76,11 +76,12 @@ local group when the room switches to a shared-car mode.
 | Situation | Expected behavior |
 | --- | --- |
 | Blind navigator pushes a pedal, shifts, steers or tries to recover | The server gives the navigator zero driving actions. The navigator can still call a turn, react or honk. |
-| Blind captain disconnects | Release input. Keep the wheel reserved while they reconnect. A permanent departure retires the car. |
+| A Blind crew clears a checkpoint | Pass the wheel and blindfold to the next connected teammate. Clear old inputs and tuning. Keep the car and captain. Swap between laps. Skip the start, recoveries and the finish. |
+| The current Blind driver disconnects | Release input. Keep the wheel reserved while they reconnect. A permanent departure retires the car. |
 | A navigator or a waiting relay driver opens the race menu | Connected seats show their roles. A relay handoff updates all three screens, including the teammate waiting for the next turn. |
 | Ordinary crew member disconnects | The remaining players cover missing actions. Returning players get their original share. |
 | Relay or Hot Swap changes drivers | Clear the departing driver's held input and tuning. Relay changes every two gates. Hot Swap announces a change at a lap boundary. |
-| Broken Telephone | The navigator calls the messenger, who must repeat it to the captain. Rejoining cannot reveal the route. Even an absent messenger leaves the two endpoints separated. |
+| Broken Telephone | The navigator calls the messenger, who repeats it to the driver. Rotate the call path with the roles at checkpoints. Rejoining cannot reveal the route. An absent messenger leaves the two endpoints separated. |
 | Trust Fall | Every driver gets a changed, equal assignment after the warning. The room remembers the original split for rematches. |
 | Backseat Camera or Remote Mechanic | Assistants can move the camera or use the mechanic’s controls only. The next connected driver covers a missing captain. |
 | Every seat in a road car drops | A temporary pilot can take over after a second. It stops before the final sector and yields immediately on return. Blind crews and practice are excluded. |
@@ -105,7 +106,7 @@ a modified client or screen sharing.
 - **Split controls need useful jobs.** No Brakes would take both jobs
   away from a braking and drifting teammate. It stays out of split-control
   races. The original Blind Driver modifier is for online split controls.
-  Blind pairs and trios have their own fixed driver and visibility rules.
+  Blind pairs and trios pass all six actions and the blindfold together.
 - **Lap effects need another lap.** Check Hot Swap, Shrinking Road,
   Musical Cars and Double Back when shortening a schedule. Arena and Hide
   and Seek replace the road. They have no manual checkpoint recovery.

@@ -79,9 +79,11 @@ floppy slime co-drivers original. There are no guardrails.
   room, network I/O outside room locks and all per-peer queues bounded.
 - A seat owns input. Its captain's ID identifies the car. Keep the six actions,
   splits and disconnect rules in `server/crew.go` and `client/game/crew.gd`
-  synchronized. The Blind captain owns all six controls, even on reconnect.
-  Navigators keep the horn and radio. Relay rotates one active driver every
-  two gates. Clear held inputs and tuning on a change of driver.
+  synchronized. In Blind crews the captain drives first. Rotate all six
+  controls and the blindfold at each checkpoint. Keep the current role on
+  reconnect. Navigators keep the horn and radio. Rotate Broken Telephone
+  call routing with its roles. Relay changes drivers every two gates.
+  Clear held inputs and tuning on a change of driver.
   Match `server/balance.go` and `client/driving/balance.gd`
   and keep time trials, fixed rivals and adaptive race records separate.
   Test Trust Fall handoffs and blind role visibility after reconnect.

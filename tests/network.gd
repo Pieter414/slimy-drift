@@ -529,6 +529,34 @@ func _test_crew_menu() -> void:
 	var pilot := "Blind driver · all controls"
 	var guide := "Navigator · call turns"
 	_check(roles.call() == [pilot, guide, guide], "Connected navigators have no driving actions")
+	_check(not client._grid_status(true).has("blind_swap"), "Legacy v8 servers receive an unchanged Ready")
+	room.players[0].blind_driver = 1
+	client._receive(room.duplicate(true))
+	_check(client._grid_status(true).get("blind_swap", false) and not client._grid_status(false).has("blind_swap"),
+		"Advertise checkpoint rotation only on a positive Ready")
+	for driver in [2, 3, 1]:
+		room.players[0].blind_driver = driver
+		client._receive(room.duplicate(true))
+		var expected := [guide, guide, guide]
+		expected[driver - 1] = pilot
+		_check(roles.call() == expected and client.blind_driver() == driver, "Pause menu follows the Blind driver")
+		_check(client.control_mask() == (63 if driver == 3 else 0), "All six controls move with the blindfold")
+	room.mods = Rules.TELEPHONE
+	for driver in [1, 2, 3]:
+		room.players[0].blind_driver = driver
+		client._receive(room.duplicate(true))
+		_check(client.role(driver) == "Blind driver" and client.role(driver % 3 + 1) == "Messenger"
+			and client.role((driver + 1) % 3 + 1) == "Navigator", "All three telephone roles rotate")
+		_check(roles.call()[driver % 3] == "Messenger · relay calls", "New messenger visible in pause menu")
+	room.mods = 0
+	room.players[0].erase("blind_driver")
+	for bad in [0, 4, 1.5, "2"]:
+		var invalid := room.duplicate(true)
+		invalid.players[0].blind_driver = bad
+		_check(not Protocol.valid_room(invalid, 3), "Reject invalid Blind seat")
+	var forged := room.duplicate(true)
+	forged.players[1].blind_driver = 2
+	_check(not Protocol.valid_room(forged, 3), "Only the captain row declares the driver")
 	room.players[1].online = false
 	client._receive(room.duplicate(true))
 	_check(roles.call() == [pilot, "Offline", guide], "Only a disconnected seat is offline")

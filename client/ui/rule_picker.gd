@@ -44,7 +44,7 @@ const DESCRIPTIONS := [
 	"Hard slides at speed can burst a tire.",
 	"Drive by headlights after sunset.",
 	"An equal new split every 15 seconds.",
-	"Blind trios relay calls via the middle seat.",
+	"Blind trios relay calls via a messenger.",
 	"Crew handles gears, cooling and repairs.",
 	"Let a friend aim the chase camera.",
 	"A spectator or bot calls disasters.",
@@ -437,7 +437,7 @@ func _refresh() -> void:
 	if _draft.mods & Rules.CREW_EXTRAS:
 		notes = PackedStringArray(["Crew challenges replace Hot Swap, Blind Driver and each other."])
 		if _draft.mods & Rules.TELEPHONE:
-			notes = PackedStringArray(["Teams of three. The navigator calls the messenger who repeats it to the driver."])
+			notes = PackedStringArray(["Navigator → Messenger → Driver. Rotate roles at every checkpoint."])
 		if _draft.mods & Rules.MECHANIC:
 			notes = PackedStringArray(["The driver gets the wheel. Remote Mechanic needs Arcade or Hardcore damage."])
 	if _page == DAMAGE_PAGE and not (_draft.mods & Rules.MECHANIC):

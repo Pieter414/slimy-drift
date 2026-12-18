@@ -164,10 +164,12 @@ extras and take a lap around **Tidepool Bay**.
 | ![Navigator sees the upcoming road](docs/media/crew-navigator-v08.jpg) | ![Messenger receives a call and relays it without seeing the road](docs/media/crew-messenger-v08.jpg) | ![Driver sees the relayed call over a tiny opening](docs/media/crew-driver-v08.jpg) |
 
 1. Create an online room. Choose **Blind trios** with three people per car.
-2. Open **Race rules → Crew → Broken Telephone**. Put the driver in the captain’s seat.
+2. Open **Race rules → Crew → Broken Telephone**. The captain drives first.
 3. The navigator calls the turn. The messenger passes it to the driver.
    The driver gets all six controls and a tiny view of the road. Everyone
    gets the horn. See how long it takes to regret that last part.
+4. At the next checkpoint, the messenger takes the wheel, the navigator
+   passes on calls and the old driver can finally see the road.
 
 <details>
 <summary><strong>Only two of you? Try a blind pair or race head-on.</strong></summary>
@@ -177,9 +179,9 @@ extras and take a lap around **Tidepool Bay**.
 | [![A narrow opening shows the approaching bend with no minimap or mirror](docs/media/blind-driver-v07.jpg)](docs/play.md#blind-pairs-and-trios) | [![The navigator watches the whole road and calls turns](docs/media/blind-guide-v07.jpg)](docs/play.md#blind-pairs-and-trios) |
 
 1. Pick **Multiplayer → Create room**. Choose **Blind pairs** or **Blind trios**.
-2. Use **Edit crews** to put the driver in the captain’s seat. The captain
-   gets the wheel, pedals, drift and recovery. Everyone else sees the whole
-   road and the map. Only the captain can drive.
+2. Use **Edit crews** to pick the first driver. The captain starts with all
+   six controls and a sliver of road. Everyone else sees the road and map.
+   **At every checkpoint, the next teammate gets the wheel and blindfold.**
 3. Call **Left!**, **Brake!**, **Go!** or **Right!** with the crew radio.
    In a trio, have one navigator call the turns and the other watch for jumps.
    Everyone can honk. A head-on collision is a good time to use **Sorry**.
@@ -246,8 +248,8 @@ and keeps the code working. Save up to four favorite setups under **Invite**.
   recovery on one side of the couch, gas, brake and drift on the other.
   Choose **Hot Swap** to trade jobs every lap or **Relay Race** to hand
   over the whole car every two rings.
-- **Blind pairs** and **Blind trios** give one driver all six actions.
-  If that driver disconnects, their seat stays reserved while they reconnect.
+- **[Blind pairs and trios](docs/play.md#blind-pairs-and-trios)** switch
+  drivers at every checkpoint. Guides call the bends until it’s their turn.
   Both shared-control and blind rooms fit up to twenty people. Five friends
   can make a pair and a trio.
 

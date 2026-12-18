@@ -98,6 +98,33 @@ func TestTelephoneRoutesCallsAndVoice(t *testing.T) {
 	}
 }
 
+func TestTelephoneRotatesAtEachGate(t *testing.T) {
+	l, room, peers := challengeRoom(t, 3, guidedTrios, brokenTelephone)
+	for _, p := range peers {
+		p.seat.blindSwap = true
+		p.voice.mode = 2
+	}
+	r, d := room.race, room.race.order[0]
+	for gate := 0; gate <= 3; gate++ {
+		crossBlindGate(r, d, gate, 0)
+		driver, middle, guide := peers[gate%3], peers[(gate+1)%3], peers[(gate+2)%3]
+		if d.seat.info().BlindDriver != driver.seat.id || d.relaySeat() != middle.seat.id {
+			t.Fatal("wrong telephone roles")
+		}
+		r.tick += 60
+		room.drive(guide.seat, command{Type: "call", Cue: "go"})
+		room.drive(guide.seat, command{Type: "horn"})
+		if why := l.relay(guide, make([]byte, voiceBytes)); why != "" {
+			t.Fatal(why)
+		}
+		if len(driver.out) != 0 || len(driver.voice.out) != 0 || len(middle.out) != 2 || len(middle.voice.out) != 1 {
+			t.Fatal("call, horn or voice missed the new messenger")
+		}
+		<-middle.voice.out
+		drainPeers(peers...)
+	}
+}
+
 func TestTelephonePublicCuesRespectRelay(t *testing.T) {
 	l, r, peers := challengeRoom(t, 6, guidedTrios, brokenTelephone)
 	now := time.Now()

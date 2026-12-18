@@ -195,7 +195,7 @@ func _pick(seat: Seat, column: int) -> void:
 
 func _display() -> void:
 	if _mods & Rules.TELEPHONE and not _selected:
-		%Hint.text = "The lower-numbered guide passes calls to the driver."
+		%Hint.text = "The messenger relays calls to the driver, then takes the wheel at the next checkpoint."
 	elif _mods & Rules.SUPPORT and not _selected:
 		%Hint.text = "The captain drives. Swap seats to change the driver."
 	elif _twin and not _selected:
@@ -203,7 +203,7 @@ func _display() -> void:
 	elif _relay and not _selected:
 		%Hint.text = "The captain drives first. All controls pass every two rings." + (" Swap names to change captains." if editable else "")
 	elif Crew.guided(_mode) and not _selected:
-		%Hint.text = "Driver has a tiny view and all controls. Guides see the map. " + ("Swap names to change roles." if editable else "")
+		%Hint.text = "The captain drives first. Pass the wheel and blindfold at each ring." + (" Swap names to change captains." if editable else "")
 	elif not editable:
 		%Hint.text = "Captains choose the cars. The host assigns seats and controls."
 	elif not _selected:

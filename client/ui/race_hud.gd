@@ -132,6 +132,7 @@ var _dials := Node2D.new()
 var _map_bounds: Rect2
 var _notice := ""
 var _notice_time := 0.0
+var _handoff_notice := false
 var _notice_color := UI.HONEY
 var _plate := UI.shape(DARK, 15)
 var _position := UI.shape(UI.HONEY, 11)
@@ -364,7 +365,11 @@ func _layout_mirror(rect: Rect2) -> void:
 			_uv.append(Vector2(1.0 - uv.x, uv.y))
 
 
-func notify(text: String, duration := 1.4, color := UI.HONEY) -> void:
+func notify(text: String, duration := 1.4, color := UI.HONEY, handoff := false) -> void:
+	# A simultaneous lap or impact cue must not bury the new driver's role.
+	if _handoff_notice and _notice_time > .5 and not handoff and not text.is_empty():
+		return
+	_handoff_notice = handoff
 	_notice = text
 	_notice_time = duration
 	_notice_color = color

@@ -58,6 +58,7 @@ type seat struct {
 	vote           string
 	team, controls int
 	ready, loading bool
+	blindSwap      bool // This seat understands rotating Blind roles on this grid.
 	owner          *peer
 	expires        time.Time
 }
@@ -151,7 +152,13 @@ func (s *seat) info() playerInfo {
 		if s.team == s.id {
 			car := active.cars[s.id-1]
 			player.Car, player.Paint = car.model().ID, car.paint
+			if car.rotatesBlind() {
+				player.BlindDriver = car.crew[car.blindIndex].seat.id
+			}
 		}
+	} else if active == nil && s.team == s.id && guided(s.room.mode) {
+		// Advertise support before Ready. Older v8 servers reject unknown fields.
+		player.BlindDriver = s.id
 	}
 	return player
 }
@@ -524,6 +531,7 @@ func (r *room) action(s *seat, cmd command) string {
 		if (*cmd.Ready || loading) && (cmd.Track != r.track || cmd.Laps != r.laps || revision != r.revision) {
 			return "settings_changed"
 		}
+		s.blindSwap = guided(r.mode) && cmd.BlindSwap
 		if s.ready == *cmd.Ready && s.loading == loading {
 			return ""
 		}
@@ -666,7 +674,7 @@ func (l *lobby) expireRoom(r *room, now time.Time) bool {
 				r.cup.release(s.id)
 			} else if !s.watching() {
 				d := r.race.cars[s.team-1]
-				if d.finishMS == 0 && (!d.hasSeats(r.seats) || (d.guided && s.id == d.seat.id)) {
+				if d.finishMS == 0 && (!d.hasSeats(r.seats) || (d.guided && s == d.crew[d.blindIndex].seat)) {
 					if r.race.mods&suddenDeath != 0 {
 						d.retiredTick = r.race.tick
 					}

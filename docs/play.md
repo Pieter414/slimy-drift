@@ -730,13 +730,22 @@ a disconnect keeps the road in view.
 
 ### Blind Pairs and Trios
 
-For a full navigator game, the host picks **Blind pairs** or **Blind trios**
-under **Crew**. Open **Edit crews** and swap names to choose who drives.
-The captain owns **all six actions**. The driver sees a small opening onto
-the road, with no minimap or mirror. One or two navigators see the course,
-mirror and minimap, but cannot move, recover or change gears for the car.
-Everybody can honk and send calls. This split stays fixed for the race.
-When the driver loses connection, the guides wait for the driver to return.
+Pick **Blind pairs** or **Blind trios** under **Crew**. In **Edit crews**,
+put the first driver in the captain’s seat. They get **all six actions**
+and a tiny view of the road, with no minimap or mirror. The navigators see
+the course and map. Only the driver can move, recover or shift gears.
+Everybody can honk and send calls.
+
+**The wheel and blindfold change hands at every checkpoint.** Pairs swap
+jobs. In a trio, each person drives one section while the other two guide.
+The car keeps rolling, so call the next bend before you reach the ring.
+Check your new role in the race menu.
+
+Crossing the line to start another lap counts. The initial start, missed
+rings, recoveries and the final finish don’t trigger a swap. The rotation
+skips offline guides. Events without checkpoints keep the starting roles.
+For handoffs, everyone in your car and the room server need the update.
+Otherwise the captain drives the whole race.
 
 | Driver | Navigator |
 | :---: | :---: |
@@ -777,10 +786,10 @@ these timers. A side or rear camera returns to the front after four seconds.
 | :---: | :---: | :---: |
 | [![Countdown before a new split](media/crew-trust-v08.jpg)](media/crew-trust-v08.jpg) | [![A helper cools the car](media/crew-mechanic-v08.jpg)](media/crew-mechanic-v08.jpg) | [![A teammate turns the camera](media/crew-backseat-v08.jpg)](media/crew-backseat-v08.jpg) |
 
-**Broken Telephone** needs Blind Trios with three people per car. The
-navigator sees the road. The messenger has limited visibility and passes
-calls between the navigator and the blind driver. The driver alone can
-steer, accelerate, brake, drift or recover. Try the sequence below.
+**Broken Telephone** needs Blind Trios with three people per car. Only the
+navigator sees the route. The messenger passes their calls to the blind
+driver. At each checkpoint the messenger takes the wheel, the navigator
+becomes the messenger and the previous driver sees the route.
 
 | Navigator | Messenger | Driver |
 | :---: | :---: | :---: |
@@ -860,7 +869,8 @@ If the link drops, leave the game open. The client retries for up to 25 seconds
 and the server reserves your seat for 30 seconds. The race continues.
 In ordinary Pairs and Trios, teammates take over missing actions until you
 reconnect. In Relay, the next connected driver takes over. In blind crews,
-the driver's controls stay with the driver. Closing the app
+the current driver keeps the wheel while reconnecting. The car retires
+if that driver leaves or their reservation expires. Closing the app
 or choosing **Leave room** ends automatic recovery. If the host disconnects,
 another connected driver takes over. Check the **Host** label when you return.
 

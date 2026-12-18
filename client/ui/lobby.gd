@@ -1084,7 +1084,13 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	if not GameSession.adaptive:
 		_hint.text = "Race without catch-up assists."
 	if Crew.guided(GameSession.mode):
-		_hint.text = "Driver sees a sliver. Guides call turns." if players.size() > 1 else "Invite a navigator to start."
+		_hint.text = "Pass the wheel and blindfold at each ring."
+		if players.size() < 2:
+			_hint.text = "Invite a navigator to start."
+		elif Events.platform(event_id):
+			_hint.text = "No rings here. The first driver keeps the wheel."
+		elif not players.any(func(p): return p.has("blind_driver")):
+			_hint.text = "Fixed driver. Update the server for swaps."
 	elif GameSession.options.mods & Rules.SUPPORT:
 		_hint.text = "Captain drives. Teammates control the camera." if GameSession.options.mods & Rules.BACKSEAT else "Captain drives. Teammates shift, cool and repair."
 	elif event_id == "relay":

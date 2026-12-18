@@ -66,7 +66,7 @@ const MODIFIER := [
 	"Sliding for two seconds at 75% of top speed can burst a rear tire. Lift when you see the warning. Stop on a mint pad to repair it.",
 	"Night falls on the circuit. Read the headlights, brake lights and glowing rings. Allow more time to spot traffic.",
 	"The six driving actions move between crew members every 15 seconds. Read the countdown, release the old controls and check your new job.",
-	"Use three people per car. Only the navigator sees the route. The messenger repeats their Left, Right, Go and Brake calls to the blind driver.",
+	"Only the navigator sees the route. The messenger repeats their calls to the blind driver. All three swap roles at every checkpoint.",
 	"Enable Arcade or Hardcore damage. The captain drives. Teammates shift gears, cool the engine every 8 seconds and repair a wheel every 20 seconds with crew calls.",
 	"One teammate aims the driver’s camera. Look into the next turn, then center the view before a ramp or narrow bridge.",
 	"A spectator or the automatic director spends points on temporary hazards. Drivers get four seconds of warning. Check the Director section for each hazard and how to avoid it.",

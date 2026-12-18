@@ -122,8 +122,11 @@ func _roles() -> void:
 	for player in _session.players:
 		_names[player.id] = player.name
 	_names = Crew.distinct_names(_names)
-	_can_toggle = _session.mode != "classic"
-	_reactions = not _can_toggle
+	# Another car passing a checkpoint also refreshes the room roster.
+	# Preserve the chosen channel while the same buttons remain available.
+	if not _can_toggle or _session.mode == "classic":
+		_can_toggle = _session.mode != "classic"
+		_reactions = not _can_toggle
 	_layout()
 	# Match server/crew.go even with a disconnected team member. Rotate
 	# the original masks first, then distribute the unclaimed controls.

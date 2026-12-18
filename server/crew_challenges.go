@@ -28,6 +28,7 @@ func (o Options) crewValid() bool {
 }
 
 type crewState struct {
+	blindIndex                         int // Captain first, then other seats in ascending order.
 	special                            int
 	gear                               int
 	nextRepair, nextCool, viewDeadline int
@@ -77,15 +78,13 @@ func (d *racer) prepareSwap(tick int) bool {
 	return true
 }
 
-// Stable by seat number, even with a host-edited captain. Disconnecting
-// the middle seat must never open a direct channel to the driver.
+// The next seat in rotation relays directions. Do not skip an absent
+// messenger here: that would connect the driver directly to the navigator.
 func (d *racer) relaySeat() int {
-	for _, p := range d.crew {
-		if p.seat != d.seat {
-			return p.seat.id
-		}
+	if len(d.crew) < 2 {
+		return 0
 	}
-	return 0
+	return d.crew[(d.blindIndex+1)%len(d.crew)].seat.id
 }
 
 func (d *racer) hears(from, to int) bool {
@@ -115,9 +114,13 @@ func (d *racer) helperAssignments() {
 			pilot = p
 		}
 	}
+	d.assignDriver(pilot)
+}
+
+func (d *racer) assignDriver(pilot *driver) {
 	for _, p := range d.crew {
 		next := 0
-		if p == pilot {
+		if p == pilot && p.seat.owner != nil {
 			next = allActions
 		}
 		if p.mask != next {

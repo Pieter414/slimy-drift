@@ -171,7 +171,6 @@ func _ready() -> void:
 		%HUD.online = true
 		%HUD.shared = GameSession.mode != "classic" and _id != 0 and not practice
 		%HUD.guided = %HUD.shared and Crew.guided(GameSession.mode)
-		%HUD.is_pilot = _id == GameSession.player_id
 		%HUD.practice = practice
 		%HUD.ping_ms = GameSession.ping_ms
 		GameSession.ping_changed.connect(%HUD.set_ping)
@@ -546,10 +545,21 @@ func _sync_crew() -> void:
 		%Controls.set_actions(0)
 		return
 	var mask := GameSession.control_mask()
+	var old_role: String = %HUD.special_role
 	%HUD.special_role = GameSession.role()
 	if GameSession.state == "in_room" and GameSession.phase != "lobby" and %HUD.shared and _id != 0:
 		var previous: int = %HUD.actions
-		if _sim.event == "relay" and previous != mask and _sim.frame.phase == "racing":
+		if %HUD.guided:
+			%HUD.is_pilot = mask == Crew.ALL
+			if %HUD.blind():
+				%HUD.show_mirror = false
+				$Mirror.stop()
+			if _sim.frame.phase == "racing" and (previous != mask or old_role != %HUD.special_role):
+				var cue := "Drive blind!" if mask else "Navigate!"
+				if %HUD.special_role == "Messenger":
+					cue = "Relay the calls!"
+				%HUD.notify(cue, 1.6, UI.MINT, true)
+		elif _sim.event == "relay" and previous != mask and _sim.frame.phase == "racing":
 			%HUD.notify("Your turn!" if mask else "Baton passed", 1.6, UI.MINT)
 		elif _sim.event != "relay" and previous != mask and previous != 0:
 			var message := "Taking over!" if (mask & ~previous) else "Crew back!"

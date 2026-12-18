@@ -281,9 +281,9 @@ func (room *room) start() string {
 			r.drivers[i].seat = s
 			d := r.cars[s.team-1]
 			d.guided = guided(room.mode)
-			// Editing the captain also changes who takes the first relay leg.
+			// The chosen captain takes the first Blind or Relay leg.
 			// Ordinary crews retain seat order for disconnect redistribution.
-			if d.relay && s.id == s.team {
+			if (d.relay || d.guided) && s.id == s.team {
 				d.crew = append([]*driver{&r.drivers[i]}, d.crew...)
 			} else {
 				d.crew = append(d.crew, &r.drivers[i])
@@ -571,6 +571,11 @@ func (r *race) cross(d *racer, near projection) bool {
 					r.changedHands = true
 					d.merge(r.tick)
 				}
+			}
+			// Crossing the grid starts the first leg. A chaser wrapping
+			// around the line is still racing, so it gets a new driver too.
+			if d.gates > 1 && (d.gates <= r.laps*gateCount || r.chaser(d)) && d.passBlindWheel(r.tick) {
+				r.changedHands = true
 			}
 			if d.gates == r.laps*gateCount+1 && r.chaser(d) {
 				d.gates = 1

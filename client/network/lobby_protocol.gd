@@ -311,14 +311,23 @@ static func valid_room(message: Dictionary, local_id: int) -> bool:
 				return false
 		player.team = int(player.team)
 		player.controls = int(player.controls)
+		if player.has("blind_driver"):
+			if (not Crew.guided(message.mode) or player.team != player.id
+				or not valid_id(player.blind_driver)
+				or (message.phase == "lobby" and player.blind_driver != player.id)):
+				return false
+			player.blind_driver = int(player.blind_driver)
 		occupied[player.id] = player.online
 	if (
 		not occupied.get(local_id, false) or not occupied.get(int(message.host), false)
 		or not Crew.valid(message.mode, message.players)
 	):
 		return false
+	for captain in message.players:
+		if captain.has("blind_driver") and Crew.team_id(message.players, captain.blind_driver) != captain.id:
+			return false
 	for watcher in watchers:
-		if watcher.ready or watcher.team != watcher.id or watcher.controls != Crew.ALL:
+		if watcher.ready or watcher.team != watcher.id or watcher.controls != Crew.ALL or watcher.has("blind_driver"):
 			return false
 	var human_cars := Crew.sizes(message.mode, message.players.size()).size()
 	if bots.size() != mini(int(message.bots), Crew.MAX_CARS - human_cars):

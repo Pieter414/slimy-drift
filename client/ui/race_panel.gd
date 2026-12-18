@@ -135,7 +135,9 @@ func _seat_role(seat: Dictionary) -> String:
 	if not seat.online:
 		return "Offline"
 	if Crew.guided(GameSession.mode):
-		return "Blind driver · all controls" if seat.id == seat.team else "Navigator · call turns"
+		if GameSession.role(seat.id) == "Messenger":
+			return "Messenger · relay calls"
+		return "Blind driver · all controls" if seat.id == GameSession.blind_driver() else "Navigator · call turns"
 	if GameSession.options.get("event") == "relay":
 		return "Driving now" if seat.id == GameSession.relay_driver() else "Waiting for baton"
 	if GameSession.options.get("event") == "double":

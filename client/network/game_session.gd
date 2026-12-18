@@ -171,7 +171,16 @@ static func support_driver(roster: Array, captain: int) -> int:
 	return fallback
 
 
-func role() -> String:
+## The captain owns the car and is the first driver, even in older v8 rooms.
+func blind_driver() -> int:
+	var team := team_id()
+	for seat in players:
+		if seat.id == team:
+			return int(seat.get("blind_driver", team))
+	return 0
+
+
+func role(seat_id := 0) -> String:
 	if phase == "practice" or spectating:
 		return ""
 	var team := team_id()
@@ -181,7 +190,8 @@ func role() -> String:
 			members.append(int(seat.id))
 	if int(options.get("mods", 0)) & Rules.SUPPORT:
 		team = support_driver(players, team)
-	return Rules.support_role(int(options.get("mods", 0)), player_id, team, members)
+	var pilot := blind_driver() if Crew.guided(mode) else 0
+	return Rules.support_role(int(options.get("mods", 0)), player_id if seat_id == 0 else seat_id, team, members, pilot)
 
 
 func control_mask() -> int:
@@ -189,6 +199,8 @@ func control_mask() -> int:
 		return 0
 	if phase == "practice":
 		return Crew.ALL
+	if Crew.guided(mode):
+		return Crew.ALL if player_id == blind_driver() else 0
 	if int(options.get("mods", 0)) & Rules.SUPPORT:
 		var pilot := support_driver(players, team_id())
 		return Crew.ALL if player_id == pilot else 0
@@ -330,7 +342,12 @@ func reset_car() -> void:
 
 
 func _grid_status(ready: bool) -> Dictionary:
-	return {"type": "ready", "ready": ready, "track": track_id, "laps": laps, "revision": revision}
+	var grid := {"type": "ready", "ready": ready, "track": track_id, "laps": laps, "revision": revision}
+	# Older servers reject unknown Ready fields. An updated server advertises
+	# the opening driver on the captain's row in the Blind lobby.
+	if ready and Crew.guided(mode) and players.any(func(p): return p.has("blind_driver")):
+		grid.blind_swap = true
+	return grid
 
 
 func begin_loading() -> void:

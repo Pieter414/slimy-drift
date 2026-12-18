@@ -46,7 +46,7 @@ func (r *room) regroup() {
 		masks := [3]int{allActions}
 		switch {
 		case guided(r.mode):
-			// The captain drives. Navigators retain their non-driving radio and horn.
+			// The captain starts. Gate handoffs never rewrite the lobby split.
 		case size == 2:
 			masks = [3]int{gas | stop | drift, left | right | recoverCar}
 		case size == 3:
@@ -225,10 +225,47 @@ func (in controls) allowed(mask int) controls {
 	return in
 }
 
+// Older protocol v8 clients always drive as captain. Keep those crews
+// together without disabling checkpoint swaps for other cars in the room.
+func (d *racer) rotatesBlind() bool {
+	if !d.guided || len(d.crew) < 2 {
+		return false
+	}
+	for _, p := range d.crew {
+		if !p.seat.blindSwap {
+			return false
+		}
+	}
+	return true
+}
+
+// Advance from the actual driver, not the checkpoint number. Offline seats
+// miss a turn and rejoin the rotation at a future checkpoint.
+func (d *racer) passBlindWheel(tick int) bool {
+	if !d.rotatesBlind() {
+		return false
+	}
+	for step := 1; step < len(d.crew); step++ {
+		next := (d.blindIndex + step) % len(d.crew)
+		if d.crew[next].seat.owner != nil {
+			d.blindIndex = next
+			d.reassign(tick)
+			return true
+		}
+	}
+	return false
+}
+
 // Distribute missing actions in bit order across connected teammates in
 // ascending seat order. Each input is filtered on receipt and on handoff,
 // so newly assigned actions always have to arrive in a fresh command.
 func (d *racer) reassign(tick int) {
+	if d.guided {
+		// A temporary disconnect alone cannot hand a navigator the wheel.
+		d.assignDriver(d.crew[d.blindIndex])
+		d.merge(tick)
+		return
+	}
 	if d.special&helpers != 0 {
 		d.helperAssignments()
 		d.merge(tick)
@@ -250,8 +287,7 @@ func (d *racer) reassign(tick int) {
 			n++
 		}
 	}
-	// Never hand a navigator the controls, even while a driver reconnects.
-	if n > 0 && !d.guided {
+	if n > 0 {
 		for i := 0; missing != 0; i++ {
 			bit := missing & -missing
 			online[i%n].mask |= bit

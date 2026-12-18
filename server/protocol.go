@@ -36,6 +36,7 @@ type command struct {
 	Code        string        `json:"code"`
 	Token       string        `json:"token"`
 	Ready       *bool         `json:"ready"`
+	BlindSwap   bool          `json:"blind_swap,omitempty"`
 	Car         string        `json:"car"`
 	Paint       *int          `json:"paint"`
 	Card        *licenseCard  `json:"card"`
@@ -103,9 +104,10 @@ type RoomRules struct {
 
 // Keep the public player fields separate from server-only session data.
 type playerInfo struct {
-	Quiet    bool `json:"quiet,omitempty"`
-	Practice bool `json:"practice,omitempty"`
-	Loading  bool `json:"loading,omitempty"`
+	BlindDriver int  `json:"blind_driver,omitempty"`
+	Quiet       bool `json:"quiet,omitempty"`
+	Practice    bool `json:"practice,omitempty"`
+	Loading     bool `json:"loading,omitempty"`
 	assignment
 	Name   string       `json:"name"`
 	Ready  bool         `json:"ready"`
@@ -189,7 +191,7 @@ func decode(data []byte) (command, string) {
 		(cmd.Type != "input" && cmd.Type != "ping" && cmd.Seq != 0) ||
 		(cmd.Type != "input" && (cmd.Tune != 0 || cmd.Throttle != nil || cmd.Steer != nil || cmd.Handbrake != nil)) ||
 		(cmd.Type != "resume" && cmd.Token != "") ||
-		(cmd.Type != "ready" && cmd.Ready != nil) {
+		(cmd.Type != "ready" && (cmd.Ready != nil || cmd.BlindSwap)) {
 		return cmd, "invalid_message"
 	}
 	if cmd.Revision != nil && (*cmd.Revision < 0 || *cmd.Revision > 2147483647) {
@@ -233,7 +235,7 @@ func decode(data []byte) (command, string) {
 			cmd.workshop = parseWorkshop(cmd.Track)
 		}
 	case "ready":
-		if cmd.Ready == nil {
+		if cmd.Ready == nil || (cmd.BlindSwap && !*cmd.Ready) {
 			return cmd, "invalid_message"
 		}
 	case "rules":

@@ -3,9 +3,11 @@
 <a id="slimmy-drift-multiplayer-protocol-v7"></a>
 <a id="slimmy-drift-multiplayer-protocol-v6"></a>
 
-Slimmy Drift 0.10.0, 0.9.1, 0.9.0 and 0.8.0 use **protocol 8**. Use 0.9.1
+Slimmy Drift 0.8.0 through 0.10.1 use **protocol 8**. Use 0.9.1
 or newer for matching handbrake prediction and the optional `delete_profile`
 social operation. Earlier protocol versions receive `version_mismatch`.
+In 0.10.1, [Blind checkpoint swaps](#blind-crews-and-handoffs) are
+negotiated per car on Ready. Older peers keep the original fixed driver.
 In 0.10.0 a host can bring a Story challenge into a room through the existing
 `preset` message. Its race rules travel without the trip ID, characters,
 goals, unlocks or Assist. A room result never awards Story progress.
@@ -578,14 +580,32 @@ A seat in practice, offline or already ready cannot also be loading.
 
 ### Blind crews and handoffs
 
-A guided car needs at least two human seats. Its captain owns all six
+A guided car needs at least two human seats. Its current driver owns all six
 actions and sees only a narrow view ahead, with no mirror, rear view or
 minimap. Navigators see the course and can give directions by `call` or
 voice. They cannot steer, operate the pedals, change gear or recover the car,
-even while the captain reconnects. A host can change the captain through
+even while the driver reconnects. A host can change the captain through
 `crew` before the race. Visibility is a Godot presentation rule. Every
 participant receives the same simulation frame, including the navigators
 and spectators. The server enforces driving authority independently.
+
+In a Blind lobby, a v0.10.1 server sets `blind_driver` to the opening
+driver's ID on each captain's row in `room.players`. Only when this field
+is present, include `"blind_swap":true` on a positive `ready` to confirm
+support. Omit it for loading and withdrawal. If any member of a car uses
+an older client, the server omits `blind_driver` for that car during the
+race and its captain keeps the wheel. Other cars can still rotate.
+
+For cars with handoffs, read the active seat from the captain's
+`blind_driver`. The car ID, `team`, `controls` and per-seat input sequences
+stay stable across handoffs. The captain starts, followed by the other
+members in ascending seat ID order, then back to the captain. Each valid
+checkpoint, including the line starting another lap, advances to the next
+connected teammate. The starting grid, a missed ring, a recovery and the
+final finish do not count. Events without rings keep their opening roles.
+The server clears held input and tuning and sends a `room` update followed
+by a `race` frame immediately. Discard old predicted controls and switch
+the blindfold, camera permissions, HUD and inputs together.
 
 For example, start from the two-player Classic room above. Wait for the
 new room revision after each command. These commands select Blind pairs,
@@ -611,7 +631,7 @@ next authoritative room snapshot.
 
 During Broken Telephone, the driver and end navigator cannot exchange
 calls, voice, horns or reactions directly. The messenger can hear both
-seats. This routing stays fixed even while the messenger reconnects.
+seats. The link remains closed during a messenger's absence.
 Nearby rival cars can still hear voice and everyone outside that car
 receives its horns and public reactions. Finishing closes the outgoing
 race channel. The server ignores waves from the start of the intro
@@ -647,9 +667,9 @@ when changing ownership.
   ahead. Every 900 racing ticks the server redistributes all six actions
   equally. If any seat would repeat its previous assignment, rotate the
   previous masks instead.
-- **Broken Telephone** needs full Blind trios. The captain drives. The
-  lowest other seat number is the messenger and the third is navigator.
-  Within this car, navigator and captain must pass voice and calls through
+- **Broken Telephone** needs full Blind trios. The seat after the current
+  driver in the rotation is the messenger. The third is the navigator.
+  Within this car, navigator and driver must pass voice and calls through
   the messenger. Horns and reactions follow the same restriction. Losing
   the messenger leaves that link broken.
 - **Remote Mechanic** needs Pairs or Trios with Arcade or Hardcore damage.
@@ -1429,9 +1449,9 @@ stay in the roster even while offline. The clock keeps running.
   Hot Swap rotates the base roles on schedule and then redistributes
   missing actions. Restore the current role masks on return, even when
   someone missed a lap boundary. Newly acquired actions need fresh input.
-- In Blind pairs and trios the captain remains the sole driver. The car
-  can coast while the captain reconnects. A navigator retains zero driving
-  actions. If the captain leaves or the reservation expires before the
+- In Blind pairs and trios a disconnect alone cannot transfer control.
+  The car can coast while the current driver reconnects. A navigator retains
+  zero driving actions until a handoff. If the current driver leaves or their reservation expires before the
   finish, the car receives a DNF even if its navigators remain online.
 - In Relay, use the latest `job` instead of redistributing individual
   buttons. The server can switch holders when a seat disconnects or rejoins.
@@ -1464,7 +1484,7 @@ only if that seat returns to the lobby with a different selection or card.
 
 An explicit `leave` or expired reservation removes the token. During a
 race the roster keeps the departed driver's name, car, paint, style and
-final stats through results. Apart from a departing blind captain, losing
+final stats through results. Apart from a departing active Blind driver, losing
 a seat causes a DNF only after the car's last connected or reserved seat
 leaves or expires. A spectator who sends `leave` frees their slot
 immediately. A network drop still reserves it for 30 seconds. The server

@@ -116,18 +116,22 @@ static func valid_roles(mods: int, swap: bool) -> bool:
 		and (role != MECHANIC or (mods & DAMAGE_MASK)))
 
 
-static func support_role(mods: int, id: int, captain: int, members: Array) -> String:
+static func support_role(mods: int, id: int, captain: int, members: Array, pilot := 0) -> String:
 	if mods & SUPPORT:
 		if id == captain:
 			return "Driver"
 		return "Mechanic" if mods & MECHANIC else "Camera"
 	if mods & TELEPHONE:
-		if id == captain:
+		if not pilot:
+			pilot = captain
+		if id == pilot:
 			return "Blind driver"
-		var others := members.duplicate()
-		others.erase(captain)
-		others.sort()
-		return "Messenger" if not others.is_empty() and id == others[0] else "Navigator"
+		# Match the server's captain-first order, including offline seats.
+		var order := members.duplicate()
+		order.erase(captain)
+		order.sort()
+		order.push_front(captain)
+		return "Messenger" if id == order[(order.find(pilot) + 1) % order.size()] else "Navigator"
 	return ""
 
 
