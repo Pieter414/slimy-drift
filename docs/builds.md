@@ -166,7 +166,7 @@ Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
 python -m unittest discover -s tools -p 'test_*.py'
-python tools/release.py v0.10.0
+python tools/release.py v0.10.1
 ```
 
 The packager checks the exported game data, version, empty public server
@@ -185,8 +185,9 @@ release commit. Push an annotated `vX.Y.Z` tag on that commit. The tag must
 match the game version. The workflow rebuilds and verifies the packages.
 Only the final job has write permission and creates a GitHub Release. No
 server is deployed. Use matching packages for a fresh installation.
-Versions 0.8.0 through 0.10.0 use [protocol 8](protocol.md). The 0.9.1
-server already supports the 0.10.0 client. Story progression is local.
+Versions 0.8.0 through 0.10.1 use [protocol 8](protocol.md). Blind
+checkpoint handoffs require v0.10.1 on the server and all seats in that
+car. Older crews retain their starting driver. Story progression is local.
 Shared challenges and presets send existing room settings.
 
 The complete trailer, update trailer, circuit tour, stereo demo, chapter
@@ -204,8 +205,8 @@ for explicitly labeled downloads.
 
 ### Android
 
-**v0.10.0 uses Android version code 12.** It installs over the official
-v0.9.1 (code 11), v0.9.0 (code 10) and v0.8.0 (code 9) APKs with the
+**v0.10.1 uses Android version code 13.** It installs over the official
+v0.10.0 (code 12), v0.9.1 (code 11), v0.9.0 (code 10) and v0.8.0 (code 9) APKs with the
 same app ID and signing key.
 The release certificate has SHA-256 fingerprint
 `ef023d1195e51971c7de84a1c86a00c37649ad30176a80dfb232fcd3a0f5a4f5`.
@@ -305,9 +306,10 @@ No team ID or certificates are bundled here.
 9. Open the field guide from the home screen, event setup, a rule and a
    setting. Search for a crew challenge, pause the demo and return. Check
    the same selection still has focus. Repeat with touch and a gamepad.
-10. Confirm that a Broken Telephone navigator can reach the messenger and
-    only the messenger can relay a call to the driver. Reconnect in the
-    middle of the race, then test a rematch without the rule.
+10. Cross a ring in Blind pairs and trios. Check the wheel, map, mirror and
+    blindfold on both devices. In Broken Telephone check all three roles
+    after each change. Reconnect mid-leg and test a rematch. Let the last
+    car time out and check the animated summary, highlights and standings.
 11. Check a private Workshop with two editors, a late joiner, a test lap,
     a publish and a withdrawal. Restart a disposable server with the same
     private data directory and verify club membership and course ratings.

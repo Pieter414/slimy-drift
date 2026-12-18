@@ -5,7 +5,7 @@
 ## Start playing
 
 **[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)**
-and open **Assets** for your platform. This guide covers **v0.10.0**.
+and open **Assets** for your platform. This guide covers **v0.10.1**.
 For an older download, open the guide at its release tag. Solo works
 offline on every platform. Local multiplayer needs a desktop. For
 online play, choose the same release and room server as your friends.
@@ -15,12 +15,12 @@ online play, choose the same release and room server as your friends.
 | Windows | Extract the entire ZIP. Run `SlimmyDrift.exe` with `SlimmyDrift.pck` beside it. |
 | Linux | Extract the archive and launch `SlimmyDrift.x86_64` alongside its PCK. If needed, run `chmod +x SlimmyDrift.x86_64`. |
 | macOS | Extract the universal app. The release build is unsigned. |
-| Android | Install the official APK over v0.8.0, v0.9.0 or v0.9.1 without uninstalling. |
+| Android | Install the official APK over an official release from v0.8.0 onward without uninstalling. |
 | Web | Serve the extracted Web folder over HTTP locally or HTTPS online. See [Browser preview](#browser-preview). |
 | iOS | Open your group's Web version in a browser or [export and sign a native build](builds.md#ios) on a Mac with Xcode. |
 
 **Upgrading Android from an official release since v0.8.0?** Install the
-official v0.10.0 APK over it. These builds use the same app ID and
+official v0.10.1 APK over it. These builds use the same app ID and
 [release key](builds.md#android), so Android can update in place and
 keep local progress. For an extra copy, open **Settings → Saves → Files**
 in v0.8.0 and export your profile. From v0.9.0 onward, look under
@@ -395,7 +395,7 @@ exits the room for the whole computer.
 
 ## Host a room
 
-Choose **Multiplayer** from home. The v0.9.1 clients use
+Choose **Multiplayer** from home. The v0.10.1 clients use
 [protocol 8](protocol.md). Everyone needs the same room server. Share
 its hostname with the six-character code. A code works only on the
 server that issued it. On native builds enter the hostname in the server
@@ -744,7 +744,7 @@ Check your new role in the race menu.
 Crossing the line to start another lap counts. The initial start, missed
 rings, recoveries and the final finish don’t trigger a swap. The rotation
 skips offline guides. Events without checkpoints keep the starting roles.
-For handoffs, everyone in your car and the room server need the update.
+For handoffs, everyone in your car and the room server need v0.10.1 or newer.
 Otherwise the captain drives the whole race.
 
 | Driver | Navigator |

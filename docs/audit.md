@@ -1,4 +1,4 @@
-# Gameplay audit for 0.10.0
+# Gameplay audit for 0.10.1
 
 A driver should know what they can control, who can see their screen,
 and what will count toward a result. These are the cases to recheck

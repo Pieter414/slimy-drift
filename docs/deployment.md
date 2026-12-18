@@ -12,7 +12,14 @@ and the local test commands do not connect to a VPS.
 
 <a id="upgrade-to-091"></a>
 
-## Upgrade to 0.10.0
+<a id="upgrade-to-0100"></a>
+
+## Upgrade to 0.10.1
+
+Update the room server to pick up the input burst fix. Blind checkpoint
+swaps turn on when everyone in the same car uses a v0.10.1 client or
+newer. Older clients and servers keep the opening driver. The update
+uses protocol 8 and needs no new configuration or storage migration.
 
 The v0.9.1 server already handles the v0.10.0 client, including room
 presets and shared challenges. Story progress and custom presets travel
