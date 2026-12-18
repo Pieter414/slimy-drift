@@ -16,6 +16,7 @@ const Circuit := preload("res://client/world/circuit.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const FlightCard := preload("res://client/ui/flight_card.gd")
 const FinishCard := preload("res://client/ui/finish_card.gd")
+const RaceEnd := preload("res://client/ui/race_end.gd")
 const WatchActions := preload("res://client/ui/watch_actions.gd")
 var _actions: WatchActions
 const WatchBar := preload("res://client/ui/watch_bar.gd")
@@ -72,6 +73,8 @@ var _driver: Dictionary
 var _view: Dictionary
 var _flight := FlightCard.new()
 var _finish := FinishCard.new()
+var _ending: RaceEnd
+var _board := {}
 var _watch := WatchBar.new()
 var _broadcast := preload("res://client/driving/broadcast.gd").new()
 var _last_targets: Array[int] = []
@@ -377,7 +380,7 @@ func _save_replay() -> void:
 
 
 func sync_input() -> void:
-	if watching_replay() or _results:
+	if watching_replay() or _results or _ending:
 		return
 	var on_grid: bool = _sim.frame.phase != "intro"
 	%Controls.enable(on_grid and not _paused and not _finished and not couch)
@@ -403,7 +406,7 @@ func _sync_radio() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _paused or _results or not is_physics_processing() or not event.is_pressed() or event.is_echo():
+	if _paused or _results or _ending or not is_physics_processing() or not event.is_pressed() or event.is_echo():
 		return
 	if _sim.frame.phase == "intro":
 		var pad_skip: bool = event is InputEventJoypadButton and event.button_index == JOY_BUTTON_A
@@ -537,7 +540,7 @@ func _quality() -> void:
 
 
 func _sync_crew() -> void:
-	if _results or is_queued_for_deletion():
+	if _results or _ending or is_queued_for_deletion():
 		return
 	# Disable input immediately, but keep the last authoritative role. A
 	# temporary zero mask must never lift the blindfold or reveal the map.
@@ -740,6 +743,10 @@ func _local_inputs() -> void:
 func _physics_process(dt: float) -> void:
 	if watching_replay():
 		_director.tick(dt)
+		return
+	if _ending:
+		if _ending.advance(dt):
+			_present_board()
 		return
 	if _results or (_paused and not online):
 		return
@@ -1039,17 +1046,17 @@ func _objective_cues() -> void:
 
 
 func _show_results() -> void:
-	if _results:
+	if _results or _ending:
 		return
 	if _actions:
 		_actions.hide()
-	_results = true
 	_rumble.stop()
 	_watch.hide()
 	_flight.finish($Chase)
 	Sound.pause_mix(true)
 	$Mirror.stop()
 	results_started.emit()
+	%Panel.hide()
 	%HUD.hide()
 	%Tools.hide()
 	%Controls.enable(false)
@@ -1100,9 +1107,25 @@ func _show_results() -> void:
 		%Panel.replay_case.connect(_play_case)
 	if challenge and not _guest_ghost.is_empty():
 		extras.ghost = _guest_ghost
-	%Panel.results(_sim.frame, _driver, _roster, online, _record, extras)
-	if _story.is_empty() and highlight and (reel.any(func(shot): return shot.has("gap")) or _tape.highlight_ms >= 0):
+	# A timeout, elimination or team victory can end the race without a
+	# finish-line shot. Give every ending its own beat before the reel.
+	extras.auto_highlight = _story.is_empty() and highlight and (
+		reel.any(func(shot): return shot.has("gap")) or _tape.highlight_ms >= 0)
+	_board = extras
+	_ending = RaceEnd.new()
+	$Canvas.add_child(_ending)
+	_ending.present(_sim.frame, _roster, _driver, _sim.track.name, extras)
+
+
+func _present_board() -> void:
+	_ending.hide()
+	_ending.queue_free()
+	_ending = null
+	_results = true
+	%Panel.results(_sim.frame, _driver, _roster, online, _record, _board)
+	if _board.auto_highlight:
 		_play_replay(true)
+	_board = {}
 
 
 func _mode_label(cup: Dictionary) -> String:

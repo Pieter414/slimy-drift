@@ -189,6 +189,7 @@ func _split() -> void:
 	race._sim.cars[1]._finish_tick = 3.
 	Local._finish(race._sim.cars[1], 50)
 	race._physics_process(Local.STEP)
+	race._physics_process(3.)
 	_check(race._results and race.series.standings[0].points == 25, "first round recorded")
 	_app._restart()
 	race = await _loaded()
@@ -259,6 +260,11 @@ func _replay() -> void:
 		Local._finish(car, 2500 + car.id)
 	race._physics_process(Local.STEP)
 	var tape: Tape = race._tape
+	_check(race._ending and race._ending._next == "HIGHLIGHTS" and not race.watching_replay(),
+		"announce the reel before jumping to playback")
+	race._physics_process(1.)
+	_check(race._ending and not race.get_node("%Panel").visible, "summary stays visible before highlights")
+	race._physics_process(2.)
 	_check(race.watching_replay() and tape.highlight_ms > 0, "automatic highlight")
 	if race.watching_replay():
 		for i in 550:

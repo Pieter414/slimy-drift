@@ -889,6 +889,14 @@ keeps the chase camera steady.
 
 ![Two cars at the line and the winner's finish card](media/finish-v091.png)
 
+Once the whole race ends, Bloop shows the result for 2.5 seconds.
+**DNF** means a car did not finish, including when the last driver runs
+out of time. The summary keeps your result even if you were watching
+someone else. If nobody finishes, nobody gets a winning time. Tap, click,
+press Enter or press A to advance after the banner appears.
+
+![The winner’s result with one finisher and one DNF](media/finish-v0101.png)
+
 After a big hit or a close finish, **Skip** takes you past the slow-motion
 reel. **Highlights** can show a crash, a long jump, a fall and a photo
 finish with the gap in milliseconds. Use **LB / RB** or select tabs for

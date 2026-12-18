@@ -151,6 +151,7 @@ func _complete(race: Node, player_place := 1) -> void:
 		car.finish_ms = 78000 + car.place * 3000
 		car.lap = 1
 	race._show_results()
+	race._physics_process(3.)
 
 
 func _results() -> void:

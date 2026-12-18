@@ -107,9 +107,16 @@ func _run() -> void:
 		await process_frame
 	if not await _until("auto-follow last car", func(): return _race._view.id == 3 and watch._next.disabled):
 		return
+	var saw_summary := false
 	while not _race._results and _errors.is_empty():
+		if _race._ending:
+			saw_summary = (_race._ending._counts.contains("1 DNF") and _race._ending._personal == "YOU   #1"
+				and not _race.watching_replay() and not watch.visible)
 		await process_frame
 	physics_frame.disconnect(_steer)
+	if not saw_summary:
+		_fail("timeout must show the winner's result before the reel")
+		return
 	if not await _until("results", func(): return sessions.all(func(s): return s.phase == "results")):
 		return
 	var panel := _race.get_node("%Panel")

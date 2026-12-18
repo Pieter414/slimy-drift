@@ -171,6 +171,8 @@ func _split() -> void:
 	_check(first.finish.active and second.finish.active and not race._results, "both tiles watch the final driver")
 	for i in 110:
 		race._physics_process(Local.STEP)
+	_check(race._ending != null and race._ending._personal.is_empty(), "one neutral summary for split screen")
+	race._physics_process(3.)
 	_check(race._results and not race._split.visible, "one board after the last local driver")
 	race.free()
 
@@ -187,11 +189,40 @@ func _terminal() -> void:
 	_check(not race._paused, "no retry menu between final crossing and award")
 	for i in 120:
 		race._physics_process(Local.STEP)
+	_check(race._ending != null and not race._results and not race.watching_replay(), "summary after the last finish shot")
+	race._physics_process(3.)
 	_check(race._results and race._driver.place == 1 and race._sim.cars[1].place == 2, "unchanged photo order")
 	race.free()
 	race = _scene()
 	for s in race._sim.cars:
 		Local._finish(s, -1)
 	race._physics_process(Local.STEP)
+	_check(race._ending and race._ending._result == "No finishers" and race._ending._time.is_empty()
+		and race._ending._personal == "YOU   DNF", "no winner or invented time if everyone times out")
+	race._physics_process(3.)
 	_check(race._results and not race._finish.active, "DNF needs no invented crossing")
 	race.free()
+	for mine in [0, 1]:
+		race = _scene()
+		Local._finish(race._sim.cars[mine], 88000)
+		Local._finish(race._sim.cars[1 - mine], -1)
+		race._physics_process(Local.STEP)
+		var ending: Control = race._ending
+		_check(ending and ending._counts == "1 / 2 FINISHED     ·     1 DNF" and ending._time == Data.format_time(88000),
+			"timeout reports only the actual finisher and DNF count")
+		_check(ending and ending._personal == ("YOU   #1" if mine == 0 else "YOU   DNF"), "personal result follows own seat")
+		var tick: int = race._sim.frame.tick
+		var frames: int = race._tape.frames
+		var press := InputEventJoypadButton.new()
+		press.button_index = JOY_BUTTON_A
+		press.pressed = true
+		ending._input(press)
+		race._physics_process(.75)
+		_check(not race._results and race._ending == ending, "finish input cannot accidentally dismiss the summary")
+		race._show_results()
+		_check(race._ending == ending, "duplicate finish keeps the same card")
+		ending._input(press)
+		race._physics_process(Local.STEP)
+		_check(race._results and not race._ending and race._sim.frame.tick == tick and race._tape.frames == frames,
+			"accept skips only the summary and cannot advance the race or tape")
+		race.free()

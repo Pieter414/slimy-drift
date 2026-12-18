@@ -514,6 +514,7 @@ func _race() -> void:
 	_check(not race._paused, "start resumes")
 	race._driver.finish_ms = 40000
 	race._show_results()
+	race._physics_process(3.)
 	await process_frame
 	await process_frame
 	_check(_focus() == "Retry", "results focus")

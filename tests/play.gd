@@ -173,6 +173,8 @@ func _run() -> void:
 	var frames: int = race._tape.frames
 	for i in 120:
 		race._physics_process(1.0 / 60)
+	_check(race._ending and not race._results, "time trial summary before standings")
+	race._physics_process(3.)
 	_check(race._sim.frame.tick == final_tick and race._driver.finish_ms == finish_ms and race._tape.frames == frames,
 		"finish shot never extends the race or recording")
 	_check(race._results and race._record and race._driver.finish_ms > 0, "finish")
