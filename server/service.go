@@ -189,11 +189,14 @@ func (s *service) upgrade(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) read(conn *websocket.Conn, p *peer) string {
-	limit := rate.NewLimiter(8, 16)
-	driveLimit := rate.NewLimiter(35, 35)
-	// A brief stall can deliver a second of audio at once. Bound ingress
-	// here. The relay discards the excess instead of dropping a driver's seat.
-	voiceLimit := rate.NewLimiter(26, 32)
+	// TCP can deliver several seconds of queued controls at once. Allow the
+	// normal 20 Hz stream to catch up within the heartbeat window, while
+	// bounding total decoding work and expensive room broadcasts separately.
+	textLimit := rate.NewLimiter(80, 240)
+	commands := rate.NewLimiter(16, 48)
+	notices := rate.NewLimiter(1, 1)
+	// The relay still drops stale speech above 26 packets/s with a burst of 8.
+	voiceLimit := rate.NewLimiter(32, 200)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for {
@@ -213,7 +216,7 @@ func (s *service) read(conn *websocket.Conn, p *peer) string {
 			}
 			continue
 		}
-		if !driveLimit.Allow() {
+		if !textLimit.Allow() {
 			return "rate_limited"
 		}
 		if kind != websocket.MessageText {
@@ -223,8 +226,17 @@ func (s *service) read(conn *websocket.Conn, p *peer) string {
 		if reason != "" {
 			return reason
 		}
-		if cmd.Type != "input" && !limit.Allow() {
-			return "rate_limited"
+		if cmd.Type != "input" && cmd.Type != "leave" && !commands.Allow() {
+			// A burst of menu actions should never cost the player their seat.
+			// Drop repeated cues quietly and report other rejected actions once.
+			switch cmd.Type {
+			case "horn", "wave", "react", "call", "reset":
+			default:
+				if notices.Allow() {
+					p.send(event{Type: "notice", Code: "rate_limited"}.encode())
+				}
+			}
+			continue
 		}
 		if reason = s.lobby.handle(p, cmd, time.Now()); reason != "" {
 			return reason

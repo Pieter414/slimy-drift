@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -188,6 +189,82 @@ func TestMultiplayer(t *testing.T) {
 	if state := other.receive("room"); len(state.Players) != 1 || !state.Players[0].Ready {
 		t.Fatal("cross-room event")
 	}
+}
+
+func TestInputBurstKeepsSeat(t *testing.T) {
+	s, url := testService(t, testConfig())
+	c := dial(t, url)
+	c.send(`{"v":8,"type":"create","name":"Nia"}`)
+	c.receive("welcome")
+	c.receive("room")
+	c.send(`{"v":8,"type":"practice"}`)
+	c.receive("room")
+	c.receive("practice")
+
+	// Three seconds of the normal 20 Hz stream arrive in a single burst.
+	// A pong marks the point at which the server has read the last input.
+	for seq := 1; seq <= 60; seq++ {
+		c.send(fmt.Sprintf(`{"v":8,"type":"input","seq":%d,"throttle":1,"steer":-0.5,"handbrake":false}`, seq))
+	}
+	c.send(`{"v":8,"type":"ping","seq":1}`)
+	c.receive("pong")
+	for range 3 {
+		s.lobby.advance()
+	}
+	frame := c.receive("practice")
+	if frame.Acks[0] != 60 || len(frame.Cars) != 1 || frame.Cars[0].Steering != -0.5 {
+		t.Fatal("delayed input did not reach the practicing driver")
+	}
+}
+
+func TestCommandBurstKeepsSeat(t *testing.T) {
+	s, url := testService(t, testConfig())
+	c := dial(t, url)
+	c.send(`{"v":8,"type":"create","name":"Kai"}`)
+	c.receive("welcome")
+	c.receive("room")
+	c.send(`{"v":8,"type":"practice"}`)
+	c.receive("room")
+	c.receive("practice")
+
+	// The simulation is paused between ticks. Only the first horn can
+	// sound, and excess cues must not consume the driver's input budget.
+	for range 80 {
+		c.send(`{"v":8,"type":"horn"}`)
+	}
+	c.receive("horn")
+	c.send(`{"v":8,"type":"input","seq":1,"throttle":0,"steer":1,"handbrake":false}`)
+	for range 10 {
+		c.send(`{"v":8,"type":"voice","channel":0}`)
+	}
+	if notice := c.receive("notice"); notice.Code != "rate_limited" {
+		t.Fatalf("unexpected notice %q", notice.Code)
+	}
+	for range 3 {
+		s.lobby.advance()
+	}
+	if frame := c.receive("practice"); frame.Acks[0] != 1 {
+		t.Fatal("command throttle blocked steering")
+	}
+	c.send(`{"v":8,"type":"leave"}`)
+	c.closed(websocket.StatusNormalClosure, "")
+}
+
+func TestSustainedInputFloodClosesSocket(t *testing.T) {
+	c := dial(t, testServer(t))
+	c.send(`{"v":8,"type":"create","name":"Kai"}`)
+	c.receive("welcome")
+	c.receive("room")
+	// The burst allowance is bounded even for valid, duplicate inputs.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	packet := []byte(`{"v":8,"type":"input","seq":1,"throttle":0,"steer":0,"handbrake":false}`)
+	for range 480 {
+		if err := c.Write(ctx, websocket.MessageText, packet); err != nil {
+			break // The server can close before the final write completes.
+		}
+	}
+	c.rejected("rate_limited")
 }
 
 func TestRejectedMessages(t *testing.T) {

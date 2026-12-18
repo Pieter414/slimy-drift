@@ -35,6 +35,7 @@ func _run() -> void:
 	_test_spectator()
 	_test_finish_and_rematch()
 	_test_horn()
+	_test_rate_limit()
 	_test_ping()
 	_test_retries()
 	_test_watchdog()
@@ -362,6 +363,20 @@ func _test_horn() -> void:
 	_check(received == [2], "Only rival horns play on receipt")
 	client._receive({"v": Protocol.VERSION, "type": "horn", "id": 3})
 	_check(client.state == "idle" and received == [2], "Reject unoccupied horn seat")
+	client.free()
+
+
+func _test_rate_limit() -> void:
+	var client := RecordingSession.new()
+	var errors: Array[String] = []
+	client.error_received.connect(errors.append)
+	_admit(client, "racing")
+	client._receive({"v": Protocol.VERSION, "type": "notice", "code": "rate_limited"})
+	_check(errors == [Protocol.ERROR_MESSAGES.rate_limited] and client.state == "in_room"
+		and client.player_id == 1 and client.drive(1.0, -0.5, false) == 1,
+		"A throttled action keeps the driver connected and able to steer")
+	client._receive({"v": Protocol.VERSION, "type": "error", "code": "rate_limited"})
+	_check(client.state == "idle" and client.player_id == 0, "A hard limit closes the local session")
 	client.free()
 
 

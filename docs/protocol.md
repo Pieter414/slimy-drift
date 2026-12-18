@@ -1615,7 +1615,7 @@ A `notice` rejects an action and keeps the connection open. Possible codes
 are `host_only`, `players_needed`, `guide_needed`, `relay_needed`, `crew_needed`,
 `rivals_needed`, `not_ready`, `wrong_phase`, `invalid_car`, `invalid_crew`,
 `too_many_players`, `settings_changed`, `invalid_track`, `invalid_options`,
-`practice_full` and `no_votes`. For `guide_needed`, `relay_needed` or
+`practice_full`, `no_votes` and `rate_limited`. For `guide_needed`, `relay_needed` or
 `crew_needed` add a human teammate. For `rivals_needed` add a bot or
 another crew. Invalid lap counts,
 bad Workshop codes and unknown circuits on a schedule or ballot produce
@@ -1628,8 +1628,13 @@ the driver to confirm it.
 {"v":8,"type":"notice","code":"not_ready"}
 ```
 
-A rejected opening, invalid message or rate violation sends `error` and closes
-with 1008. The close reason repeats the code because Godot may receive the
+A `rate_limited` notice means a command was skipped. Keep driving on the
+same connection and let the player retry the action later. The server
+continues to accept steering, acceleration, braking, drifting and leaving
+while the separate command budget refills.
+
+A rejected opening, invalid message or hard traffic limit sends `error`
+and closes with 1008. The close reason repeats the code because Godot may receive the
 close before reading the final text message. Handle either path once.
 
 ```json
@@ -1651,8 +1656,9 @@ without a JSON error. Never auto-resume a replaced session.
 | Browser origin | Same origin by default. `ALLOWED_ORIGINS` replaces this with exact HTTP(S) origins. Native clients may omit `Origin`. Invalid origin or proxy headers return HTTP 403. |
 | Admission per IPv4 address or IPv6 /64 | Up to 40 simultaneous connections. One admission per second with a burst of 40, shared by WebSocket upgrades and cloud requests. Excess requests receive HTTP 429. |
 | Global capacity | Defaults are 512 admissions at once, 128 rooms and up to 20 seats per room. Capacity exhaustion or draining returns HTTP 503. Configurable room size is 2–20, capped at 10 in Classic. |
-| Incoming text | Maximum 1024 bytes per message. Text messages share 35 per second with a burst of 35. Commands other than `input` also share 8 per second with a burst of 16. |
-| Incoming speech | Exactly 322 bytes per packet. Each sender may send 26 packets per second. The relay drops speech above a burst of 8, and ingress above a burst of 32 closes the connection. |
+| Incoming text | Maximum 1024 bytes per message. Each socket has a budget of 240 messages, refilled at 80 per second. Exhausting it closes the connection. |
+| Commands except `input` and `leave` | A second budget allows 16 commands per second with a burst of 48. The server silently drops excess `horn`, `wave`, `react`, `call` and `reset` commands. Other skipped commands produce at most one `rate_limited` notice per second. |
+| Incoming speech | Exactly 322 bytes per packet. The relay forwards up to 26 packets per second with a burst of 8 and drops excess audio. Exceeding the separate socket limit of 32 packets per second with a burst of 200 closes the connection. |
 | Outgoing text | Each client has a 64-message queue and a five-second write deadline. Keep polling while connected. |
 | Outgoing speech | Each listener has a six-packet queue, a 75-packet per second limit with a burst of 9 and a two-second write deadline. The server drops excess speech and prioritizes queued gameplay data. |
 | Heartbeat | The server allows eight seconds for each WebSocket pong, or 45 seconds for a ping sent while the seat is loading in the lobby. Samples of eight seconds or longer are discarded. See [connection quality](#connection-quality) for timing. The application `ping` is optional. |

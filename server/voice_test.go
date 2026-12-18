@@ -20,9 +20,9 @@ func TestSpeechBurstKeepsSeat(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	b := make([]byte, voiceBytes)
-	// A mobile network can release several hundred milliseconds of
-	// queued speech together. The next game command must still work.
-	for i := range 20 {
+	// A mobile network can release three seconds of queued 40 ms packets
+	// together. The next game command must still work.
+	for i := range 75 {
 		b[1] = byte(i)
 		if err := a.Write(ctx, websocket.MessageBinary, b); err != nil {
 			t.Fatal(err)
