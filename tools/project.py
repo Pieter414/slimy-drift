@@ -235,6 +235,16 @@ def configure_web(index):
     loader, end, tail = body.partition("</body>")
     if not marker or not end or loader.count("<script") != 2 or '<script src="index.js">' not in loader:
         raise RuntimeError("Unexpected Godot Web loader. Review tools/web/landscape.js")
+    # IDBFS syncs the whole mount, including deletions from another tab's snapshot.
+    # Mount only this build's user directory so the normal game's database stays closed.
+    lab = "Slimmy Drift Bot Lab"
+    head = head.replace("<title>Slimmy Drift</title>", f"<title>{lab}</title>")
+    before, declaration, rest = loader.partition("const GODOT_CONFIG = ")
+    if not declaration:
+        raise RuntimeError("Missing Godot Web loader configuration")
+    config, offset = json.JSONDecoder().raw_decode(rest)
+    config["persistentPaths"] = [f"/userfs/{lab}"]
+    loader = before + declaration + json.dumps(config, separators=(",", ":")) + rest[offset:]
     web = ROOT / "tools/web"
     script = "\n".join((web / filename).read_text(encoding="utf-8")
                        for filename in ("motion.js", "landscape.js"))

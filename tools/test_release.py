@@ -1,6 +1,7 @@
 """Exercise release assembly with tiny synthetic exports and a stub Go toolchain."""
 
 import hashlib
+import json
 from pathlib import Path
 import stat
 import struct
@@ -71,6 +72,20 @@ class ReleaseTest(unittest.TestCase):
         path.write_text("<body><noscript></noscript><script></script></body>", encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "Web loader"):
             build.configure_web(path)
+
+    def test_web_saves_use_a_separate_database(self):
+        path = self.root / "index.html"
+        path.write_text('<title>Slimmy Drift</title><body><noscript></noscript>'
+                        '<script src="index.js"></script><script>const GODOT_CONFIG = '
+                        '{"args":[],"persistentPaths":["/userfs"]};</script></body>', encoding="utf-8")
+        build.configure_web(path)
+        html = path.read_text(encoding="utf-8")
+        config = json.JSONDecoder().raw_decode(html.partition("const GODOT_CONFIG = ")[2])[0]
+        settings = (build.ROOT / "project.godot").read_text(encoding="utf-8")
+        self.assertIn("config/use_custom_user_dir=true", settings)
+        name = settings.split('config/custom_user_dir_name="')[1].split('"')[0]
+        self.assertEqual(config["persistentPaths"], [f"/userfs/{name}"])
+        self.assertIn(f"<title>{name}</title>", html)
 
     def test_release(self):
         def write(name, data=b"stub"):
