@@ -10,6 +10,8 @@ const Data := preload("res://client/game/catalog.gd")
 const Vehicle := preload("res://client/vehicles/vehicle.gd")
 const Crew := preload("res://client/game/crew.gd")
 const LocalRace := preload("res://client/driving/local_race.gd")
+const Exhibition := preload("res://client/lab/exhibition.gd")
+const ExhibitionRace := preload("res://client/lab/exhibition_race.gd")
 const OnlineRace := preload("res://client/driving/online_race.gd")
 const Ghost := preload("res://client/driving/ghost.gd")
 const Circuit := preload("res://client/world/circuit.gd")
@@ -134,9 +136,13 @@ func _ready() -> void:
 	if _id == 0:
 		# A spectator owns no grid position. Keep a distinct sentinel for
 		# results and always follow a real car for audio and presentation.
-		_actions = WatchActions.new()
-		$Canvas.add_child(_actions)
-		$Canvas.move_child(_actions, %Panel.get_index())
+		if online:
+			_actions = WatchActions.new()
+			$Canvas.add_child(_actions)
+			$Canvas.move_child(_actions, %Panel.get_index())
+		else:
+			for car in _sim.frame.cars:
+				_last_targets.append(car.id)
 		_driver = {"id": 0, "finish_ms": -1, "place": 0}
 		_finished = true
 		_view = _sim.frame.cars[0]
@@ -154,7 +160,7 @@ func _ready() -> void:
 	_watch.fast_requested.connect(_toggle_fast)
 	_watch.get_viewport().size_changed.connect(_refresh_watch)
 	_world(_sim.track, _sim.players, _sim.mods)
-	if not practice:
+	if not practice and not series is Exhibition:
 		_record_race()
 	if _eligible() and _roster.size() == 1:
 		_ghost = Ghost.new(_sim.track.id, _sim.laps)
@@ -219,8 +225,9 @@ func _ready() -> void:
 	%Panel.leave.connect(quit_race.emit)
 	%Panel.retry.connect(retry.emit)
 	%Panel.options.connect(settings_requested.emit)
-	%Panel.play_replay.connect(_play_replay)
-	%Panel.save_replay.connect(_save_replay)
+	if _tape:
+		%Panel.play_replay.connect(_play_replay)
+		%Panel.save_replay.connect(_save_replay)
 	Sound.begin_race(_sim.track.get("theme", _sim.track.id), _roster[_view.id].car)
 	sync_input()
 	_visuals(STEP)
@@ -240,6 +247,11 @@ func update_practice(snapshot: Dictionary) -> void:
 
 
 func _setup_local() -> void:
+	if series is Exhibition:
+		_id = series.local_id
+		_sim = ExhibitionRace.new(series)
+		_sim.policy_failed.connect(_policy_failed)
+		return
 	var config := series.config
 	if not replay and not challenge and config.has("story_id"):
 		_story = RoadTrip.mission(config.story_id)
@@ -252,6 +264,12 @@ func _setup_local() -> void:
 	other.assign(config.drivers.slice(1))
 	_sim = LocalRace.new(series.course(), config.laps, config.drivers[0],
 		config.bots, config.level, config.adaptive, config, other)
+
+
+func _policy_failed() -> void:
+	%HUD.set_players(_sim.players)
+	_refresh_watch()
+	%HUD.notify("Invalid action. Switched to stock pilot.", 4.0, UI.HONEY)
 
 
 func _world(track: Dictionary, players: Array[Dictionary], mods: int) -> void:
@@ -286,7 +304,7 @@ func _mark_gate() -> void:
 
 func _eligible() -> bool:
 	return (
-		not online and not couch and not challenge and _story.is_empty() and _sim.mods == 0
+		not online and not series is Exhibition and not couch and not challenge and _story.is_empty() and _sim.mods == 0
 		and _sim.event == "" and not series.config.get("drill", false) and not series.config.get("start_rules", {})
 	)
 
@@ -468,7 +486,7 @@ func _toggle_direction() -> void:
 
 
 func _refresh_watch() -> void:
-	if _split or _results or _view.is_empty() or _view.id == _id:
+	if _split or _results or _ending or _view.is_empty() or _view.id == _id or _sim.frame.phase == "intro":
 		return
 	_watch.directing = _broadcast.enabled
 	_watch.follow(_driver, %HUD.display_name(_view.id), _last_targets.size(), online, not online and _sim.fast_finish)
@@ -476,7 +494,9 @@ func _refresh_watch() -> void:
 
 
 func _switch_target(direction := 0) -> void:
-	if not _finished or _results or _sim.frame.phase != "racing":
+	if not _finished or _results:
+		return
+	if _sim.frame.phase != "racing" and not (direction and not online and _sim.frame.phase == "countdown"):
 		return
 	if not direction and $Fleet.finish_shot(_view.id):
 		return
@@ -619,9 +639,17 @@ func _cycle() -> void:
 	if $Chase.remote_enabled:
 		%HUD.notify("Your crew aims the camera", 1.1)
 		return
-	Profile.camera = (Profile.camera + 1) % 4
-	Profile.update()
-	%HUD.notify(["Chase", "Close", "Wide", "Cockpit"][Profile.camera], 0.72)
+	var camera: int = Profile.camera
+	if series is Exhibition:
+		if $Chase.mode_override >= 0:
+			camera = $Chase.mode_override
+		camera = (camera + 1) % 4
+		$Chase.mode_override = camera
+	else:
+		camera = (camera + 1) % 4
+		Profile.camera = camera
+		Profile.update()
+	%HUD.notify(["Chase", "Close", "Wide", "Cockpit"][camera], 0.72)
 
 
 func pause_on_focus_loss() -> void:
@@ -664,7 +692,9 @@ func toggle_pause() -> void:
 			trip = true
 		elif not online and series.config.has("story_return"):
 			trip = true
-		%Panel.pause(online, message, goal, trip)
+		elif series is Exhibition:
+			goal = "Bot Lab   ·   " + ("Solo pace" if series.pace else "Contact")
+		%Panel.pause(online, message, goal, trip, series is Exhibition)
 	else:
 		%Panel.hide()
 	sync_input()
@@ -752,6 +782,8 @@ func _physics_process(dt: float) -> void:
 		return
 	if couch:
 		_local_inputs()
+	elif _id == 0 and not online:
+		_sim.step(Vector2.ZERO, false)
 	else:
 		%Controls.poll()
 		_sim.tune = %Controls.tune()
@@ -775,7 +807,8 @@ func _visuals(dt: float) -> void:
 		_actions.sync(_sim.frame, _watch, _view.id, %HUD.display_name(_view.id))
 	var visual_tick := int(_sim.frame.get("render_tick", _sim.frame.tick))
 	circuit.low_gravity = bool(Disasters.effects(_sim.frame, _sim.mods) & Rules.GRAVITY)
-	circuit.tick(maxi(0, visual_tick - LocalRace.COUNTDOWN), _sim.frame.cars.size() > 1)
+	var hazards: bool = _sim.frame.cars.size() > 1 and not (series is Exhibition and series.pace)
+	circuit.tick(maxi(0, visual_tick - LocalRace.COUNTDOWN), hazards)
 	if _weather:
 		_weather.tick(int(_sim.frame.tick) - LocalRace.COUNTDOWN, dt, Disasters.active(_sim.frame))
 	$Fleet.prepare_frame(_sim.frame, _roster, _view.id)
@@ -1064,6 +1097,17 @@ func _show_results() -> void:
 		_split.hide()
 	if _radio:
 		_radio.hide()
+	if _sim is ExhibitionRace:
+		_board = {"lab": _sim.summary(), "crossings": _sim.crossings, "event": "", "outcome": "", "split": false,
+			"auto_highlight": false, "sudden_death": false}
+	else:
+		_board = _race_results()
+	_ending = RaceEnd.new()
+	$Canvas.add_child(_ending)
+	_ending.present(_sim.frame, _roster, _driver, _sim.track.name, _board)
+
+
+func _race_results() -> Dictionary:
 	# No grid place, records or unlocks are granted to late spectators.
 	var cup: Dictionary = GameSession.cup if online else series.score(_sim.frame.cars, _roster)
 	var next_course := ""
@@ -1111,10 +1155,7 @@ func _show_results() -> void:
 	# finish-line shot. Give every ending its own beat before the reel.
 	extras.auto_highlight = _story.is_empty() and highlight and (
 		reel.any(func(shot): return shot.has("gap")) or _tape.highlight_ms >= 0)
-	_board = extras
-	_ending = RaceEnd.new()
-	$Canvas.add_child(_ending)
-	_ending.present(_sim.frame, _roster, _driver, _sim.track.name, extras)
+	return extras
 
 
 func _present_board() -> void:

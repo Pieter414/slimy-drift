@@ -10,6 +10,7 @@ const Tile := preload("res://client/ui/gallery_tile.gd")
 const PER_PAGE := 9
 const MUTED := Color("d1c9f5")
 
+var catalog_only := false
 var _shell := UI.column(12)
 var _detail := UI.column(9)
 var _title := UI.label("", 27, true, UI.PAPER)
@@ -93,6 +94,7 @@ func _start(id: String, title: String, cars: bool, sorts: Array, groups: Array) 
 	_search.text_submitted.connect(func(_text: String): gamepad_default().grab_focus())
 	top.add_child(_search)
 	_saved.name = "Favorites"
+	_saved.visible = not catalog_only
 	UI.symbol(_saved, "star")
 	_saved.custom_minimum_size.x = 173
 	_saved.add_theme_font_size_override("font_size", 19)
@@ -159,6 +161,7 @@ func _start(id: String, title: String, cars: bool, sorts: Array, groups: Array) 
 		label.clip_text = true
 		titles.add_child(label)
 	_favorite.name = "Star"
+	_favorite.visible = not catalog_only
 	_favorite.custom_minimum_size.x = 54
 	_favorite.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_favorite.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -216,7 +219,7 @@ func _favorites() -> Array[String]:
 
 
 func _toggle_favorite() -> void:
-	if _favorite.disabled or not _shown:
+	if catalog_only or _favorite.disabled or not _shown:
 		return
 	Profile.toggle_favorite(_shown, _cars)
 	if _only_saved:

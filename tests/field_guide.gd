@@ -33,7 +33,7 @@ func _run() -> void:
 		seen[e.key] = true
 	for event in Events.IDS:
 		check(seen.has("event/" + event), "missing event " + event)
-	for topic in ["road_trip", "story_stars", "race_presets", "preset_codes"]:
+	for topic in ["road_trip", "story_stars", "race_presets", "preset_codes", "bot_lab", "lab_watch"]:
 		check(seen.has(topic), "missing feature " + topic)
 	for id in Book.Data.cars:
 		check(seen.has("car/" + id), "missing vehicle " + id)

@@ -362,6 +362,14 @@ func _draw() -> void:
 	if demo in ["navigation", "favorites", "compare_cars"]:
 		_menu_demo(t)
 		return
+	if demo == "bot_lab":
+		_track(t, .0, false)
+		var x := 70. + 318. * smoothstep(.1, .9, t)
+		_car(x, 70, RED)
+		_car(x, 120, GOLD)
+		_badge("STAGE 2", x, 26, RED)
+		_badge("PRO", x, 165, GOLD)
+		return
 	if demo == "quick":
 		_track(t, .0, false)
 		_car(48. + 364. * smoothstep(.1, .8, t), 96, GOLD)

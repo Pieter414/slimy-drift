@@ -33,6 +33,7 @@ func _run() -> void:
 	_controls()
 	_tactics()
 	_contact()
+	_sectors()
 	_finish()
 	print("Stage 2 observations, controls and exhibition grid: %d failures" % _errors)
 	quit(int(_errors > 0))
@@ -231,6 +232,45 @@ func _contact() -> void:
 		race.step(Vector2.ZERO, false)
 		_check((a.contacts > 0 and b.contacts > 0) != pace, "contact toggles physical hits")
 		_check((race._pilots[1]._lane == race._pilots[1]._home_lane) == pace, "traffic changes lane only in contact")
+
+
+func _sectors() -> void:
+	# Place cars just before each ring. Let the ordinary road and gate checks
+	# accept each crossing, without running a benchmark lap.
+	var draft := Heat.Draft.new()
+	for reverse in [false, true]:
+		draft.reverse = reverse
+		var race := Race.new(Heat.new(draft))
+		var path: PackedVector2Array = race.track.path
+		_start(race)
+		for gate in range(Drive.GATES + 1):
+			var index := (gate * path.size() / Drive.GATES) % path.size()
+			var normal := (path[index + 1] - path[index - 1]).normalized()
+			race.frame.tick = Race.COUNTDOWN + gate * 600
+			for car in race.cars:
+				var point: Vector2 = path[index] - normal * (.07 * car.id)
+				car._race_ticks = gate * 600
+				car.x = point.x
+				car.z = point.y
+				car.y = race.track.heights[index]
+				car.yaw = atan2(-normal.x, -normal.y)
+				car.vx = normal.x * 18.
+				car.vz = normal.y * 18.
+				car.near = Drive.road_project(car, race.track, index)
+				car._previous = Drive.progress(path, car.near)
+			race.fast_finish = gate == 3
+			race.step(Vector2.ZERO, false)
+			for car in race.cars:
+				var times := race.crossings[car.id]
+				_check(car._gates == gate + 1 and times.size() == gate, "one split per accepted gate %d" % gate)
+				if gate > 0 and not times.is_empty():
+					_check(abs(times[-1] - (gate * 10000 + 4 * car.id)) <= 1, "fractional crossing %d" % gate)
+			if gate == 4:
+				race.reset_car(0)
+				race.step(Vector2.ZERO, false)
+				_check(race.crossings[1].size() == gate, "recovery preserves splits")
+		for car in race.cars:
+			_check(car.finish_ms > 0 and car.finish_ms == race.crossings[car.id][-1], "finish agrees with splits")
 
 
 func _finish() -> void:

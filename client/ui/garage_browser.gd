@@ -21,6 +21,7 @@ const DRIVES := ["Rear", "Front", "All"]
 const FILTERS := ["All cars", "Rear-wheel", "Front-wheel", "All-wheel"]
 const TILE := Vector2(248, 148)
 const COLUMNS := 6
+var preview_paint := -1
 var _atlas: Texture2D = load("res://client/ui/art/car_cards.webp")
 var _stage := Showroom.new()
 var _pinned := ""
@@ -127,10 +128,13 @@ func _show_detail(id: String) -> void:
 	_subtitle.text = "%s   ·   %s" % [Data.TYPES[id], _drive(id)]
 	_advice.text = Advice.TIPS[id]
 	_stats.present(id, _pinned)
-	_stage.display(true, {
-		"car": id, "style": Profile.style_for(id),
-		"paint": Profile.paint if id == Profile.model else int(car.paint),
-	})
+	if preview_paint >= 0:
+		_stage.display(true, {"car": id, "style": 0, "paint": preview_paint})
+	else:
+		_stage.display(true, {
+			"car": id, "style": Profile.style_for(id),
+			"paint": Profile.paint if id == Profile.model else int(car.paint),
+		})
 	previewed.emit(id)
 
 

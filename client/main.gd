@@ -13,6 +13,8 @@ const Preparation := preload("res://client/driving/preparation.gd")
 const GridCache := preload("res://client/driving/grid_cache.gd")
 const Gamepad := preload("res://client/ui/gamepad.gd")
 const Series := preload("res://client/game/series.gd")
+const Exhibition := preload("res://client/lab/exhibition.gd")
+const BotLab := preload("res://client/ui/bot_lab.gd")
 const RoadTrip := preload("res://client/story/road_trip.gd")
 const TravelBoard := preload("res://client/ui/trip/travel_board.gd")
 const DrillSetup := preload("res://client/ui/drill_setup.gd")
@@ -30,6 +32,7 @@ var _stage: Preparation
 var _grid_cache := GridCache.new()
 var _update := UpdateNotice.new()
 var _series: Series
+var _lab: BotLab
 var _trip: TravelBoard
 var _trip_drill: DrillSetup
 var _trip_return := ""
@@ -58,6 +61,7 @@ var _last_hover := 0
 
 
 func _ready() -> void:
+	get_window().title = "Slimmy Drift Bot Lab"
 	get_tree().quit_on_go_back = false
 	add_child(_presence)
 	_presence.completed.connect(func(_op: String, _data: Dictionary):
@@ -90,6 +94,7 @@ func _ready() -> void:
 	)
 	$Menu.open_replays.connect(_replays)
 	$Menu.open_story.connect(_open_trip)
+	$Menu.open_lab.connect(_open_lab)
 	$Menu.open_settings.connect(_settings)
 	$Menu.open_guide.connect(_guide)
 	$Menu.open_workshop.connect(_edit_track)
@@ -126,6 +131,25 @@ func _can_prompt() -> bool:
 		and not _library and not _lobby and not %Loading.visible
 		and $Menu/Stage.is_visible_in_tree() and $Menu._page == "home"
 	)
+
+
+func _open_lab() -> void:
+	if _lab or _race or _opening or _lobby:
+		return
+	$Menu/Stage.hide()
+	_lab = BotLab.new()
+	_lab.canceled.connect(func():
+		_lab.queue_free()
+		_lab = null
+		$Menu/Stage.show()
+		$Menu.find_child("BotLab", true, false).grab_focus()
+	)
+	_lab.launch.connect(func(heat: Exhibition):
+		_lab.hide()
+		_series = heat
+		_begin(false)
+	)
+	$Overlay.add_child(_lab)
 
 
 func _open_trip(id := "", after_win := false) -> void:
@@ -455,6 +479,8 @@ func _backwards() -> bool:
 func _preview_grid() -> String:
 	if _race or _stage or _opening or _workshop or _library or _trip:
 		return ""
+	if _lab:
+		return GridCache.path_for(_lab.draft.track, _lab.draft.reverse, false)
 	if _lobby:
 		if GameSession.state == "in_room" and GameSession.phase == "lobby":
 			return GridCache.path_for(GameSession.track_id, _backwards(), _two_way())
@@ -467,6 +493,8 @@ func _preview_grid() -> String:
 ## An empty list asks the loader to cover a last-minute online join or
 ## the random garage draw. A challenge also needs the guest ghost.
 func _stage_models(track_id: String) -> Array:
+	if _series is Exhibition:
+		return _series.config.drivers.map(func(p): return p.car)
 	if _online or _lobby or not _grid_cache.compact or (_series and _series.config.mods & Rules.GARAGE):
 		return []
 	var models := []
@@ -740,7 +768,7 @@ func _enter_race() -> void:
 	add_child(_race)
 	_show_fps()
 	_race.get_node("%Controls").use_gamepad(_gamepad.device)
-	if not _online and not _replay and _series and _series.current == 0:
+	if not _online and not _replay and _series and not _series is Exhibition and _series.current == 0:
 		var remembered := preload("res://client/game/quick_race.gd").capture(_series.config, Profile.circuits)
 		if remembered and remembered != Profile.quick_race:
 			Profile.quick_race = remembered
@@ -780,7 +808,7 @@ func _restart() -> void:
 	if _online:
 		GameSession.rematch()
 	else:
-		if _race._results and _series and not _series.advance():
+		if _race._results and _series and not _series is Exhibition and not _series.advance():
 			_series = Series.new(_series.config)
 		_discard_race()
 		_begin(false)
@@ -807,7 +835,9 @@ func _quit_race() -> void:
 		$Menu.show()
 		var local: bool = _series != null and not _series.config.devices.is_empty()
 		_series = null
-		if _workshop:
+		if _lab:
+			_lab.resume()
+		elif _workshop:
 			_workshop.show()
 		elif stop:
 			_open_trip(stop, first_clear)
@@ -838,6 +868,8 @@ func _controller_screen() -> Control:
 		return guide
 	if _update.visible:
 		return _update
+	if _lab and _lab.visible:
+		return _lab.picker if _lab.picker else _lab
 	if _library:
 		return _library
 	if _trip_drill:
@@ -888,7 +920,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if page is Guide:
 				page.back()
 			else:
-				Guide.open(page, "first", true)
+				Guide.open(page, "bot_lab" if page is BotLab else "first", true)
 		return
 	if event.is_action_pressed("ui_cancel") or (
 		event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed
@@ -921,6 +953,8 @@ func _back() -> void:
 		return
 	if _update.visible:
 		_update.back()
+	elif _lab and _lab.visible:
+		_lab.back()
 	elif _library:
 		_library.back()
 	elif _trip_drill:

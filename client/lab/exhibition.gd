@@ -10,6 +10,7 @@ const GRIDS := [
 	[Seat.BOT, Seat.PRO],
 ]
 const PAINTS := [0, 2, 1]
+const LANES := ["Left", "Right", "Back"]
 
 
 class Draft:

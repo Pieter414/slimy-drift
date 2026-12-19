@@ -97,7 +97,8 @@ func _picked(path: String, data: PackedByteArray) -> void:
 
 func _accept(data: PackedByteArray) -> void:
 	if data.is_empty() or data.size() > limit:
-		status.emit(Library.message(ERR_FILE_CANT_READ) if extension == "sdr" else "Choose a valid .sdsave file up to 128 KiB.")
+		status.emit(Library.message(ERR_FILE_CANT_READ) if extension == "sdr" else
+			"Choose a valid .%s file up to %d KiB." % [extension, limit / 1024])
 	else:
 		selected.emit(data)
 
@@ -152,7 +153,7 @@ func _web_loaded(_args: Array) -> void:
 
 func _web_error(_args: Array) -> void:
 	_clear_web()
-	status.emit(Library.message(ERR_FILE_CANT_READ) if extension == "sdr" else "Choose a valid .sdsave file up to 128 KiB.")
+	_accept(PackedByteArray())
 
 
 func _web_cancel(_args: Array) -> void:

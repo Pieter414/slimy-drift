@@ -52,7 +52,7 @@ func open(id: String, laps: int, options: Dictionary, can_pick := true, vote := 
 				break
 	for key in Data.tracks:
 		_index(key)
-	if not vote and not plan:
+	if not vote and not plan and not catalog_only:
 		if editable:
 			for code in Profile.circuits:
 				_index(code)
@@ -192,6 +192,8 @@ func refresh() -> void:
 func _update_record() -> void:
 	if _song:
 		_record.text = "Playing   ·   " + Sound.track_title(_song)
+	elif catalog_only:
+		_record.text = "Exhibition   ·   No lap records"
 	elif Events.platform(_event):
 		_record.text = Events.title(_event) + "   ·   %d s" % _duration
 	elif _reverse:

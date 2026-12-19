@@ -98,7 +98,7 @@ var music := 45
 var sfx := 75
 var engine := 65
 var show_ghost := true
-var check_updates := true
+var check_updates := false
 var skipped_release := ""
 var keys := DEFAULT_KEYS.duplicate()
 var persistent := DisplayServer.get_name() != "headless"

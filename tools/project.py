@@ -26,7 +26,7 @@ CLIENT = (
     "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
     "events", "mechanics", "training", "performance", "field_guide", "disasters", "crash_props", "tournament", "friendship",
     "glow_up", "dashboard", "galleries", "paddock_ui", "finish", "legal",
-    "story", "travel_board", "trip_integration", "presets", "start_rules", "stage2_policy", "stage2_driving",
+    "story", "travel_board", "trip_integration", "presets", "start_rules", "stage2_policy", "stage2_driving", "bot_lab",
 )
 ROAD = ("road_surface", "road_clearance", "road_features_view")
 ROOMS = {

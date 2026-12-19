@@ -88,7 +88,7 @@ func _heading(title: String, subtitle: String) -> void:
 	show()
 
 
-func pause(online: bool, circuit: String, goal := "", trip := false) -> void:
+func pause(online: bool, circuit: String, goal := "", trip := false, lab := false) -> void:
 	_results = false
 	_column.add_theme_constant_override("separation", 10)
 	var practice := online and GameSession.phase == "practice"
@@ -109,6 +109,8 @@ func pause(online: bool, circuit: String, goal := "", trip := false) -> void:
 		_column.add_child(UI.symbol(UI.button("Restart race", retry.emit), "replay", UI.PAPER))
 	_column.add_child(UI.symbol(UI.button("Settings", options.emit, "Quiet"), "settings"))
 	var destination := "Back to room" if practice else ("Leave room" if online else "Quit race")
+	if lab:
+		destination = "Back to Bot Lab"
 	_column.add_child(UI.symbol(UI.button("Trip map" if trip else destination, leave.emit, "Quiet"), "map" if trip else "exit"))
 	UI.focus(go)
 
@@ -178,6 +180,13 @@ func results(
 	elif online and count == 1:
 		title = "Crew finished!"
 	var rows := Board.capture(frame, roster, 0 if extras.get("split", false) else me.id)
+	if extras.has("lab"):
+		for car in frame.cars:
+			var row: Dictionary = rows[car.place - 1]
+			row.stat_name = "Resets"
+			row.stat = str(car.recoveries)
+			row.start_place = car._start_place
+			row.crossings = extras.crossings[car.id]
 	if extras.get("outcome", ""):
 		title = extras.outcome
 	elif extras.get("event", "") in ["arena", "potato", "lava"] and me.finish_ms < 0 and not observer:
@@ -198,6 +207,8 @@ func results(
 	overview.name = "Overview"
 	var board := Board.new()
 	board.display(rows)
+	if extras.has("lab"):
+		board.add_child(preload("res://client/ui/lab_sectors.gd").new(rows))
 	overview.add_child(UI.expand(board))
 	_show_winner(overview, finishers, extras, record)
 	_add_page("Standings", overview)
@@ -260,6 +271,8 @@ func results(
 	_actions.add_child(UI.expand(_save))
 	if extras.get("trial", false):
 		_exit.text = "Workshop"
+	elif extras.has("lab"):
+		_exit.text = "Bot Lab"
 	var again := "Race again"
 	if gp:
 		again = "New series" if final else "Next race"
@@ -375,9 +388,14 @@ func _footer(extras: Dictionary, gp: bool, final: bool, finish_ms: int) -> void:
 		foot.add_child(Pages.Experience.new(xp))
 	_hint = UI.label("", 16, true, UI.PURPLE)
 	_hint.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
-	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if extras.has("lab"):
+		_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	else:
+		_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var hints := PackedStringArray()
-	if not extras.get("story", {}).get("saved", true):
+	if extras.has("lab"):
+		hints.append(extras.lab)
+	elif not extras.get("story", {}).get("saved", true):
 		hints.append("Couldn’t save progress to this device. Check free space before quitting.")
 	elif extras.get("trial", false):
 		hints.append("Lap verified! Return to Workshop to share." if finish_ms > 0 else "Finish one lap to share this layout.")

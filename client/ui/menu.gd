@@ -2,6 +2,7 @@ extends Control
 signal play_solo
 signal play_online
 signal open_story
+signal open_lab
 signal open_friends
 signal open_replays
 signal open_settings
@@ -228,7 +229,10 @@ func _home(focus_story := false) -> void:
 	other.add_child(UI.expand(bay))
 	other.add_child(UI.expand(settings))
 	%Page.add_child(other)
-	%Page.add_child(Ticket.new("Studio","Studio","Replays and track workshop","studio",UI.PAPER,82,_studio,26))
+	var tools := UI.row(11)
+	tools.add_child(UI.expand(Ticket.new("Studio","Studio","Replays & tracks","studio",UI.PAPER,76,_studio,23)))
+	tools.add_child(UI.expand(Ticket.new("BotLab","Bot Lab","Test Stage 2","practice",Color("ffad99"),76,open_lab.emit,23)))
+	%Page.add_child(tools)
 	var help := UI.row(11)
 	help.add_child(UI.expand(Ticket.new("Guide","How to play","","help",UI.NIGHT,58,open_guide.emit,19)))
 	help.add_child(UI.expand(Ticket.new("FieldGuide","Field guide","","guide",UI.NIGHT,58,_guide,19)))

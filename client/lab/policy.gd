@@ -15,6 +15,7 @@ const HIDDEN := 64
 const OUTPUTS := {"speed": 1, "line": 2, "direct": 3}
 const PROFILES := ["reference", "pro", "midfield", "rookie", "least_cautious"]
 const ACTORS := {"clone": "speed", "ppo-speed": "speed", "ppo-line": "line", "direct": "direct"}
+const TEST_LABELS := {"clone": "Clone test", "ppo-speed": "Speed test", "ppo-line": "Line test", "direct": "Direct test"}
 const TITLES := {
 	"clone": "Speed imitation", "ppo-speed": "Speed PPO", "ppo-line": "Line PPO",
 	"direct": "Direct imitation", "fixed": "Tuned rules", "teacher": "Scripted teacher", "stock": "Stock",
@@ -36,8 +37,8 @@ func label() -> String:
 	if revision.is_empty():
 		return "Teacher demo"
 	if kind in ACTORS:
-		return TITLES[kind] + " test" if diagnostic else "Speed Demon"
-	return "Stage 2 stock" if kind == "stock" else "Stage 2 rules"
+		return TEST_LABELS[kind] if diagnostic else "Speed Demon"
+	return {"stock": "Stage 2 stock", "fixed": "Stage 2 rules", "teacher": "S2 teacher"}[kind]
 
 
 func description() -> String:
