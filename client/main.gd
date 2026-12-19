@@ -759,6 +759,8 @@ func _enter_race() -> void:
 		_clear_stage()
 	_race.quit_race.connect(_quit_race)
 	_race.retry.connect(_restart)
+	if _series is Exhibition:
+		_race.swap_lanes.connect(_swap_lanes)
 	_race.settings_requested.connect(_settings)
 	_race.results_started.connect(_close_settings)
 	if _workshop and _series and _series.config.get("trial", false):
@@ -804,12 +806,22 @@ func _discard_race() -> void:
 	Sound.end_race()
 
 
+func _swap_lanes(times: Dictionary[int, int]) -> void:
+	_lab.draft.swapped = not _lab.draft.swapped
+	_series = Exhibition.new(_lab.draft, times)
+	_discard_race()
+	_begin(false)
+
+
 func _restart() -> void:
 	if _online:
 		GameSession.rematch()
 	else:
-		if _race._results and _series and not _series is Exhibition and not _series.advance():
-			_series = Series.new(_series.config)
+		if _race._results and _series:
+			if _series is Exhibition:
+				_series = Exhibition.new(_lab.draft)
+			elif not _series.advance():
+				_series = Series.new(_series.config)
 		_discard_race()
 		_begin(false)
 

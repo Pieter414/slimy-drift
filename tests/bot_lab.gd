@@ -70,6 +70,7 @@ func _run() -> void:
 	await _capture("setup")
 	await _settings()
 	await _watch()
+	await _paired()
 	await _drive()
 	await _duels()
 	_check(_before == Archive.pack(Archive.collect(_profile)), "no changes to profile, records or progression")
@@ -261,6 +262,7 @@ func _watch() -> void:
 	_check(panel._pages.size() == 1 and "Untrained" in panel._hint.text and panel._exit.text == "Bot Lab",
 		"observer finish with driver identity")
 	_check("(reverse)" in panel._hint.text, "board identifies reverse route")
+	_check(not panel.find_child("SwapLanes", true, false), "different cars cannot form a matched pair")
 	await _board_layout(panel)
 	await _capture("standings")
 	panel._rematch.pressed.emit()
@@ -273,7 +275,7 @@ func _watch() -> void:
 	_check(_lab.visible and _lab._start.has_focus() and not _game._race, "pause to setup")
 
 
-func _complete(race: Node) -> void:
+func _finish_frame(race: Node, second := false) -> void:
 	# A synthetic final frame exercises both podium paths without a lap evaluation.
 	var frame: Dictionary = race._sim.frame
 	frame.time_ms = 123000
@@ -281,7 +283,11 @@ func _complete(race: Node) -> void:
 	for car in frame.cars:
 		car.place = frame.cars.size() + 1 - car.id
 		car.finish_ms = 120000 + car.place * 1000
+		if second:
+			car.place = car.id
+			car.finish_ms = 120500 if car.id == 1 else 122200
 		car.progress = 1.
+		race._sim._launches[car.id] = race._sim.track.ramps.size()
 		var times: PackedInt32Array = race._sim.crossings[car.id]
 		for i in Drive.GATES:
 			times.append(roundi(car.finish_ms * (i + 1) / float(Drive.GATES)))
@@ -293,6 +299,10 @@ func _complete(race: Node) -> void:
 	race._events()
 	race._show_results()
 	race._physics_process(3.)
+
+
+func _complete(race: Node) -> void:
+	_finish_frame(race)
 	var panel := race.get_node("%Panel")
 	var sectors := panel.find_child("Sectors", true, false)
 	_check(sectors.get_child(9).text.begins_with("Pro") and sectors.get_child(10).text == "15.125"
@@ -300,11 +310,79 @@ func _complete(race: Node) -> void:
 	_check(sectors.get_child(9).text.ends_with("Left") and sectors.get_child(18).text.ends_with("Right")
 		and sectors.get_child(21).text == "14.850" and sectors.get_child(21).tooltip_text.begins_with("Fastest")
 		and sectors.get_child(12).tooltip_text.is_empty(), "lane and quickest sector follow the right driver")
-	if frame.cars.size() == 3:
+	if race._sim.cars.size() == 3:
 		_check(sectors.get_child(-1).text == "—" and sectors.get_child(31).text == "15.375", "partial DNF")
 	_check(race._results and panel.visible and not panel._save.visible and not panel._replay.visible
 		and not panel._highlight.visible and race.series.recap.current.is_empty(), "standings without replay or recap")
 	_check(_before == Archive.pack(Archive.collect(_profile)), "profile untouched after finish")
+
+
+func _paired() -> void:
+	_lab._match.pressed.emit()
+	_lab._transfer._accept(Packs.actor("ppo-line", {"profile": "least_cautious"}))
+	_lab._start.pressed.emit()
+	var race := await _grid()
+	var driver: Heat.Policy = race._sim.challenger.policy
+	_check(race._watch._name.text == "Speed Demon", "selected opponent on camera")
+	await _capture("selected")
+	_complete(race)
+	var panel := race.get_node("%Panel")
+	var swap := panel.find_child("SwapLanes", true, false)
+	_check(swap != null and not panel.find_child("BothLanes", true, false), "offer a matched run")
+	await _capture("swap")
+	swap.grab_focus()
+	_game._gamepad._press(panel, JOY_BUTTON_A)
+	race = await _grid()
+	_check(race._sim.challenger.policy == driver and race._sim.track.reverse
+		and race._sim.cars[0]._start_place == 1 and not _lab.draft.swapped, "swap only the starting lanes")
+	_finish_frame(race, true)
+	panel = race.get_node("%Panel")
+	var paired := panel.find_child("BothLanes", true, false)
+	_check(paired and not panel.find_child("SwapLanes", true, false), "second finish shows combined times")
+	_check(panel.find_child("Headline", true, false).text == "Second race complete!", "distinct second heat")
+	var values := []
+	for cell in paired.get_children():
+		values.append(cell.text)
+	_check(values.slice(5) == [
+		"Speed Demon", "2:00.500", "2:02.000", "4:02.500", "—",
+		"Pro", "2:01.000", "2:02.200", "4:03.200", "+0.700",
+	], "both lanes follow the driver when the finishing order flips")
+	_check("Speed Demon" in paired.get_child(8).tooltip_text, "fastest across both starts")
+	await _board_layout(panel)
+	await _capture("paired")
+	panel._rematch.pressed.emit()
+	_check(_game._series.previous_ms.is_empty() and _game._opening, "ordinary rematch clears comparison")
+	race = await _grid()
+	race._sim.reset_car(1)
+	_finish_frame(race)
+	panel = race.get_node("%Panel")
+	_check(not panel.find_child("BothLanes", true, false) and not panel.find_child("SwapLanes", true, false)
+		and "No comparison" in panel._hint.text, "a reset leaves the race standings and explains the missing pair")
+	await _board_layout(panel)
+	panel._exit.pressed.emit()
+	await process_frame
+	_check(_lab.visible and _lab.draft.policy == driver and not _lab.draft.swapped, "return to swapped grid")
+	_lab.find_child("Swap", true, false).pressed.emit()
+	_compare_totals()
+
+
+func _compare_totals() -> void:
+	var rows: Array[Dictionary] = [
+		{"name": "Pro", "start_place": 1, "crossings": [], "time_ms": 120000, "previous_ms": 122000},
+		{"name": "Speed Demon", "start_place": 2, "crossings": [], "time_ms": 121000, "previous_ms": 120000},
+	]
+	for tie in [false, true]:
+		if tie:
+			rows[1].previous_ms += 1000
+		var table := preload("res://client/ui/lab_sectors.gd").new(rows)
+		var times := table.get_node("BothLanes")
+		if tie:
+			_check(times.get_child(9).text == "Tie" and times.get_child(14).text == "Tie"
+				and times.get_child(13).tooltip_text.is_empty(), "identical totals do not award a lead")
+		else:
+			_check(times.get_child(9).text == "+1.000" and "Speed Demon" in times.get_child(13).tooltip_text,
+				"second heat winner can lose on combined time")
+		table.free()
 
 
 func _board_layout(panel: Control) -> void:
@@ -339,6 +417,7 @@ func _drive() -> void:
 	_complete(race)
 	var panel := race.get_node("%Panel")
 	_check("Diagnostic" in panel._hint.text and "Contact" in panel._hint.text, "identified diagnostic board")
+	_check(not panel.find_child("SwapLanes", true, false), "no paired runs in Contact")
 	await _board_layout(panel)
 	await _capture("contact")
 	panel._exit.pressed.emit()

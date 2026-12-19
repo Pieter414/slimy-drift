@@ -3,6 +3,7 @@ extends Node3D
 ## resolve hits, advance checkpoints or decide the finish order online.
 signal quit_race
 signal retry
+signal swap_lanes(times: Dictionary[int, int])
 signal settings_requested
 signal results_started
 
@@ -1100,6 +1101,13 @@ func _show_results() -> void:
 	if _sim is ExhibitionRace:
 		_board = {"lab": _sim.summary(), "crossings": _sim.crossings, "event": "", "outcome": "", "split": false,
 			"auto_highlight": false, "sudden_death": false}
+		var times: Dictionary[int, int] = _sim.pace_times()
+		if times and series.previous_ms:
+			_board.previous_ms = series.previous_ms
+		elif times:
+			_board.swap_lanes = swap_lanes.emit.bind(times)
+		elif _sim.matched() and not _sim.challenger.degraded:
+			_board.lab += "   ·   No comparison. Both bots must finish all jumps without a reset."
 	else:
 		_board = _race_results()
 	_ending = RaceEnd.new()

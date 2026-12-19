@@ -181,12 +181,16 @@ func results(
 		title = "Crew finished!"
 	var rows := Board.capture(frame, roster, 0 if extras.get("split", false) else me.id)
 	if extras.has("lab"):
+		if extras.has("previous_ms"):
+			title = "Second race complete!"
 		for car in frame.cars:
 			var row: Dictionary = rows[car.place - 1]
 			row.stat_name = "Resets"
 			row.stat = str(car.recoveries)
 			row.start_place = car._start_place
 			row.crossings = extras.crossings[car.id]
+			if extras.has("previous_ms"):
+				row.previous_ms = extras.previous_ms[car.id]
 	if extras.get("outcome", ""):
 		title = extras.outcome
 	elif extras.get("event", "") in ["arena", "potato", "lava"] and me.finish_ms < 0 and not observer:
@@ -273,6 +277,11 @@ func results(
 		_exit.text = "Workshop"
 	elif extras.has("lab"):
 		_exit.text = "Bot Lab"
+		if extras.has("swap_lanes"):
+			var swap := UI.button("Swap & race", extras.swap_lanes)
+			swap.name = "SwapLanes"
+			swap.tooltip_text = "Swap starting lanes and compare both runs."
+			_actions.add_child(UI.expand(UI.symbol(swap, "replay", UI.PAPER)))
 	var again := "Race again"
 	if gp:
 		again = "New series" if final else "Next race"

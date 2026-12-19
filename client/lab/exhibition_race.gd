@@ -6,6 +6,7 @@ const Stage2Pilot := preload("res://client/lab/stage2_pilot.gd")
 var challenger: Stage2Pilot
 var _fields: Array[Array] = []
 var crossings: Dictionary[int, PackedInt32Array] = {}
+var _launches: Dictionary[int, int] = {}
 
 
 func _init(heat: Exhibition) -> void:
@@ -16,6 +17,7 @@ func _init(heat: Exhibition) -> void:
 	solo_pace = heat.pace
 	for car in cars:
 		crossings[car.id] = PackedInt32Array()
+		_launches[car.id] = 0
 	var limits := Pilot.speed_plan(track)
 	for i in range(human_count, cars.size()):
 		var lane: int = cars[i]._start_place
@@ -55,9 +57,30 @@ func _advance(axes: Vector2, drift: bool) -> void:
 	# The first sector runs from green through the start line to ring 1.
 	for car in cars:
 		var times := crossings[car.id]
+		if times.size() == Drive.GATES:
+			continue
+		if car.air == STEP and car.fall == 0.0:
+			_launches[car.id] += 1
 		if car._gates == times.size() + 2:
 			var tick: float = car._race_ticks - 1 + car._crossing
 			times.append(car.finish_ms if car.finish_ms > 0 else roundi(tick * (1000.0 / 60.0)))
+
+
+func matched() -> bool:
+	return human_count == 0 and solo_pace and players[0].car == players[1].car
+
+
+## Only compare the same two drivers in the same factory car, once per lane.
+func pace_times() -> Dictionary[int, int]:
+	if not matched() or challenger.degraded:
+		return {}
+	var times: Dictionary[int, int] = {}
+	for car in cars:
+		if (car.finish_ms <= 0 or car.recoveries or crossings[car.id].size() != Drive.GATES
+				or _launches[car.id] < track.ramps.size()):
+			return {}
+		times[car.id] = car.finish_ms
+	return times
 
 
 func summary() -> String:

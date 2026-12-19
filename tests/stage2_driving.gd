@@ -234,6 +234,23 @@ func _contact() -> void:
 		_check((race._pilots[1]._lane == race._pilots[1]._home_lane) == pace, "traffic changes lane only in contact")
 
 
+func _approach(race: Race, index: int) -> void:
+	var path: PackedVector2Array = race.track.path
+	var normal := (path[(index + 1) % path.size()] - path[index - 1]).normalized()
+	for car in race.cars:
+		var point: Vector2 = path[index] - normal * (.07 * car.id)
+		car.x = point.x
+		car.z = point.y
+		car.y = race.track.heights[index]
+		car.yaw = atan2(-normal.x, -normal.y)
+		car.vx = normal.x * 18.
+		car.vz = normal.y * 18.
+		car.vy = 0.
+		car.air = 0.
+		car.near = Drive.road_project(car, race.track, index)
+		car._previous = Drive.progress(path, car.near)
+
+
 func _sectors() -> void:
 	# Place cars just before each ring. Let the ordinary road and gate checks
 	# accept each crossing, without running a benchmark lap.
@@ -243,21 +260,17 @@ func _sectors() -> void:
 		var race := Race.new(Heat.new(draft))
 		var path: PackedVector2Array = race.track.path
 		_start(race)
+		for lip in race.track.ramps:
+			_approach(race, lip)
+			race.step(Vector2.ZERO, false)
+			for car in race.cars:
+				_check(car.air == Race.STEP and car.fall == 0., "real takeoff for both lanes")
 		for gate in range(Drive.GATES + 1):
 			var index := (gate * path.size() / Drive.GATES) % path.size()
-			var normal := (path[index + 1] - path[index - 1]).normalized()
+			_approach(race, index)
 			race.frame.tick = Race.COUNTDOWN + gate * 600
 			for car in race.cars:
-				var point: Vector2 = path[index] - normal * (.07 * car.id)
 				car._race_ticks = gate * 600
-				car.x = point.x
-				car.z = point.y
-				car.y = race.track.heights[index]
-				car.yaw = atan2(-normal.x, -normal.y)
-				car.vx = normal.x * 18.
-				car.vz = normal.y * 18.
-				car.near = Drive.road_project(car, race.track, index)
-				car._previous = Drive.progress(path, car.near)
 			race.fast_finish = gate == 3
 			race.step(Vector2.ZERO, false)
 			for car in race.cars:
@@ -265,12 +278,22 @@ func _sectors() -> void:
 				_check(car._gates == gate + 1 and times.size() == gate, "one split per accepted gate %d" % gate)
 				if gate > 0 and not times.is_empty():
 					_check(abs(times[-1] - (gate * 10000 + 4 * car.id)) <= 1, "fractional crossing %d" % gate)
-			if gate == 4:
+			if reverse and gate == 4:
 				race.reset_car(0)
 				race.step(Vector2.ZERO, false)
 				_check(race.crossings[1].size() == gate, "recovery preserves splits")
 		for car in race.cars:
 			_check(car.finish_ms > 0 and car.finish_ms == race.crossings[car.id][-1], "finish agrees with splits")
+		if reverse:
+			_check(race.pace_times().is_empty(), "a reset excludes the heat from paired times")
+		else:
+			_check(race.pace_times() == {1: race.cars[0].finish_ms, 2: race.cars[1].finish_ms},
+				"matched, complete laps retain both times by driver")
+			race._launches[2] -= 1
+			_check(race.pace_times().is_empty(), "missing takeoff excludes the heat")
+			race._launches[2] += 1
+			race.challenger.degraded = true
+			_check(race.pace_times().is_empty(), "stock fallback excludes the heat")
 
 
 func _finish() -> void:
@@ -288,4 +311,5 @@ func _finish() -> void:
 	_start(race)
 	race.frame.tick = race._frame_limit - 1
 	race.step(Vector2.ZERO, false)
-	_check(race.frame.phase == "results" and race.cars.all(func(s): return s.finish_ms < 0), "bounded DNF")
+	_check(race.frame.phase == "results" and race.cars.all(func(s): return s.finish_ms < 0)
+		and race.pace_times().is_empty(), "bounded DNF without paired times")

@@ -1,45 +1,79 @@
-extends GridContainer
+extends VBoxContainer
 ## Times stay on this finish board. A DNF keeps its completed sectors.
 const UI := preload("res://client/ui/widgets.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Heat := preload("res://client/lab/exhibition.gd")
 
 
+class Table extends GridContainer:
+	func _init(id: String, count: int) -> void:
+		name = id
+		columns = count
+		add_theme_constant_override("v_separation", 2)
+		add_theme_constant_override("h_separation", 3)
+
+	func cell(value: String, title := false, header := false) -> Label:
+		var item := UI.label(value, 15, title or header, UI.PURPLE if header else UI.INK)
+		item.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if title else HORIZONTAL_ALIGNMENT_CENTER
+		item.mouse_filter = MOUSE_FILTER_PASS
+		add_child(item if title else UI.expand(item))
+		return item
+
+	func fastest(item: Label, tip: String) -> void:
+		item.theme_type_variation = &"Heading"
+		item.add_theme_stylebox_override("normal", UI.shape(Color("c1f8df"), 6))
+		item.tooltip_text = tip
+
+
 func _init(rows: Array[Dictionary]) -> void:
-	name = "Sectors"
-	columns = Drive.GATES + 1
-	add_theme_constant_override("v_separation", 2)
-	add_theme_constant_override("h_separation", 3)
-	_cell("Sector times (s)", true, true)
+	var sectors := Table.new("Sectors", Drive.GATES + 1)
+	add_child(sectors)
+	sectors.cell("Sector times (s)", true, true)
 	var quickest := PackedInt32Array()
 	for i in Drive.GATES:
-		_cell("Finish" if i + 1 == Drive.GATES else "Ring %d" % (i + 1), false, true)
+		sectors.cell("Finish" if i + 1 == Drive.GATES else "Ring %d" % (i + 1), false, true)
 		var times: Array[int] = []
 		for row in rows:
 			if i < row.crossings.size():
 				times.append(_elapsed(row.crossings, i))
 		quickest.append(times.min() if times.size() > 1 and times.min() < times.max() else -1)
 	for row in rows:
-		_cell("%s  ·  %s" % [row.name, Heat.LANES[row.start_place - 1]], true)
+		sectors.cell("%s  ·  %s" % [row.name, Heat.LANES[row.start_place - 1]], true)
 		for gate in Drive.GATES:
 			if gate >= row.crossings.size():
-				_cell("—")
+				sectors.cell("—")
 				continue
 			var elapsed := _elapsed(row.crossings, gate)
-			var cell := _cell("%.3f" % (elapsed * .001))
+			var cell := sectors.cell("%.3f" % (elapsed * .001))
 			if elapsed == quickest[gate]:
-				cell.theme_type_variation = &"Heading"
-				cell.add_theme_stylebox_override("normal", UI.shape(Color("c1f8df"), 6))
-				cell.tooltip_text = "Fastest sector: %s s" % cell.text
+				sectors.fastest(cell, "Fastest sector: %s s" % cell.text)
+	if rows[0].has("previous_ms"):
+		_both_lanes(rows)
 
 
 func _elapsed(times: PackedInt32Array, gate: int) -> int:
 	return times[gate] - (times[gate - 1] if gate else 0)
 
 
-func _cell(value: String, title := false, header := false) -> Label:
-	var cell := UI.label(value, 15, title or header, UI.PURPLE if header else UI.INK)
-	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if title else HORIZONTAL_ALIGNMENT_CENTER
-	cell.mouse_filter = MOUSE_FILTER_PASS
-	add_child(cell if title else UI.expand(cell))
-	return cell
+func _both_lanes(rows: Array[Dictionary]) -> void:
+	var times := Table.new("BothLanes", 5)
+	add_child(times)
+	times.cell("Both lanes", true, true)
+	for title in ["Left lane", "Right lane", "Total", "Total gap"]:
+		times.cell(title, false, true)
+	var first: int = rows[0].previous_ms + rows[0].time_ms
+	var second: int = rows[1].previous_ms + rows[1].time_ms
+	var best := mini(first, second)
+	for row in rows:
+		var total: int = row.previous_ms + row.time_ms
+		times.cell(row.name, true)
+		for lane in [1, 2]:
+			times.cell(Heat.Data.format_time(row.time_ms if row.start_place == lane else row.previous_ms))
+		var cell := times.cell(Heat.Data.format_time(total))
+		if first == second:
+			times.cell("Tie")
+		elif total == best:
+			times.fastest(cell, "Fastest over both lanes: " + row.name)
+			times.cell("—")
+		else:
+			times.cell("+%.3f" % ((total - best) * .001))

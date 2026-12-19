@@ -38,13 +38,15 @@ var local_id: int
 var bot_id: int
 var policy: Policy
 var pace: bool
+var previous_ms: Dictionary[int, int]
 
 
-func _init(draft: Draft) -> void:
+func _init(draft: Draft, other_lane_ms: Dictionary[int, int] = {}) -> void:
 	local_id = draft.grid().find(Seat.YOU) + 1
 	bot_id = draft.grid().find(Seat.BOT) + 1
 	policy = draft.policy if bot_id else null
 	pace = draft.pace
+	previous_ms = other_lane_ms
 	var roster: Array[Dictionary] = []
 	for seat: int in draft.grid():
 		roster.append({"id": roster.size() + 1, "name": draft.label(seat), "paint": PAINTS[seat],
