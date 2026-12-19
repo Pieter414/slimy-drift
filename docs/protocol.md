@@ -873,6 +873,9 @@ tick 540 with `time_ms = 0`. The first movement occurs on tick 541.
 Clients with `start_rules.countdown` show the lights starting at
 `time_ms = -1000 × countdown` and use the rest of the nine seconds for
 the flyover. Keep validating the wire phases against the same server ticks.
+Enable the horn, reactions, crew calls and proximity chat only once the
+flyover has ended and the server has entered countdown. With five lights
+this happens at three seconds to go, and with one light at one second.
 Send a fresh set of controls every three ticks while driving, even if unchanged.
 
 ```json

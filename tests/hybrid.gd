@@ -129,7 +129,8 @@ func _run() -> void:
 	if not await _until("backfill middle slot", func(): return _away.player_id == 2 and _primary.players.size() == 3 and _party.pending().is_empty()):
 		return
 	var mods := Rules.DEATH | Rules.DIRECTOR
-	_primary.set_options({"bots": 0, "rounds": 1, "level": 1, "mods": mods, "swap": false, "event": "sabotage"})
+	_primary.set_options({"bots": 0, "rounds": 1, "level": 1, "mods": mods, "swap": false, "event": "sabotage",
+		"start_rules": {"countdown": 1}})
 	if not await _until("race setup", func(): return _away.options.mods == mods and _primary.options.mods == mods and _party.pending().is_empty()):
 		return
 	_primary.begin_loading()
@@ -157,6 +158,14 @@ func _run() -> void:
 	):
 		_fail("guest camera or rumble attached to remote seat")
 		return
+	var voice := race.get_node("Canvas/Proximity")
+	if not await _until("server countdown", func(): return _primary.phase == "countdown"):
+		return
+	if race._sim.frame.phase != "intro" or voice._allowed():
+		_fail("push to talk opened during the extended flyover")
+		return
+	if not await _until("short lights", func(): return race._sim.frame.phase == "countdown" and voice._allowed()):
+		return
 	if not await _until("green", func(): return race._sim.frame.phase == "racing" and guest.phase == "racing"):
 		return
 	var guest_axis := InputEventJoypadMotion.new()
@@ -167,7 +176,6 @@ func _run() -> void:
 	if race._radio._latched or _primary._next_reaction_ms:
 		_fail("guest pad sent a public P1 reaction")
 		return
-	var voice := race.get_node("Canvas/Proximity")
 	for button in race._radio._buttons:
 		if voice._status.get_global_rect().intersects(button.get_global_rect()):
 			_fail("Classic reactions and push to talk share a control")

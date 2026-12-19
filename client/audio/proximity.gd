@@ -62,7 +62,7 @@ func _layout() -> void:
 func _allowed() -> bool:
 	return _focused and _race and not _race._paused and not _race._results and not _race.watching_replay() \
 		and not GameSession.finished and GameSession.state == "in_room" \
-		and GameSession.phase in ["practice", "racing", "countdown"] and _race.is_physics_processing()
+		and _race.grid_controls_ready() and _race.is_physics_processing()
 
 
 func _input(event: InputEvent) -> void:
