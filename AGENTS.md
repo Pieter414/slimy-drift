@@ -97,6 +97,10 @@ floppy slime co-drivers original. There are no guardrails.
 - Keep the modifier bit mask, lap handoffs and Grand Prix points in sync
   between the server and `client/game/rules.gd`. Test forward and reverse
   routes, including takeoff, landing, eliminations, and last-seat disconnects.
+- Match `client/game/start_rules.gd` and `server/start_rules.go`. Starting
+  positions move cars without changing seat ownership or event roles. Keep
+  the protocol 8 start clock fixed when changing the visible lights. Test
+  radio and voice with both short and long countdowns.
 - Match events, modifiers, vehicle effects and two-way routes on both sides.
   Review `server/events.go`, `server/options.go` and `client/driving/events.gd`
   together. Use race ticks for weather and hazards. Check lobbies, presets,

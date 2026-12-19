@@ -5,7 +5,7 @@
 ## Start playing
 
 **[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)**
-and open **Assets** for your platform. This guide covers **v0.10.1**.
+and open **Assets** for your platform. This guide covers **v0.10.2**.
 For an older download, open the guide at its release tag. Solo works
 offline on every platform. Local multiplayer needs a desktop. For
 online play, choose the same release and room server as your friends.
@@ -20,7 +20,7 @@ online play, choose the same release and room server as your friends.
 | iOS | Open your group's Web version in a browser or [export and sign a native build](builds.md#ios) on a Mac with Xcode. |
 
 **Upgrading Android from an official release since v0.8.0?** Install the
-official v0.10.1 APK over it. These builds use the same app ID and
+official v0.10.2 APK over it. These builds use the same app ID and
 [release key](builds.md#android), so Android can update in place and
 keep local progress. For an extra copy, open **Settings → Saves → Files**
 in v0.8.0 and export your profile. From v0.9.0 onward, look under
@@ -396,7 +396,7 @@ exits the room for the whole computer.
 
 ## Host a room
 
-Choose **Multiplayer** from home. The v0.10.1 clients use
+Choose **Multiplayer** from home. The v0.10.2 clients use
 [protocol 8](protocol.md). Everyone needs the same room server. Share
 its hostname with the six-character code. A code works only on the
 server that issued it. On native builds enter the hostname in the server

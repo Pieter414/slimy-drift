@@ -14,9 +14,16 @@ and the local test commands do not connect to a VPS.
 
 <a id="upgrade-to-0100"></a>
 
-## Upgrade to 0.10.1
+<a id="upgrade-to-0101"></a>
 
-Update the room server to pick up the input burst fix. Blind checkpoint
+## Upgrade to 0.10.2
+
+Upgrade the game server to enable [Grid & timers](presets.md#grid-and-timers).
+The server advertises `start_rules` in protocol 8. Older clients can join
+but may display default timers. Use v0.10.2 for everyone in a custom room.
+This patch needs no proxy, configuration or storage changes.
+
+Version 0.10.1 introduced the input burst fix. Blind checkpoint
 swaps turn on when everyone in the same car uses a v0.10.1 client or
 newer. Older clients and servers keep the opening driver. The update
 uses protocol 8 and needs no new configuration or storage migration.
