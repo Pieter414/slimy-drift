@@ -6,6 +6,7 @@ const Drive := preload("res://client/driving/drive_model.gd")
 const Crossing := preload("res://client/driving/crossing.gd")
 const Surface := preload("res://client/driving/surface.gd")
 const Tunnels := preload("res://client/world/tunnels.gd")
+const HANDLING_REVISION := "rear-lock-1"
 const PAINTS := [
 	Color("2487f3"), Color("ffdc42"), Color("ef4358"), Color("15ce9d"),
 	Color("ff8038"), Color("9c65ef"), Color("fff5e2"), Color("ff70af"), Color("b3e640"),
@@ -171,7 +172,7 @@ static func _prepare(track: Dictionary) -> void:
 		track.get("hazards", []), track.get("shortcuts", []), cars]
 	var prefix := storage_key(track.id) + "_ice8_"
 	track.layout_id = prefix + "%08x" % hash(layout)
-	track.record_id = prefix + "%08x" % hash([track.layout_id, "rear-lock-1"])
+	track.record_id = prefix + "%08x" % hash([track.layout_id, HANDLING_REVISION])
 
 
 static func _definitions(kind: String) -> Array:

@@ -16,6 +16,8 @@ override.cfg
 *.out
 *.prof
 *.log
+*.sdbot
+*.npz
 .env
 .env.*
 !.env.example
