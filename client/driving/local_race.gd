@@ -33,6 +33,7 @@ var track: Dictionary
 var laps: int
 var adaptive := false
 var fast_finish := false
+var solo_pace := false
 var mods := 0
 var human_count := 1
 var event := ""
@@ -236,13 +237,7 @@ func start_grace() -> void:
 		_grace = 0
 
 
-func _advance(axes: Vector2, drift: bool) -> void:
-	if mods & Rules.DIRECTOR:
-		Disasters.auto_call(frame)
-	var effects := Disasters.physics(frame, mods, frame.tick)
-	if adaptive:
-		Balance.update(cars)
-	# Let all drivers choose their line before any car moves this tick.
+func _plan_inputs(axes: Vector2, drift: bool) -> void:
 	set_local(0, axes, drift)
 	cars[0].tune = tune
 	for i in range(human_count, cars.size()):
@@ -258,6 +253,16 @@ func _advance(axes: Vector2, drift: bool) -> void:
 				_inputs[i].x *= -1.0
 			if event in ["kiri", "crown", "bounty", "sabotage", "convoy"]:
 				_inputs[i] = RoadEvents.pilot(self, cars[i], _inputs[i])
+
+
+func _advance(axes: Vector2, drift: bool) -> void:
+	if mods & Rules.DIRECTOR:
+		Disasters.auto_call(frame)
+	var effects := Disasters.physics(frame, mods, frame.tick)
+	if adaptive:
+		Balance.update(cars)
+	# Let all drivers choose their line before any car moves this tick.
+	_plan_inputs(axes, drift)
 	if event == "chained":
 		Chain.inputs(self)
 		for i in range(human_count, cars.size()):
@@ -266,7 +271,8 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		if Events.frozen(event, frame.tick, cars[i]):
 			_inputs[i] = Vector2.ZERO
 			_drift[i] = false
-	if cars.size() > 1 or mods & Rules.SHRINKING:
+	var traffic := cars.size() > 1 and not solo_pace
+	if traffic or mods & Rules.SHRINKING:
 		Chaos.interactions(cars, mods)
 	for i in cars.size():
 		var s := cars[i]
@@ -280,7 +286,7 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		Drive.step(s, Balance.tuned(_model(i), s.assist), _inputs[i].y, _inputs[i].x,
 			_drift[i], STEP, effects, frame.tick - COUNTDOWN, int(track.get("timeline", 0)))
 	for i in cars.size():
-		if cars[i].finish_ms != 0:
+		if not traffic or cars[i].finish_ms != 0:
 			continue
 		for j in range(i + 1, cars.size()):
 			if cars[j].finish_ms == 0:
@@ -303,7 +309,7 @@ func _advance(axes: Vector2, drift: bool) -> void:
 		s.near = Drive.road_project(s, route, s.near.segment)
 		if s.fall == 0.0:
 			s._fall_peak = s.y
-		Drive.surface(s, route, s.near, STEP, cars.size() > 1)
+		Drive.surface(s, route, s.near, STEP, traffic)
 		if s.fall > 0.0:
 			s._fall_peak = maxf(s._fall_peak, s.y)
 			s.longest_fall = maxi(s.longest_fall, roundi(s._fall_peak - s.y))
