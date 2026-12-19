@@ -584,6 +584,7 @@ static func _valid_rows(
 	flags: int, car_bytes: int, row_bytes: int, event_id: String
 ) -> bool:
 	var platform := Events.platform(event_id)
+	var max_ms := MAX_DURATION_MS if row_bytes == ROW else count * 360000
 	var previous := -1
 	var found := marker == -1
 	var last_reset := PackedInt32Array()
@@ -592,7 +593,7 @@ static func _valid_rows(
 	for i in rows:
 		var offset := start + i * stride
 		var ms := bytes.decode_u32(offset)
-		if ms <= previous or ms > count * 360000 or bytes.decode_u16(offset + 4) >= (1 << size):
+		if ms <= previous or ms > max_ms or bytes.decode_u16(offset + 4) >= (1 << size):
 			return false
 		if row_bytes == ROW and not Codec.valid_director(bytes, offset + 6, flags, ms):
 			return false

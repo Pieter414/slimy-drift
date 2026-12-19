@@ -9,6 +9,7 @@ const Crew := preload("res://client/game/crew.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Disasters := preload("res://client/game/disasters.gd")
 const Events := preload("res://client/driving/events.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 const HUD := preload("res://client/ui/race_hud.gd")
 const Minimap := preload("res://client/ui/minimap.gd")
 const Dial := preload("res://client/ui/drive_dial.gd")
@@ -254,10 +255,14 @@ func _draw() -> void:
 	if not info.is_empty():
 		_badge(info, Vector2(left + width * .5, y + 73 + rows * 19), UI.PAPER)
 	var lap := "Lap   %d / %d" % [_view.lap, _laps]
+	var deadline := StartRules.show_deadline(_frame)
 	if _frame.get("event", "") in Events.DURATIONS:
-		lap = "%d s left" % maxi(0, ceili(_frame.remaining_ms / 1000.0)) if _frame.phase == "racing" else "Get ready"
+		lap = StartRules.clock(ceili(_frame.remaining_ms / 1000.0)) + " left" if _frame.phase == "racing" else "Get ready"
+	elif deadline:
+		lap = "%d/%d  ·  %s left" % [_view.lap, _laps, StartRules.clock(ceili(_frame.remaining_ms / 1000.))]
 	draw_style_box(_plate, Rect2(right - 152, y, 152, 57))
-	_text(lap, Vector2(right - 76, y + 17), 18)
+	var urgent: bool = deadline and _frame.remaining_ms < 30000
+	_text(lap, Vector2(right - 76, y + 17), 18, UI.HONEY if urgent else UI.PAPER)
 	_text(_gate, Vector2(right - 76, y + 39), 14, UI.MINT)
 	if not _jump.is_empty():
 		var y_jump := _dial.position.y - 34.
@@ -269,7 +274,7 @@ func _draw() -> void:
 			goal += "  (%+d)" % _margin
 		_text(goal, Vector2(center_x, y_jump + 11), 15, UI.MINT if _jump_ok else UI.HONEY)
 	var lane := minf(center - left - width, right - center - 152.0) * 2.0 - 16.0
-	_status(center, y, bottom, lane)
+	_status(center, y, bottom, lane, deadline)
 
 
 func _objective() -> String:
@@ -286,17 +291,17 @@ func _incident() -> String:
 	return Disasters.warning(_frame)
 
 
-func _status(center: float, top: float, bottom: float, lane: float) -> void:
+func _status(center: float, top: float, bottom: float, lane: float, deadline: bool) -> void:
 	var event := _objective()
 	var cue := UI.PAPER
 	var detail := ""
 	if _frame.phase == "racing":
-		if _mods & Rules.DEATH:
-			var left := 30 - floori(_frame.time_ms / 1000.0) % 30
+		if _mods & Rules.DEATH and not _frame.cars.any(func(s): return s.finish_ms > 0):
+			var left := StartRules.elimination_left(_frame)
 			detail = "Last out in %ds" % left
 			if left <= 5:
 				cue = ALERT
-		elif _frame.get("event", "") not in Events.DURATIONS and _frame.remaining_ms < 30_000:
+		elif not deadline and _frame.get("event", "") not in Events.DURATIONS and _frame.remaining_ms < 30_000:
 			detail = "Finish in %ds" % ceili(_frame.remaining_ms / 1000.0)
 			cue = UI.HONEY
 	var countdown := not detail.is_empty()

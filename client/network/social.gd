@@ -89,6 +89,7 @@ static func sanitize(values: Variant) -> Dictionary:
 			return {}
 	for attr in ["laps", "mods", "level", "rounds", "bots"]:
 		result[attr] = int(result[attr])
+	Protocol.StartRules.copy_into(result, values.get("start_rules", {}))
 	if result.schedule is not Array or (result.schedule.size() and result.schedule[0] != result.track):
 		return {}
 	return result

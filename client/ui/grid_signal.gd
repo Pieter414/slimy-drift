@@ -6,6 +6,7 @@ const DARK := Color("19122def")
 const SHOW_GO := 850
 var _font := UI.STYLE.get_font("font", "Heading")
 var _beat := -1
+var _lights := 3
 var _pod := UI.shape(DARK, 25, 3)
 
 
@@ -22,9 +23,11 @@ func sync(at: Vector2, frame: Dictionary, allowed: bool, factor := 1.) -> void:
 	if not allowed or not (countdown or go):
 		hide()
 		return
-	var next := clampi(ceili(-tick_ms / 1000.), 1, 3) if countdown else 0
-	if next != _beat:
+	var lights := int(frame.get("countdown", 3))
+	var next := clampi(ceili(-tick_ms / 1000.), 1, lights) if countdown else 0
+	if next != _beat or lights != _lights:
 		_beat = next
+		_lights = lights
 		queue_redraw()
 	position = at.round()
 	var elapsed := tick_ms + _beat * 1000
@@ -47,9 +50,9 @@ func _draw() -> void:
 	draw_style_box(_pod, Rect2(-67, -61, 134, 122))
 	var text := str(_beat) if _beat else "GO!"
 	draw_string(_font, Vector2(-66, 35 if _beat else 29), text, HORIZONTAL_ALIGNMENT_CENTER, 132, 80 if _beat else 53, color)
-	for i in 3:
-		var light := Vector2((i - 1) * 28, -38)
-		var bulb := UI.MINT if not _beat else (UI.CORAL if i <= 3 - _beat else Color("584b72"))
+	for i in _lights:
+		var light := Vector2((i - _lights / 2) * (23 if _lights == 5 else 28), -38)
+		var bulb := UI.MINT if not _beat else (UI.CORAL if i <= _lights - _beat else Color("584b72"))
 		draw_circle(light, 8, bulb, true, -1., true)
-		if not _beat or i <= 3 - _beat:
+		if not _beat or i <= _lights - _beat:
 			draw_circle(light + Vector2(-2, -3), 2.2, Color(UI.PAPER, .8), true, -1., true)

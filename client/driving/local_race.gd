@@ -9,6 +9,7 @@ const Chain := preload("res://client/driving/chain.gd")
 const EchoLaps := preload("res://client/driving/echo_laps.gd")
 const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Chaos := preload("res://client/driving/chaos.gd")
@@ -18,7 +19,7 @@ const Balance := preload("res://client/driving/balance.gd")
 const STEP := 1.0 / 60.0
 const INTRO := 360
 const COUNTDOWN := INTRO + 180 # Green flag tick, matching the room server.
-const LAP_SECONDS := 360
+const LAP_SECONDS := StartRules.LAP_SECONDS
 const FINISH_BUDGET_US := 8500 # About half a 60 Hz tick once controls are disabled.
 const NAMES := ["Mochi", "Bloop", "Pudding", "Fizz", "Juju", "Taffy", "Boba", "Miso", "Sprout"]
 
@@ -47,6 +48,8 @@ var _inputs: Array[Vector2] = []
 var _models: Array[Dictionary] = []
 var _path: PackedVector2Array
 var _frame_limit: int
+var _countdown_tick: int
+var _grace: int
 
 
 ## The loader and offline simulation must agree on each track’s grid.
@@ -79,7 +82,12 @@ func _init(
 	adaptive = catch_up and not Events.platform(event) and (rivals > 0 or human_count > 1)
 	laps = count
 	_path = track.path
-	_frame_limit = COUNTDOWN + int(Events.DURATIONS.get(event, laps * LAP_SECONDS)) * 60
+	var settings := StartRules.normalized(options.get("start_rules", {}))
+	StartRules.setup_clock(frame, settings, event)
+	_countdown_tick = COUNTDOWN - frame.countdown * 60
+	_frame_limit = COUNTDOWN + StartRules.seconds(settings, event, laps) * 60
+	_grace = 30 if event == "chained" and not frame.grace else frame.grace
+	var grid := StartRules.lineup(settings, human_count + rivals, human_count, options.get("previous_finish", []))
 	players.append(driver.duplicate())
 	for other in extra_drivers:
 		players.append(other.duplicate())
@@ -94,7 +102,7 @@ func _init(
 			"id": id, "name": names[i] if i < names.size() else NAMES[i], "car": model_id,
 			"paint": int(Data.cars[model_id].paint), "online": true,
 		})
-		if event == "wrong_way" and id % 2 == 0:
+		if event == "wrong_way" and grid.find(id - 1) % 2 == 1:
 			_pilots.append(Pilot.new(id, difficulty, _other, reverse_limits))
 		else:
 			_pilots.append(Pilot.new(id, difficulty, track, limits))
@@ -109,7 +117,7 @@ func _init(
 		p.car = Events.grid_model(event, p.car, p.id == 1)
 		if event == "haunted":
 			_echoes.append(EchoLaps.new())
-		var s := Events.spawn(track, event, p.id, players.size())
+		var s := Events.spawn(track, event, p.id, players.size(), grid.find(p.id - 1) + 1)
 		if mods & Rules.FUEL:
 			s.fuel = 100.0
 		s._mods = mods # Pilots select their first input before Drive.step runs.
@@ -120,7 +128,7 @@ func _init(
 		if p.id > human_count and not mods & Rules.MUSICAL_CARS:
 			model.speed = Data.cars[players[0].car].speed
 			model.accel = Data.cars[players[0].car].accel
-		s.worst = 1
+		s.worst = s.place
 		s._distance = 0.0
 		s._race_ticks = 0
 		s.comeback = 0
@@ -185,7 +193,7 @@ func _model(index: int) -> Dictionary:
 
 func skip_intro() -> void:
 	if frame.phase == "intro":
-		frame.tick = INTRO - 1
+		frame.tick = _countdown_tick - 1
 		_tick_clock()
 		frame.phase = "countdown"
 
@@ -195,7 +203,7 @@ func step(axes: Vector2, drift: bool) -> void:
 		return
 	if frame.tick < COUNTDOWN:
 		_tick_clock()
-		if frame.tick == INTRO:
+		if frame.tick == _countdown_tick:
 			frame.phase = "countdown"
 		elif frame.tick == COUNTDOWN:
 			frame.phase = "racing"
@@ -219,6 +227,13 @@ func _tick_clock() -> void:
 		frame.remaining_ms = -frame.time_ms
 	else:
 		frame.remaining_ms = roundi((_frame_limit - frame.tick) * 1000.0 / 60.0)
+
+
+func start_grace() -> void:
+	if _grace > 0:
+		_frame_limit = mini(_frame_limit, frame.tick + _grace * 60)
+		frame.remaining_ms = mini(frame.remaining_ms, _grace * 1000)
+		_grace = 0
 
 
 func _advance(axes: Vector2, drift: bool) -> void:
@@ -323,13 +338,15 @@ func _advance(axes: Vector2, drift: bool) -> void:
 			# Preserve sub-millisecond order even if both clocks display the same time.
 			s._finish_tick = frame.tick - COUNTDOWN - 1 + s._crossing
 			_finish(s, maxi(1, roundi(s._finish_tick * (1000.0 / 60.0))))
+			if event != "chained":
+				start_grace()
 		elif frame.tick >= _frame_limit and event not in RoadEvents.TIMED:
 			s.retired_tick = frame.tick
 			_finish(s, -1)
 		elif _swap and s.id == 1 and s.lap > lap:
 			s.swap_tick = frame.tick + 180
 	Events.resolve(self)
-	if mods & Rules.DEATH and (frame.tick - COUNTDOWN) % 1800 == 0:
+	if mods & Rules.DEATH and (frame.tick - COUNTDOWN) % (frame.interval * 60) == 0:
 		_eliminate()
 	var ranked := cars.duplicate()
 	ranked.sort_custom(_ahead)
@@ -400,5 +417,9 @@ static func _ahead(a: Dictionary, b: Dictionary) -> bool:
 			return a.finish_ms < b.finish_ms
 		return a.finish_ms > 0
 	if a.progress == b.progress:
+		if a.finish_ms == 0 and (a._gates == 0 or b._gates == 0):
+			if a._gates != b._gates:
+				return a._gates > b._gates
+			return a._start_place < b._start_place
 		return a.id < b.id
 	return a.progress > b.progress

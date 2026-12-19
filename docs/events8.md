@@ -25,7 +25,8 @@ co-driver, or **Chained Together** with a car each. Add bots for extra traffic.
 
 ![Two linked cars jump the gap over Tidepool Bay. The pull meter falls as the cars get closer together.](media/event-chained-v08.jpg)
 
-Starting neighbors form pairs. The last three form one chain on odd grids.
+Neighbors in the roster form pairs. The last three form one chain on odd
+grids. [Swapping starts](presets.md#grid-and-timers) keeps the same partners.
 Under eight meters the links hang loose. Beyond that they pull both cars,
 even while airborne. A heavier partner can drag you wide on the outside of
 a turn. The percentage in the HUD shows how hard the chain is pulling.
@@ -104,13 +105,14 @@ seconds. A hard bump can steal the crown. After a transfer the new holder
 gets 1.25 seconds of protection. Stalling for three seconds gives the crown
 to the leading active driver.
 
-The clock stops at 90 seconds or the first finish. Longest moving reign wins.
+The clock stops at the first finish or when time runs out. The default
+is 90 seconds. Longest moving reign wins.
 
 ## Truck Convoy
 
 ![The cargo truck, a raider with a red cross and an escort with a mint cross race together.](media/event-convoy-v08.jpg)
 
-The first car becomes a Truk Oleng with 100 cargo health. The rest alternate
+The first car in the roster becomes a Truk Oleng with 100 cargo health. The rest alternate
 between raiders with red crosses and escorts with mint crosses. At two cars,
 it's truck against raider. Add a third car for the first escort.
 
@@ -133,7 +135,7 @@ target off the road within four seconds. Hitting a car already on the grass
 doesn't count. A successful claim gives one point and another assignment,
 which can be the same rival when only two cars are playing.
 
-Most claims wins after 90 seconds or the first finish. In online split
+Most claims wins at the first finish or the deadline (90 seconds by default). In online split
 screen, check the reticle in your own tile. Each tile shows that driver's
 target or trap. Friends on the same couch can see each other’s tiles.
 When you finish and switch to watching a rival, their mission stays hidden.

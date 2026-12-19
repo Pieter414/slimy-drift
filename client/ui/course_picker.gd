@@ -65,7 +65,7 @@ func _ready() -> void:
 	add_child(UI.labeled("Laps", _lap_row))
 
 
-func display(id: String, laps: int, editable := true, minimum := 1, event := "") -> void:
+func display(id: String, laps: int, editable := true, minimum := 1, event := "", settings := {}) -> void:
 	_minimum = minimum
 	_lap_row.get_parent().visible = not Events.platform(event)
 	_track = id
@@ -77,15 +77,20 @@ func display(id: String, laps: int, editable := true, minimum := 1, event := "")
 	_caption.text = "%s  ·  %.2f km  ·  %s" % [
 		Data.ROUTES.get(id, "Workshop"), route.distance * 0.001, Data.jump_count(route),
 	]
+	var duration: int = settings.get("duration", Events.DURATIONS.get(event, 0))
 	if event == "arena":
-		_caption.text = "Shrinking arena  ·  Survive for %d s" % Events.DURATIONS.arena
+		_caption.text = "Shrinking arena  ·  Survive for %d s" % duration
 	elif event == "seek":
 		var hide_time := Events.HIDE / 60
-		_caption.text = "Giant playground  ·  %d s to hide, %d s to seek" % [hide_time, Events.DURATIONS.seek - hide_time]
+		_caption.text = "Giant playground  ·  %d s to hide, %d s to seek" % [hide_time, duration - hide_time]
 	elif event == "tandem":
-		_caption.text = "Tandem  ·  Finish or score for %d s" % Events.DURATIONS.tandem
+		_caption.text = "Tandem  ·  Finish or score for %d s" % duration
 	elif event == "infection":
-		_caption.text = "Infection  ·  Finish or survive %d s" % Events.DURATIONS.infection
+		_caption.text = "Infection  ·  Finish or survive %d s" % duration
+	elif event in Events.DURATIONS:
+		_caption.text = "First finish or %d s" % duration
+	elif settings.has("limit"):
+		_caption.text = "%d s for all laps  ·  %.2f km" % [settings.limit, route.distance * 0.001]
 	_preview.texture = Data.preview(id)
 	_lap_row.get_node("Previous").disabled = not editable
 	_lap_row.get_node("Next").disabled = not editable

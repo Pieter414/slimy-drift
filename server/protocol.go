@@ -53,6 +53,7 @@ type command struct {
 	Rounds      *int          `json:"rounds"`
 	Mods        *int          `json:"mods"`
 	Swap        *bool         `json:"swap"`
+	Start       startProposal `json:"start_rules,omitzero"`
 	Playlist    []string      `json:"playlist"`
 	Knockout    bool          `json:"knockout"`
 	Schedule    []string      `json:"schedule"`
@@ -183,7 +184,7 @@ func decode(data []byte) (command, string) {
 		!cmd.Card.valid() ||
 		(!preset && cmd.Type != "settings" && cmd.Type != "ready" && (cmd.Laps != 0 || (!editing && cmd.Type != "vote" && cmd.Track != ""))) ||
 		(!preset && cmd.Type != "rules" && (cmd.Mode != "" || cmd.Adaptive != nil)) ||
-		(!preset && cmd.Type != "options" && (cmd.Event != "" || cmd.Knockout || cmd.Playlist != nil || cmd.Schedule != nil || cmd.Bots != nil || cmd.Level != nil || cmd.Rounds != nil || cmd.Mods != nil || cmd.Swap != nil)) ||
+		(!preset && cmd.Type != "options" && (cmd.Start.StartRules != nil || cmd.Event != "" || cmd.Knockout || cmd.Playlist != nil || cmd.Schedule != nil || cmd.Bots != nil || cmd.Level != nil || cmd.Rounds != nil || cmd.Mods != nil || cmd.Swap != nil)) ||
 		(!editing && cmd.Type != "direct" && cmd.Type != "judge" && cmd.Type != "react" && cmd.Type != "call" && cmd.Cue != "") ||
 		(cmd.Type != "voice" && (cmd.Channel != nil || cmd.Mutes != 0)) ||
 		(cmd.Type != "crew" && cmd.Assignments != nil) ||

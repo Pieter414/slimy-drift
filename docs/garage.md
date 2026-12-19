@@ -298,8 +298,9 @@ Cars. In online rooms each car starts with its own settings. Time trials
 keep the base tuning.
 
 For a change, try [Musical Cars](play.md#set-up-the-grid) with two or
-more cars and several laps. Each lap you inherit the next model on the
-starting grid and keep your paint, style and crew.
+more cars and several laps. Each lap you inherit the next model in the
+roster and keep your paint, style and crew. [Swapping starting
+positions](presets.md#grid-and-timers) keeps the same rotation.
 
 [See the v0.8 speed rankings with Koenigseggn't on top](media/garage-browse-v08.jpg).
 

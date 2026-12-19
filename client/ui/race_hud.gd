@@ -7,6 +7,7 @@ const Drive := preload("res://client/driving/drive_model.gd")
 const Balance := preload("res://client/driving/balance.gd")
 const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 const Events := preload("res://client/driving/events.gd")
 const Crew := preload("res://client/game/crew.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
@@ -536,7 +537,7 @@ func _draw() -> void:
 		return
 	elif driver.finish_ms > 0:
 		_text("FINISHED!", center, 43, UI.HONEY, 9)
-		var message := "Waiting for drivers   %ds" % ceili(frame.remaining_ms / 1000.0)
+		var message := "Waiting for drivers   " + StartRules.clock(ceili(frame.remaining_ms / 1000.0))
 		if frame.get("resolving", false):
 			message = "Rivals are finishing…"
 		_text(message, center + Vector2(0, 48), 23, LIGHT, 6)
@@ -576,19 +577,24 @@ func _draw_race_info() -> void:
 		var timed := event_id in Events.DURATIONS
 		var value := "%d/%d" % [driver.lap, _laps]
 		if timed:
-			value = "%ds" % maxi(0, ceili(frame.remaining_ms / 1000.0)) if frame.phase == "racing" else "–"
+			value = StartRules.clock(ceili(frame.remaining_ms / 1000.0)) if frame.phase == "racing" else "–"
 		_text("LEFT" if timed else "LAP", lap - Vector2(0, 16), 15, UI.MINT)
 		_text(value, lap + Vector2(0, 10), 24)
 	var time_ms := int(driver.finish_ms) if driver.finish_ms > 0 else maxi(0, int(frame.time_ms))
 	var middle := _clock.get_center()
-	_text("FREE DRIVE" if practice else Data.format_time(time_ms), middle - Vector2(0, 14), 23 if _compact else 25)
+	var clock := "FREE DRIVE" if practice else Data.format_time(time_ms)
+	var deadline: bool = driver.finish_ms == 0 and StartRules.show_deadline(frame)
+	if deadline:
+		clock = StartRules.clock(ceili(frame.remaining_ms / 1000.)) + " left"
+	var urgent: bool = deadline and frame.remaining_ms < 30000
+	_text(clock, middle - Vector2(0, 14), 23 if _compact else 25, UI.HONEY if urgent else LIGHT)
 	if frame.has("drill"):
 		var best := int(frame.drill.best_ms)
 		_text("Best  " + Data.format_time(best) if best else "Corner practice", middle + Vector2(0, 15), 15, UI.MINT)
 	elif Events.platform(event_id):
 		_text("Hide and Seek" if event_id == "seek" else "Survival", middle + Vector2(0, 15), 15, UI.MINT)
 	elif not blind():
-		_draw_gate()
+		_draw_gate(deadline)
 	else:
 		_text("Listen to crew", middle + Vector2(0, 15), 15, UI.HONEY)
 
@@ -681,14 +687,14 @@ func _draw_rule_status() -> void:
 			_text(lines[index], box.get_center() + offset, px, LIGHT if index else tint)
 
 
-func _draw_gate() -> void:
+func _draw_gate(deadline: bool) -> void:
 	var status := "Start line"
 	var tint := UI.MINT
 	if driver.finish_ms > 0:
 		status = "Finished"
 	elif practice:
 		status = ("Next ring" if driver.gate else "Start line") + "   ·   %d m" % distance
-	elif event_id not in Events.DURATIONS and frame.phase == "racing" and frame.remaining_ms < 30000:
+	elif not deadline and event_id not in Events.DURATIONS and frame.phase == "racing" and frame.remaining_ms < 30000:
 		status = "Finish in %ds" % ceili(frame.remaining_ms / 1000.0)
 		tint = UI.HONEY
 	elif frame.phase == "racing" and (driver.gate != 0 or driver.progress > 0.0):
@@ -781,7 +787,7 @@ func _draw_conditions() -> void:
 		items.append("Fuel %d%%" % fuel)
 	if mods & Rules.DEATH and frame.cars.size() > 1 and frame.phase == "racing":
 		if not frame.cars.any(func(s): return s.finish_ms > 0):
-			var left := 30 - maxi(0, int(frame.time_ms)) / 1000 % 30
+			var left := StartRules.elimination_left(frame)
 			items.append("KO %ds" % left)
 			if left <= 5:
 				color = UI.HONEY

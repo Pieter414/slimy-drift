@@ -226,6 +226,18 @@ func _test_options() -> void:
 		{"type": "vote", "track": "random"}, {"type": "tally", "revision": 0},
 		{"type": "restart", "revision": 0},
 	], "Validated race options, vote and championship commands")
+	client.sent.clear()
+	errors.clear()
+	var with_grid := draft.merged({"start_rules": {"order": "humans_last", "countdown": 1}})
+	client.set_options(with_grid)
+	_check(client.sent.is_empty() and errors == [Protocol.StartRules.UNSUPPORTED], "explain older room servers")
+	room.start_rules = {}
+	client._receive(room.duplicate(true))
+	client.set_options(with_grid)
+	client.set_options(draft)
+	_check(client.sent.size() == 2 and client.sent[0].start_rules == with_grid.start_rules
+		and client.sent[1].start_rules == {}, "custom and explicit reset on updated servers")
+	_check(not Protocol.valid_room(room.merged({"start_rules": {"limit": 9999}}, true), 1), "invalid clock in room")
 	room.merge(draft, true)
 	room.round = 2
 	room.played = ["tide"]

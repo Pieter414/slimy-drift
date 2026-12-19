@@ -185,8 +185,11 @@ func _filter() -> void:
 		var laps := "%d %s" % [entry.laps, "lap" if entry.laps == 1 else "laps"]
 		if Events.platform(entry.get("event", "")):
 			laps = "Timed"
-		var tags := "%s   ·   %s   ·   %d CPU   ·   %s" % [
-			Crew.mode_name(entry.mode), laps, entry.bots, Rules.DAMAGE_LEVELS[Rules.damage_level(int(entry.mods))]]
+		var tags := "%s   ·   %s   ·   %d CPU" % [Crew.mode_name(entry.mode), laps, entry.bots]
+		var settings := Protocol.StartRules.for_setup(entry, entry.get("start_rules", {}))
+		if settings:
+			tags += "   ·   " + "   ·   ".join(Protocol.StartRules.summary(settings))
+		tags += "   ·   " + Rules.DAMAGE_LEVELS[Rules.damage_level(int(entry.mods))]
 		if entry.adaptive:
 			tags += "   ·   Adaptive"
 		var summary := UI.label(tags, 16, false, UI.SUBTLE)

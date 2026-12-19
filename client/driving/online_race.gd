@@ -13,6 +13,7 @@ const Session := preload("res://client/network/game_session.gd")
 const SnapshotWindow := preload("res://client/network/snapshot_window.gd")
 const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 const STEP := 1.0 / 60.0
 const GREEN := 540
 const SEND_TICKS := 3
@@ -89,6 +90,7 @@ func _init(session: Session) -> void:
 	if session.phase == "practice":
 		mods &= Rules.REVERSE
 		event = ""
+	StartRules.setup_clock(frame, {} if session.phase == "practice" else session.options.get("start_rules", {}), event)
 	track = Events.route(session.track_id, event, mods)
 	if Events.two_way(event, mods):
 		_other = Events.route(session.track_id, event, mods, true)
@@ -262,9 +264,14 @@ func _receive(message: Dictionary) -> void:
 	if not _last_frame.is_empty() and tick < frame.tick:
 		return
 	var overrun: bool = tick > frame.tick and _playhead > frame.tick
-	_sample_arrival(tick, message.phase)
+	# Protocol 8 keeps the same nine-second start sequence. Divide it
+	# between the flyover and lights locally without changing the green tick.
+	var phase: String = message.phase
+	if phase in ["intro", "countdown"]:
+		phase = "intro" if message.time_ms < -frame.countdown * 1000 else "countdown"
+	_sample_arrival(tick, phase)
 	var restart: bool = (
-		_last_frame.is_empty() or message.phase != frame.phase
+		_last_frame.is_empty() or phase != frame.phase
 		or tick - frame.tick > MAX_PENDING
 	)
 	if restart:
@@ -289,7 +296,7 @@ func _receive(message: Dictionary) -> void:
 	if restart or frame.tick != tick:
 		_age = 0
 	frame.director = message.get("director", {})
-	frame.phase = message.phase
+	frame.phase = phase
 	frame.tick = tick
 	frame.acks = message.acks
 	# Free drive wraps its clock without ending the session or rewinding ticks.
@@ -350,7 +357,7 @@ func _update_timer() -> void:
 	var elapsed := mini(_age, PREDICT_TICKS) * STEP * 1000.0
 	var time := int(_last_frame.time_ms + elapsed)
 	if frame.phase == "intro":
-		time = mini(-3001, time)
+		time = mini(-frame.countdown * 1000 - 1, time)
 	elif frame.phase == "countdown":
 		time = mini(-1, time)
 	frame.time_ms = maxi(frame.time_ms, time)

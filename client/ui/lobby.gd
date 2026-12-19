@@ -11,6 +11,7 @@ const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Board := preload("res://client/ui/finish_board.gd")
 const Crew := preload("res://client/game/crew.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 const ConnectionMeter := preload("res://client/ui/connection.gd")
 const SocialHub := preload("res://client/ui/social_hub.gd")
 const SocialClient := preload("res://client/network/club_client.gd")
@@ -502,10 +503,11 @@ func _edit_rules() -> void:
 	var editor := Picker.new()
 	editor.guided = Crew.guided(GameSession.mode)
 	editor.mode = GameSession.mode
-	editor.set_grid(Crew.cars(GameSession.players).size(), GameSession.players.size())
+	editor.set_grid(Crew.cars(GameSession.players).size(), GameSession.players.size(), 0, GameSession.cars())
 	_open_page(editor, _rules)
 	editor.saved.connect(_save_rules)
-	editor.open(GameSession.options, GameSession.mode in ["pairs", "trios"], GameSession.is_host(), true)
+	editor.open(GameSession.options, GameSession.mode in ["pairs", "trios"], GameSession.is_host(), true,
+		GameSession.supports_start_rules)
 
 
 func _save_rules(options: Dictionary) -> void:
@@ -618,7 +620,7 @@ func _refresh_page() -> void:
 			_dismiss_page()
 			_notice("Room updated. Check the new rules.")
 		elif _page is Picker:
-			_page.set_grid(Crew.cars(GameSession.players).size(), GameSession.players.size())
+			_page.set_grid(Crew.cars(GameSession.players).size(), GameSession.players.size(), 0, GameSession.cars())
 	elif _page is Cup and GameSession.cup.rounds == 1:
 		_dismiss_page()
 	else:
@@ -811,6 +813,7 @@ func _manage_room() -> void:
 
 func _preset_grid() -> Dictionary:
 	return {"scope": "room", "mode": GameSession.mode, "seats": GameSession.players.size(),
+		"supports_start_rules": GameSession.supports_start_rules,
 		"current_track": GameSession.track_id,
 		"host": GameSession.is_host(), "split": _party != null and not _party.guests.is_empty()}
 
@@ -1024,7 +1027,7 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	elif shared and players.size() > 1:
 		%Count.text += "   ·   " + ("Co-op" if car_count == 1 else "%d cars" % car_count)
 	_course.display(GameSession.track_id, GameSession.laps, host and editable,
-		Rules.minimum_laps(GameSession.options), GameSession.options.get("event", ""))
+		Rules.minimum_laps(GameSession.options), GameSession.options.get("event", ""), GameSession.options.get("start_rules", {}))
 	_course.browse.disabled = not editable
 	%CourseHeader.text = "Host setup" if host else "Race info"
 	_host_controls.visible = host
@@ -1037,6 +1040,7 @@ func _refresh_setup(reconnecting: bool, car_count: int) -> void:
 	_event.tooltip_text = Events.tip(event_id)
 	_event.disabled = not editable
 	var modifiers := Rules.names(GameSession.options.mods)
+	modifiers.append_array(StartRules.summary(GameSession.options.get("start_rules", {})))
 	if shared and GameSession.options.swap:
 		modifiers.append("Hot Swap")
 	_rules.text = "Race rules" if modifiers.is_empty() else "Race rules  ·  %d" % modifiers.size()

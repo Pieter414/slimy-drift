@@ -3,6 +3,7 @@ extends SceneTree
 const Social := preload("res://client/network/social.gd")
 const QR := preload("res://client/ui/invite_qr.gd")
 const Session := preload("res://client/network/game_session.gd")
+const Online := preload("res://client/driving/online_race.gd")
 const FILE := "user://__slimmy_test_presets.json"
 const CODE := "ABCDEF"
 
@@ -58,13 +59,14 @@ func _run() -> void:
 	setup.track = "port"
 	setup.laps = 2
 	setup.event = "wrong_way"
+	setup.start_rules = {"order": "custom", "slots": "10", "limit": 75, "countdown": 5}
 	setup.token = "EXCLUDED"
 	setup.listed = false
 	if not Social.save_slot(1, setup, FILE):
 		return _fail("save")
 	var slot: Dictionary = Social.load_slots(FILE)[1]
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
-	if slot.has("token") or slot.has("listed") or slot.get("track") != "port":
+	if slot.has("token") or slot.has("listed") or slot.get("track") != "port" or slot.get("start_rules") != setup.start_rules:
 		return _fail("private preset data")
 	guest.set_ready(true)
 	if not await _until("guest ready", func(): return host.players[1].ready):
@@ -72,8 +74,8 @@ func _run() -> void:
 	host.use_preset(slot)
 	if not await _until("preset", func(): return guest.track_id == "port" and guest.laps == 2 and not guest.players[1].ready and guest.options.event == "wrong_way"):
 		return
-	if not guest.listed:
-		return _fail("loading a preset changed visibility")
+	if not guest.listed or not guest.supports_start_rules or guest.options.get("start_rules") != setup.start_rules:
+		return _fail("preset visibility or grid")
 	host.set_listing(false)
 	if not await _until("private again", func(): return not guest.listed):
 		return
@@ -88,8 +90,18 @@ func _run() -> void:
 	if not await _until("ready", func(): return host.players.all(func(p): return p.ready)):
 		return
 	host.start_race()
+	if not await _until("grid snapshot", func(): return not guest.snapshot.is_empty()):
+		return
+	var view := Online.new(guest)
+	if not await _until("five lights", func(): return view.frame.phase == "countdown"):
+		return
+	if (guest.phase != "intro" or view.frame.time_ms < -5000 or view.frame.time_ms >= -3000
+		or view.frame.cars[0].place != 2 or not view.frame.cars[0].opposite or view.frame.cars[1].place != 1):
+		return _fail("configured lights and opposing positions")
 	if not await _until("start", func(): return host.phase == "racing" and guest.phase == "racing"):
 		return
+	if view.frame.phase != "racing" or view.frame.time_ms + view.frame.remaining_ms != 75000:
+		return _fail("shared green flag and race limit")
 	guest.reaction_received.connect(func(id, cue): reactions.append([id, cue]))
 	host.react("nice")
 	host._send({"type": "react", "cue": "foul"})

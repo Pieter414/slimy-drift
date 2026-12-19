@@ -16,6 +16,7 @@ var _reverse := false
 var _locked := ""
 var _laps := 1
 var _event := ""
+var _duration := 0
 var _cards := {}
 var _song := ""
 var _art := Postcard.new()
@@ -34,6 +35,7 @@ func open(id: String, laps: int, options: Dictionary, can_pick := true, vote := 
 	_plan = plan
 	_laps = laps
 	_event = options.get("event", "")
+	_duration = options.get("start_rules", {}).get("duration", Events.DURATIONS.get(_event, 0))
 	_reverse = bool(int(options.get("mods", 0)) & Rules.REVERSE)
 	if vote:
 		_locked = "Voting changes the circuit only."
@@ -191,7 +193,7 @@ func _update_record() -> void:
 	if _song:
 		_record.text = "Playing   ·   " + Sound.track_title(_song)
 	elif Events.platform(_event):
-		_record.text = Events.title(_event) + "   ·   " + str(Events.DURATIONS[_event]) + " s"
+		_record.text = Events.title(_event) + "   ·   %d s" % _duration
 	elif _reverse:
 		_record.text = "Reverse Circuit   ·   No lap records"
 	else:

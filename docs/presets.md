@@ -48,6 +48,43 @@ The original slots are still managed in **Invite** and **Plan GP**.
 GP plans carry the route, events and tournament format. The preview supplies
 basic rules and three Quick bots so you can adjust them in setup.
 
+## Grid and timers
+
+Open the rules button between **Presets** and **Plan GP** in Solo or Local
+play, or **Race rules** in a room. Select **Grid & timers**. Add a rival
+if you want to change the starting order.
+
+- **Humans first** is the default. **Humans last** puts bots in front.
+- Select two positions to swap the cars. **Shuffle once** picks a fixed
+  order you can edit. **Random each race** makes a fresh draw at each start.
+- In a Grand Prix, **Reverse last finish** starts humans first in round one.
+  After that, the last car in the previous results starts first.
+
+Each crew takes one position. A custom grid remembers positions in the
+roster: human cars first, then bots. If a preset saved with four cars
+starts with three, it skips the missing fourth car. Extra cars start at
+the back. Swapping cars keeps the same teammates, controls and event roles.
+In Wrong Way, cars in even starting positions face the other direction.
+
+Use the arrows for common times or select a time and enter whole seconds.
+The editor shows the clocks that apply to the selected events and modifiers.
+Applying a new setup clears timers that no longer apply to any round.
+
+| Clock | What it changes |
+| --- | --- |
+| Race time limit | Set 30–1,800 seconds for **all laps combined**. The default is six minutes per lap. |
+| Timed events | Set 30–1,800 seconds for Last Car Standing, Hide and Seek, Infection, Tandem Drift, King of the Hill and Bounty Hunter. Hide and Seek includes the 20-second head start. |
+| After first finish | Set a cap of 5–120 seconds for remaining drivers, or choose **Full clock** to keep the original deadline. By default online races allow 30 seconds and offline races keep the full clock. Chained Together allows 30 seconds after the first complete chain in either mode. |
+| Sudden Death | With the modifier on, eliminate the last active car every 5–120 seconds. The default is 30. |
+| Countdown | Choose 1, 3 or 5 seconds of starting lights. The flyover and lights together take nine seconds. Offline, **Skip** goes straight to the lights. |
+
+Select **Apply rules**, then **Presets → Save setup** to reuse or share
+the result. **Reset grid & timers** restores the defaults without clearing
+modifiers. Custom starts and timers are excluded from personal bests and
+time-trial ghosts. Drills, Workshop test laps and replay challenges use
+their own clocks. Older servers need an update before a host can apply
+custom grids or timers.
+
 ## Share a race
 
 Choose **Share → Copy code** and send the whole `SR1.` code to a friend.

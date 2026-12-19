@@ -81,13 +81,14 @@ func blockedOptions(event, mode string) int {
 }
 
 type Options struct {
-	Knockout bool   `json:"knockout,omitempty"`
-	Event    string `json:"event,omitempty"`
-	Bots     int    `json:"bots"`
-	Level    int    `json:"level"`
-	Rounds   int    `json:"rounds"`
-	Mods     int    `json:"mods"`
-	Swap     bool   `json:"swap"`
+	StartRules StartRules `json:"start_rules"`
+	Knockout   bool       `json:"knockout,omitempty"`
+	Event      string     `json:"event,omitempty"`
+	Bots       int        `json:"bots"`
+	Level      int        `json:"level"`
+	Rounds     int        `json:"rounds"`
+	Mods       int        `json:"mods"`
+	Swap       bool       `json:"swap"`
 }
 
 // A lap-changing rule must survive at least the first finish line.
@@ -118,6 +119,7 @@ type championship struct {
 	round      int
 	played     []string
 	scores     map[int]standing
+	lastPlace  map[int]int
 }
 
 func (c *championship) table() []standing {
@@ -144,11 +146,13 @@ func (r *room) scoreRound() {
 	if r.cup.scores == nil {
 		r.cup.scores = make(map[int]standing)
 	}
+	r.cup.lastPlace = make(map[int]int)
 	for _, d := range r.race.cars {
 		if d == nil {
 			continue
 		}
 		place := r.race.place(d)
+		r.cup.lastPlace[d.seat.id] = place
 		// One finish per vehicle. Personal points still go to every crew member.
 		if len(r.playlist) == 0 && r.race.event == teams && d.Job >= 1 && d.Job <= 2 && d.finishMS > 0 {
 			r.cup.teamScores[d.Job-1] += finishPoints[place-1]
@@ -379,6 +383,14 @@ func randomGrid() []string {
 // Validate the whole proposal before changing any roster, vote or cup data.
 func (r *room) parseOptions(cmd command, mode string) (Options, string) {
 	next := Options{Knockout: cmd.Knockout, Event: cmd.Event, Bots: *cmd.Bots, Rounds: *cmd.Rounds, Mods: *cmd.Mods, Swap: *cmd.Swap}
+	if cmd.Start.StartRules != nil {
+		next.StartRules = *cmd.Start.StartRules
+		if !next.StartRules.valid() {
+			return Options{}, "invalid_options"
+		}
+	} else if cmd.Type == "options" {
+		next.StartRules = r.options.StartRules
+	}
 	next.Level = r.options.Level
 	if cmd.Level != nil {
 		next.Level = *cmd.Level

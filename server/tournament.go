@@ -75,6 +75,7 @@ type bracket struct {
 }
 
 func (c *championship) release(id int) {
+	delete(c.lastPlace, id)
 	delete(c.scores, id)
 	delete(c.condition, id)
 	for i, seed := range c.bracket.Semis {

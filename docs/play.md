@@ -236,8 +236,8 @@ solo settings.
 
 - **Personal bests** use the circuit and lap count. Time trials, fixed
   races against bots and adaptive races each have their own times.
-  Other events, non-cosmetic damage, modifiers, drills, local play and ghost challenges leave
-  these records alone.
+  Other events, custom grids or timers, non-cosmetic damage, modifiers,
+  drills, local play and ghost challenges leave these records alone.
 - **Best-time ghost** in **Settings → Driving** shows your fastest time
   trial when you race alone on the same layout. Older handling versions
   keep separate records. To chase someone else's run,
@@ -274,8 +274,9 @@ the host picks the next race.
 | :---: | :---: |
 | [![The first passenger waits at ring one](media/guide-kiri-v08.png)](media/guide-kiri-v08.png) | [![A marked lane turns into a trap on lap two](media/guide-sabotage-v08.png)](media/guide-sabotage-v08.png) |
 
-All 22 events are listed below. Follow the linked titles for
-event-specific HUDs, win conditions and driving tips.
+All 22 events are listed below with their default times. Change the
+deadlines in [Grid & timers](presets.md#grid-and-timers). Follow the
+linked titles for event-specific HUDs, win conditions and driving tips.
 
 | Event | How to win |
 | --- | --- |
@@ -291,7 +292,7 @@ event-specific HUDs, win conditions and driving tips.
 | The Floor Is Lava | Build a lead before the lava starts moving at 16 seconds. Recovering behind it can end your race. |
 | Hide and Seek | Hide among the giant drums in a tiny car. The seeker waits 20 seconds and then has 90 seconds to tag everyone. Use separate screens or solo. |
 | Team Racing | Mint and Cherry score by finishing position. Every car contributes, including in a Grand Prix. |
-| [Chained Together](events8.md#chained-together) | Elastic links join neighboring cars. Ease off over jumps and get the whole chain across the line first. |
+| [Chained Together](events8.md#chained-together) | Elastic links join neighbors in the roster. Ease off over jumps and get the whole chain across the line first. |
 | [Kiri Bang!](events8.md#kiri-bang) | Slow to 32 km/h or less at rings 1, 3, 5 and 7 to pick up or drop off passengers. Finish with the most paid fares. |
 | [Haunted Lap](events8.md#haunted-lap) | Race against solid copies of earlier laps. Choose at least two laps and watch your old braking line. |
 | [Road Sabotage](events8.md#road-sabotage) | Honk to mark one side of your next ring. A sideways trap appears there next lap. Avoid your own and finish first. |
@@ -550,6 +551,9 @@ requires everyone to press **Ready** again.
 - **Bots** adds up to nine cars in free grid slots. The limit is ten cars,
   including human crews. A friend can take a seat even when bots fill the
   grid. Use **Style** to choose **Chill**, **Quick** or **Wild**.
+- **[Grid & timers](presets.md#grid-and-timers)** lets you swap starting
+  positions, shuffle the grid, reverse the previous GP finish or set the
+  clocks. Moving a car keeps its crew, event role and partners together.
 - **Adaptive** starts on. Drivers who fall far behind gain grip, steering
   and top speed. A runaway leader loses a little of each. Close races and
   one-car practice runs keep their usual handling.
@@ -583,19 +587,19 @@ their pictures a few frames apart. **Fog of War** adds permanent fog. [See the w
 | Bumper Cars | Hard collisions deliver triple the normal shove. |
 | Tiny Trouble | Smaller cars with matching collision shapes. |
 | Random Garage | Everyone draws a car on the grid. Lobby choices return after the race. |
-| Sudden Death | Every 30 seconds the last active car drops out. The sole survivor wins. If a car crosses the finish first, eliminations stop. |
+| Sudden Death | The last active car drops out every 30 seconds by default. Change the interval in [Grid & timers](presets.md#grid-and-timers). The sole survivor wins. If a car crosses the finish first, eliminations stop. |
 | Reverse Circuit | Race the other direction on a route with rebuilt jumps and checkpoint order. |
 | Unstable Weather | Conditions change every 15 seconds and blend over five. Rain and snow cost grip, fog cuts visibility and gusts push cars sideways. |
 
 | Risk | What to expect |
 | --- | --- |
 | No Brakes | Coast to slow down. The handbrake is disabled. You can still reverse from a stop. Split controls exclude this rule so each person keeps a job. |
-| Shared Fate | A springy tether links neighboring cars on the grid. With an odd grid, the last three form a chain. |
+| Shared Fate | A springy tether links neighbors in the roster. With an odd number of cars, the last three form a chain. |
 | Growing Cars | Land a hard hit to grow 10%, up to 50% bigger. Combine with Tiny Trouble to start small. |
 | Random Steering | Watch the countdown. Everyone’s left and right swap for three seconds in each 18-second stretch. |
 | Explosive Horn | Honk to push rivals within 14 m. The pulse recharges every five seconds per car, even in a crew. |
 | Blind Driver | In an online crew, the driver assigned Left loses their road view. Teammates call the turns. |
-| Musical Cars | Each new lap gives you the next car from the starting grid. Keep your paint, style and crew. |
+| Musical Cars | Each new lap gives you the next car in the roster. Keep your paint, style and crew. |
 | One Wheel Missing | A rear wheel comes off. Expect less rear grip and a pull to the right under power. |
 
 | Chaos | What to expect |
@@ -1047,9 +1051,10 @@ rounds choose the circuit alone.
 These are the standard Circuit rules. [Other events](#choose-an-event)
 can use different objectives, timers or arenas.
 
-- A six-second drone tour shows the circuit before the three-second
-  countdown. Press **Skip**, Enter, Space or gamepad A offline. In a room
-  everyone sees the tour on the same clock.
+- By default a six-second drone tour leads into a three-second countdown.
+  Choosing one or five seconds of lights adjusts the tour so the total
+  stays at nine seconds. Press **Skip**, Enter, Space or gamepad A to go
+  straight to the lights offline. In a room everyone starts together.
 - Collect the seven **lit rings** in order and cross the lap line. The map
   shows the next gate, jump gaps and colored cars. Read the
   [dashboard](#read-the-dashboard) for names and the live running order.
@@ -1091,8 +1096,10 @@ can use different objectives, timers or arenas.
   running. There is no added time penalty.
 - **First across the final line wins.** Sub-millisecond crossings settle
   close finishes even if the displayed times match. Bumps and drift points
-  are for bragging rights. The race budget is six minutes per lap. Online,
-  the first finisher leaves at most 30 seconds for everyone else.
+  are for bragging rights. The default budget is six minutes per lap. Online,
+  the first finisher normally leaves at most 30 seconds for everyone else.
+  Change these times or the starting order in
+  [Race rules → Grid & timers](presets.md#grid-and-timers).
 - After finishing in solo or online, watch any active car with the on-screen
   arrows, left and right keys, D-pad or **LB / RB**. The camera switches
   when the current driver finishes. In solo, **Fast finish**, Space or
@@ -1107,9 +1114,9 @@ the lobby. Online, everyone loads before the host starts the race.
 
 ![Race view with position and timing on the left, a center mirror, standings, minimap and speedometer](media/hud-v09.jpg)
 
-- **Top left** shows position, lap and time. In a timed event, check **Left**
-  for the countdown. The distance under the clock points to your next ring.
-  Each lap has eight ticks, seven rings plus the line.
+- **Top left** shows position, lap and time. Check **Left** in timed events
+  or when a custom race limit counts down. The distance under the clock
+  points to your next ring. Each lap has eight ticks, seven rings plus the line.
 - **Top center** shows the rear-view mirror in single-view races. Look
   nearby for event warnings, teammate calls and control changes.
 - **Right side** shows your [connection](#connection-and-recovery) online
