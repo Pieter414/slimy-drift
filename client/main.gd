@@ -231,14 +231,7 @@ func _load_replay(tape: Tape, driver_id := 0) -> void:
 	_replay = tape
 	_challenge = driver_id
 	if driver_id:
-		var options: Dictionary = $Menu.race_config()
-		options.merge({
-			"track": tape.track.id, "mods": tape.mods, "bots": 0, "rounds": 1,
-			"swap": false, "laps": tape.laps, "adaptive": false,
-			"event": "", "playlist": [], "knockout": false, "drill": "",
-			"devices": [], "shared": false, "schedule": [],
-		}, true)
-		_series = Series.new(options)
+		_series = Series.new($Menu.single_car_config(tape.track.id, tape.laps, tape.mods))
 	_begin(false)
 
 
@@ -253,15 +246,8 @@ func _edit_track() -> void:
 		UI.focus($Menu.find_child("Workshop", true, false) if $Menu._page == "studio" else $Menu.find_child("Solo", true, false))
 	)
 	_workshop.trial.connect(func(id: String):
-		var config: Dictionary = $Menu.race_config()
-		# A validation lap always has one driver, even after local play.
-		config.drivers.resize(1)
-		config.merge({
-			"track": id, "mods": 0, "bots": 0, "rounds": 1,
-			"schedule": [], "swap": false, "laps": 1, "adaptive": false,
-			"trial": true, "event": "", "playlist": [], "knockout": false,
-			"shared": false, "devices": [], "drill": "",
-		}, true)
+		var config: Dictionary = $Menu.single_car_config(id, 1)
+		config.trial = true
 		_series = Series.new(config)
 		_workshop.hide()
 		_begin(false)

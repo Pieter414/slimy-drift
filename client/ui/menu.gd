@@ -15,6 +15,7 @@ const Brief := preload("res://client/ui/race_brief.gd")
 const Gallery := preload("res://client/ui/circuit_gallery.gd")
 const PresetLibrary := preload("res://client/ui/presets/preset_library.gd")
 const Quick := preload("res://client/game/quick_race.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 const CupPlan := preload("res://client/game/cup_plan.gd")
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
@@ -351,6 +352,7 @@ func _solo(local := false) -> void:
 			_local_options.mods &= ~Events.blocked(id, _seats.shared)
 		if mode != "classic":
 			_local_options.erase("knockout")
+		CupPlan.normalize(_local_options)
 	_brief = Brief.new()
 	_hero_extra = _brief
 	%Hero.add_child(_brief)
@@ -551,6 +553,7 @@ func _plan_cup() -> void:
 	planner.canceled.connect(_close_plan)
 	planner.applied.connect(func(order: Array):
 		planner.apply_to(settings, order)
+		CupPlan.normalize(settings)
 		if CupPlan.needs_rival(settings):
 			if not _local:
 				Profile.rivals = maxi(1, Profile.rivals)
@@ -632,7 +635,7 @@ func _edit_rules() -> void:
 	$Stage.hide()
 	var opts := _local_options if _local else _options
 	var config := race_config()
-	picker.set_grid(config.drivers.size(), maxi(1, config.devices.size()), config.bots)
+	picker.set_grid(config.drivers.size(), maxi(1, config.devices.size()), config.bots, config.drivers)
 	picker.open(opts, config.shared)
 
 
@@ -653,7 +656,25 @@ func _close_rules() -> void:
 	_rules.grab_focus()
 
 
+func _solo_driver() -> Dictionary:
+	return {
+		"id": 1, "online": true, "car": Profile.model, "paint": Profile.paint,
+		"style": Profile.style, "name": Profile.driver_name if Profile.driver_name else "You",
+	}
+
+
+## Drills, Workshop laps and ghost challenges use the garage driver alone.
+func single_car_config(track: String, laps: int, mods := 0) -> Dictionary:
+	return {
+		"track": track, "laps": laps, "drivers": [_solo_driver()], "devices": [], "shared": false,
+		"bots": 0, "level": Profile.difficulty, "adaptive": false, "rounds": 1, "schedule": [],
+		"event": "", "mods": mods, "swap": false,
+	}
+
+
 func race_config() -> Dictionary:
+	if not _drill_request.is_empty() and not _local:
+		return single_car_config(Profile.track, 2).merged({"drill": _drill_request})
 	var config: Dictionary = (_local_options if _local else _options).duplicate()
 	config.track = selected_track()
 	config.laps = _lap_count()
@@ -666,17 +687,11 @@ func race_config() -> Dictionary:
 	config.shared = _local and _seats.shared
 	config.swap = config.shared and config.swap
 	config.devices = _seats.devices.duplicate() if _local else []
-	config.drivers = _seats.drivers.duplicate(true) if _local else [{
-		"id": 1, "online": true, "car": Profile.model, "paint": Profile.paint,
-		"style": Profile.style, "name": Profile.driver_name if Profile.driver_name else "You",
-	}]
+	config.drivers = _seats.drivers.duplicate(true) if _local else [_solo_driver()]
 	if config.shared:
 		config.drivers[0].name = "P1 + P2" if config.devices.size() == 2 else "P1 + P2 + P3"
 		config.drivers[0].member_names = config.drivers[0].name.split(" + ")
 		config.drivers.resize(1)
-	if not _drill_request.is_empty() and not _local:
-		config.merge({"drill": _drill_request, "bots": 0, "rounds": 1, "adaptive": false,
-			"laps": 2, "swap": false, "event": "", "mods": 0, "schedule": []}, true)
 	CupPlan.normalize(config)
 	return config
 
@@ -705,7 +720,7 @@ func _update_rivals() -> void:
 		_local_grid.laps = config.laps
 	else:
 		Profile.laps = config.laps
-	_course.display(config.track, config.laps, true, minimum, config.get("event", ""))
+	_course.display(config.track, config.laps, true, minimum, config.get("event", ""), config.get("start_rules", {}))
 	var bots := int(config.bots)
 	var id: String = config.get("event", "")
 	_event.text = Events.title(id)
@@ -718,7 +733,7 @@ func _update_rivals() -> void:
 	_event.tooltip_text = Events.tip(id)
 	var missing: bool = CupPlan.needs_rival(config) != "" and bots + config.drivers.size() < 2
 	%Page.get_node("Start").disabled = missing
-	var time_trial: bool = not _local and id.is_empty() and not config.mods
+	var time_trial: bool = not _local and id.is_empty() and not config.mods and not config.get("start_rules", {})
 	_rivals.get_node("Value").text = str(bots) if bots else ("Time trial" if time_trial else "None")
 	_level.get_node("Value").text = DIFFICULTY[config.level] if bots else "Off"
 	for key in ["Previous", "Next"]:
@@ -732,6 +747,7 @@ func _update_rivals() -> void:
 	elif config.get("playlist", []):
 		series = "Mix × %d" % config.rounds
 	var names := Rules.names(config.mods)
+	names.append_array(StartRules.summary(config.get("start_rules", {})))
 	if config.swap:
 		names.append("Hot Swap")
 	_rules.text = "%s  ·  %s" % [series, "%d active" % names.size() if names else "Classic"]

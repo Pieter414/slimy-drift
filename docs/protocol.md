@@ -153,7 +153,7 @@ may have gaps.
   "v":8, "type":"room", "code":"ABCD23", "capacity":10, "host":1,
   "track":"tide", "laps":3, "phase":"lobby",
   "mode":"classic", "adaptive":true, "revision":0,
-  "bots":0, "level":1, "rounds":1, "round":1, "mods":0, "swap":false,
+  "bots":0, "level":1, "rounds":1, "round":1, "mods":0, "swap":false, "start_rules":{},
   "players":[
     {"id":1,"team":1,"controls":63,"name":"Lime","ready":true,"online":true,"car":"grt","paint":0,"style":0},
     {"id":2,"team":2,"controls":63,"name":"Boba","ready":true,"online":true,"car":"bison","paint":4,"style":0}
@@ -172,7 +172,8 @@ either limit. A disconnected player's reservation still counts. Switching
 from shared cars to Classic with more than ten occupied seats returns
 `too_many_players` and leaves the room unchanged. With ten or fewer, seat
 IDs survive the switch. A player with ID 20 can race in Classic alongside
-nine others. Grid positions follow ascending captain ID, then bot ID.
+nine others. Roster order follows ascending captain ID, then bot ID.
+This also sets the default [starting positions](#starting-grid-and-timers).
 
 `players` holds the human grid, including retired drivers until rematch.
 Optional `watchers` holds spectators who reserved previously unused seats.
@@ -267,6 +268,38 @@ the Workshop layout. The entire code is limited to 1,536 characters.
 The checksum detects copying mistakes. The [client validator](../client/game/race_presets.gd)
 still checks every field before showing the preview. Importing a code
 never sends a command to the room.
+
+### Starting grid and timers
+
+Protocol 8 servers supporting this extension include `start_rules` in every
+`room` and directory entry, even when empty. Send it only to a server that
+advertises it. Omitting it in `options` preserves the room's settings.
+Omitting it in `preset` restores defaults. An explicit object replaces the
+entire set, so `{}` clears it. The object also travels in `SR1` race options.
+
+```json
+{"v":8,"type":"options","revision":4,"bots":2,"rounds":3,"mods":32,"swap":false,"start_rules":{"order":"custom","slots":"201","limit":120,"grace":15,"interval":20,"countdown":5}}
+```
+
+All fields are optional. Timer values are whole seconds. Zero or omission
+selects the default. Unknown fields and invalid values reject the command.
+
+| Field | Values and effect |
+| --- | --- |
+| `order` | `""` uses roster order. `humans_last` moves human cars behind bots. `random` draws once per race. `reverse` reverses the previous GP results, including DNFs, and appends newcomers in roster order. Round one uses roster order. |
+| `slots` | Required for `order:"custom"`; empty or absent otherwise. A string of 2–10 digits containing every index from zero through length minus one exactly once. `"201"` puts the third car on pole, then the first and second. Skip unavailable indices and append extra roster entries in order. |
+| `limit` | 30–1800 for the whole race, replacing 360 seconds per lap outside timed events. |
+| `duration` | 30–1800 instead of the event deadline for `arena`, `seek`, `infection`, `tandem`, `crown` and `bounty`. The `seek` clock includes the initial 20 seconds. |
+| `grace` | 5–120 after the first finish, or −1 to keep the full deadline. The default online cap is 30. The cap never extends the deadline. `chained` waits for a complete chain. `boss` and `journey` always retain their full clocks. |
+| `interval` | 5–120 between Sudden Death eliminations. Defaults to 30. |
+| `countdown` | 1, 3 or 5 seconds of visible lights. Defaults to 3. The [server phase clock](#drive-and-read-snapshots) stays fixed. |
+
+The server assigns one position per car at the start. Read `place` and the
+car pose from the first snapshot. Preserve roster order for input ownership,
+event roles, teams, pairings and model rotation. Only physical placement
+and Wrong Way direction follow the new positions. A mixed cup uses the
+applicable clock for each leg. When applying a setup the client drops timers
+unused by every leg. Paddock practice ignores `start_rules`.
 
 ### Vehicle style
 
@@ -702,22 +735,24 @@ snapshot. Their defaults are 0, 0, 0 and false. Except for the pedal
 reading in Double Trouble, `until` is an absolute 60 Hz simulation tick.
 Timers and scores are authoritative. A hard contact
 here means a collision that increments the car's `contacts` counter.
+Event deadlines below are defaults; [custom timers](#starting-grid-and-timers)
+can replace them. First car and adjacent cars refer to roster order.
 
 | `event` | Roles, scoring and end condition |
 | --- | --- |
 | `""` | Circuit. The first car through the last ring wins. |
 | `wrong_way` | Wrong Way. Even one-based grid positions start in the opposing direction with `opposite:true`. Each car follows its own ordered rings on the same road. |
-| `potato` | Hot Potato. The first car starts with `job = 1` and an 18-second fuse. A hard hit transfers the job and its unchanged `until`. Transfers share a 90-tick cooldown. Expiry eliminates the holder if several active cars remain. A missing holder is replaced from active grid order with a fresh fuse. |
+| `potato` | Hot Potato. The first car starts with `job = 1` and an 18-second fuse. A hard hit transfers the job and its unchanged `until`. Transfers share a 90-tick cooldown. Expiry eliminates the holder if several active cars remain. A missing holder is replaced from active roster order with a fresh fuse. |
 | `cops` | Cops & Robbers. Alternating jobs 1 (runner) and 2 (cop). Each cross-role hit gives the runner 30 arrest points with a 60-tick cooldown. After three seconds, nearby cops can also pin a runner moving below 5 m/s. Reaching 100 retires the runner. |
-| `arena` | Last Car Standing. Race on a disc of radius 36 m. After six seconds it contracts by 0.0075 m per tick down to 2 m. Crossing the edge eliminates the car. At 90 seconds the remaining car closest to the center wins, with grid order breaking ties. |
+| `arena` | Last Car Standing. Race on a disc of radius 36 m. After six seconds it contracts by 0.0075 m per tick down to 2 m. Crossing the edge eliminates the car. At 90 seconds the remaining car closest to the center wins, with roster order breaking ties. |
 | `infection` | Infection. The first car starts infected (`job = 1`). A hard hit on an infected car spreads the role to a survivor. Conversions share a 36-tick cooldown. Survivors can escape by finishing or lasting 120 seconds. |
 | `delivery` | Delivery Disaster. Cargo `meter` starts at 100. A hard contact removes 25 with a 45-tick cooldown. A recovery removes 40. At zero, inputs cut out and the load refills at tick `until`. Breaking the load on recovery sets a 90-tick wait. Crossing the final ring empty forces recovery. |
 | `tandem` | Tandem Drift. Adjacent cars share a `job`, with a final trio on an odd grid. Two active partners drifting at least 0.1, less than 16 m apart horizontally and within 2 m vertically, each earn `1 + floor((16 − distance) × 0.24)` points per tick. Rank by `meter`, ending at the first finish or 150 seconds. |
 | `relay` | Relay Race. [One driver at a time](#blind-crews-and-handoffs) in ordinary Pairs or Trios. Rotate every two gates. |
 | `lava` | The Floor Is Lava. Retire cars with `progress` below `(elapsed_seconds − 16) × 1.7 / 360`. Falling back to a checkpoint can put a car behind this front. |
 | `seek` | Hide and Seek. A 105 m disc with 30 obstacles. The first car (`job = 1`) waits blind for 20 seconds. A seeker in range then marks a hider's `meter` as 100 and eliminates it. Leaving the area returns the car inside the ring and counts a recovery. Deadline 110 seconds. |
-| `teams` | Team Racing. Alternate Mint (`job = 1`) and Cherry (`job = 2`) by starting grid order. Individual finish order and [team scores](#bots-voting-and-championships) are distinct. |
-| `chained` | Chained Together. Grid neighbors share a chain `job`, with a final trio for odd grids. `meter` is tension from 0 to 100. A separation over 44 horizontal meters recalls the group to its earliest cleared ring. The last member sets the group's time. Individual finish order breaks ties. One DNF ends the chain. |
+| `teams` | Team Racing. Alternate Mint (`job = 1`) and Cherry (`job = 2`) by roster order. Individual finish order and [team scores](#bots-voting-and-championships) are distinct. |
+| `chained` | Chained Together. Roster neighbors share a chain `job`, with a final trio for odd grids. `meter` is tension from 0 to 100. A separation over 44 horizontal meters recalls the group to its earliest cleared ring. The last member sets the group's time. Individual finish order breaks ties. One DNF ends the chain. |
 | `kiri` | Kiri Bang! Force the angkot. At 32 km/h or slower, board at rings 1 and 5 and collect fares at 3 and 7. `job` is 1 aboard, 2 missed or 3 paid. Rank finishers by fares in `meter`, then time. |
 | `haunted` | Haunted Lap. Two or more laps. Every previous lap plays on a loop and physically collides with the grid. `echoes` on each owner is an optional array of up to four current poses, each `[x, y, z, yaw]`. Sample at 10 Hz and resolve at 60 Hz. |
 | `sabotage` | Road Sabotage. Two or more laps. Honk before the last lap to choose a side at the next numbered ring. The lap line reveals `job` (1–7) and `meter` (1 left, 2 right). A car within 1.78 m and 1.5 m vertically triggers a lateral spring, disarmed for 180 ticks. |
@@ -835,6 +870,9 @@ clock for the unskippable multiplayer flyover, including after reconnecting.
 Driving inputs, resets and horns are ignored throughout the intro. At tick 360
 the server starts `countdown` with `time_ms = -3000`. It enters `racing` at
 tick 540 with `time_ms = 0`. The first movement occurs on tick 541.
+Clients with `start_rules.countdown` show the lights starting at
+`time_ms = -1000 × countdown` and use the rest of the nine seconds for
+the flyover. Keep validating the wire phases against the same server ticks.
 Send a fresh set of controls every three ticks while driving, even if unchanged.
 
 ```json
@@ -954,11 +992,11 @@ a required rival or teammate, and skip Tiny Trouble in Hide and Seek.
 | 4 | Bumper Cars | Triples hard impact impulses and side shove. After impact, cap horizontal speed at 65 m/s. |
 | 8 | Tiny Trouble | Scale car size, collision capsules and vertical clearance by 0.62. |
 | 16 | Random Garage | Draw shuffled car models without replacement for the grid, using their default paints. Use the actual captain and bot selections sent with the intro. Lobby selections return on rematch. |
-| 32 | Sudden Death | Every 1,800 ticks after green, eliminate the last active car until a sole survivor wins. A finish across the line stops elimination first. |
+| 32 | Sudden Death | Every `60 × interval` ticks after green (default 1,800), eliminate the last active car until a sole survivor wins. A finish across the line stops elimination first. |
 | 64 | Reverse Circuit | Use the reverse course with the same ID, opposite grid heading and separately generated ramp approaches. |
 | 128 | Unstable Weather | Begin a new weather transition every 900 ticks. |
 | 256 | No Brakes | Ignore the handbrake. Ignore opposing throttle when longitudinal speed exceeds 0.25 m/s in either direction. Drivers can still reverse from rest. |
-| 512 | Shared Fate | Tether neighboring grid positions in pairs. On an odd grid the last three form a chain. |
+| 512 | Shared Fate | Tether neighboring roster entries in pairs. On an odd grid the last three form a chain. |
 | 1024 | Growing Cars | Multiply visual and collision size by `1 + 0.1 × min(hits, 5)`. This stacks with Tiny Trouble. |
 | 2048 | Random Steering | Reverse the merged steering axis for 180 ticks in each 1080-tick block. |
 | 4096 | Explosive Horn | A honk during racing can push nearby cars once per car every 300 ticks. |
@@ -1014,7 +1052,7 @@ can differ by a few frames of interpolation and by particle quality.
   `(1.14 × sin(1.25 × t), 0.84 × cos(0.9 × t))` m/s² for `t = k / 60`,
   scaled by the wind blend and `clamp((speed - 4) / 8, 0, 1)`. Fog affects
   visibility only.
-- **Shared Fate** links active, connected cars in the original grid.
+- **Shared Fate** links active, connected cars in the original roster.
   A link pulls beyond 8 m of horizontal slack and fades from 32 to 40 m.
   It disengages during a fall, with vertical separation over 9 m or while
   either car has more than 0.5 seconds of protection.
@@ -1030,7 +1068,7 @@ can differ by a few frames of interpolation and by particle quality.
   falls. Force drops with distance and car mass. A pulse can contribute
   to `victims` without awarding a car contact or hit.
 - **Musical Cars** uses `(slot + lap - 1) % car_count` in the zero-based
-  starting grid, including bots, finishers and disconnected crews. Use
+  starting roster, including bots, finishers and disconnected crews. Use
   the models in the intro roster after any Random Garage draw. Each car
   switches on its own lap boundary. Hot Swap changes input ownership on
   its separate timer.
@@ -1349,8 +1387,9 @@ forward crossings under 5% of a lap per tick count. Passing outside the next rin
 recovery. `lap` is one-based and `progress` measures completed laps plus
 the fraction reached toward the next gate. Use `place` for display.
 
-For a standard circuit, the initial deadline is 360 seconds per lap.
-The first finish caps remaining time at 30 seconds. Results begin when
+For a standard circuit, the default deadline is 360 seconds per lap.
+The first finish normally caps remaining time at 30 seconds. Both values
+can be [customized](#starting-grid-and-timers). Results begin when
 all cars have finished or retired. Cars still racing at the deadline
 receive a DNF. `finish_ms` is 0 while active, −1 for a DNF and otherwise
 the elapsed time at the finish in milliseconds. [Events](#events) can
@@ -1457,7 +1496,7 @@ stay in the roster even while offline. The clock keeps running.
   buttons. The server can switch holders when a seat disconnects or rejoins.
 - With nobody online the car slows and skips car contacts. An offline
   captain's ID still identifies the car. Its starting model, paint and
-  style remain in the roster. Musical Cars retains the original grid order.
+  style remain in the roster. Musical Cars retains the original roster order.
 
 Send `resume` on a new socket using the last welcome token. A valid
 token also permits takeover while the old socket still appears live. The old socket receives close code 4001.

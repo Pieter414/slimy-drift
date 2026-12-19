@@ -10,6 +10,7 @@ const Rules := preload("res://client/game/rules.gd")
 const LIMIT := 24
 const NAME_LIMIT := 24
 const CODE_LIMIT := 1536
+const OPTIONAL := ["playlist", "knockout", "start_rules"]
 const PREFIX := "SR1."
 const LEVELS := ["Chill", "Quick", "Wild"]
 const STARTERS := [
@@ -94,10 +95,10 @@ static func valid_name(value: Variant) -> bool:
 
 
 static func checked(source: Variant) -> Dictionary:
-	if source is not Dictionary or source.size() > Social.FIELDS.size() + 2:
+	if source is not Dictionary or source.size() > Social.FIELDS.size() + OPTIONAL.size():
 		return {}
 	for key in source:
-		if key not in Social.FIELDS and key not in ["playlist", "knockout"]:
+		if key not in Social.FIELDS and key not in OPTIONAL:
 			return {}
 	if source.get("track") is not String or source.track.length() > Data.Blueprint.MAX_CODE:
 		return {}

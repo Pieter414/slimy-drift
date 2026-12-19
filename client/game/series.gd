@@ -15,10 +15,12 @@ var _scored := -1
 var _teams := [0, 0]
 var _bracket := Plan.empty_bracket()
 var _next_condition := {}
+var _finish_order := []
 
 
 func _init(options: Dictionary) -> void:
 	config = options.duplicate(true)
+	config.erase("previous_finish")
 	if config.get("playlist", []):
 		_select_leg()
 	if config.get("event") == "journey":
@@ -54,6 +56,8 @@ func advance() -> bool:
 	if not has_next() or _scored != current:
 		return false
 	current += 1
+	if config.get("start_rules", {}).get("order") == "reverse":
+		config.previous_finish = _finish_order
 	if config.get("playlist", []):
 		_select_leg()
 	if config.get("event") == "journey":
@@ -67,6 +71,10 @@ func score(cars: Array, roster: Dictionary) -> Dictionary:
 		return {}
 	if current != _scored:
 		_scored = current
+		if config.get("start_rules", {}).get("order") == "reverse":
+			_finish_order = range(cars.size())
+			for car in cars:
+				_finish_order[car.place - 1] = car.id - 1
 		for car in cars:
 			if config.get("event") == "journey":
 				var wear := {}

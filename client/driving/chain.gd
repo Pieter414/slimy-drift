@@ -107,7 +107,7 @@ static func results(race: RefCounted) -> void:
 			for k in range(i, j):
 				cars[k].finish_ms = last.finish_ms
 				cars[k]._chain_tick = last._finish_tick
-			race._frame_limit = mini(race._frame_limit, race.frame.tick + 1800)
+			race.start_grace()
 		elif failed:
 			for k in range(i, j):
 				if cars[k].finish_ms >= 0:

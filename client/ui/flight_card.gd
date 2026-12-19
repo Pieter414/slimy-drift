@@ -8,8 +8,7 @@ const UI := preload("res://client/ui/widgets.gd")
 const Events := preload("res://client/driving/events.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Vistas := preload("res://client/world/vistas.gd")
-const DURATION_MS := 6000
-const COUNTDOWN_MS := 3000
+const START_MS := 9000
 const TINT := {
 	"tide": Color("58f1dd"), "mesa": Color("ffb15c"), "grove": Color("ddaaff"),
 	"neon": Color("55e3ff"), "sakura": Color("ff99c7"), "paris": Color("ffb763"),
@@ -39,6 +38,7 @@ var _lens: Camera3D
 var _shots: Array
 var _shot := -1
 var _elapsed := 0.0
+var _duration_ms := 6000
 var _lap_text := ""
 var _song := ""
 var _circuit: Dictionary
@@ -126,11 +126,12 @@ func _layout() -> void:
 	_outline.append(_outline[0])
 
 
-func travel(time_ms: int) -> void:
+func travel(time_ms: int, countdown := 3) -> void:
 	if not visible:
 		show()
 		_lens.make_current()
-	_elapsed = clampf(1.0 + float(time_ms + COUNTDOWN_MS) / DURATION_MS, 0.0, 1.0)
+	_duration_ms = START_MS - countdown * 1000
+	_elapsed = clampf(float(time_ms + START_MS) / _duration_ms, 0.0, 1.0)
 	var index := mini(floori(_elapsed * _shots.size()), _shots.size() - 1)
 	var shot: Array = _shots[index]
 	var t := _elapsed * _shots.size() - index
@@ -206,7 +207,7 @@ func _draw() -> void:
 	if _online:
 		var corner := Vector2(right - 182, base - 107)
 		draw_style_box(_plate, Rect2(corner, Vector2(182, 58)))
-		var remaining := maxi(1, ceili(DURATION_MS * .001 * (1. - _elapsed)))
+		var remaining := maxi(1, ceili(_duration_ms * .001 * (1. - _elapsed)))
 		_type("Grid in %d s" % remaining, corner + Vector2(0, 37), 22, UI.PAPER, 182, true)
 	var segment := (right - _safe.x + 8.) / _shots.size()
 	for i in _shots.size():

@@ -42,6 +42,7 @@ var watchers: Array[Dictionary] = []
 var bots: Array[Dictionary] = []
 var spectating := false
 var options := Rules.DEFAULT.merged({"level": 1})
+var supports_start_rules := false
 var cup := {"round": 1, "rounds": 1, "standings": [], "played": []}
 var host_id := 0
 var phase := "lobby"
@@ -256,7 +257,8 @@ func set_options(draft: Dictionary) -> void:
 	if state != "in_room" or not is_host() or phase != "lobby":
 		return
 	var event_id: Variant = draft.get("event", options.get("event", ""))
-	if not Protocol.valid_options(draft.merged({"mode": mode, "event": event_id}, true)):
+	draft = draft.merged({"mode": mode, "event": event_id}, true)
+	if not Protocol.valid_options(draft):
 		error_received.emit(Protocol.ERROR_MESSAGES.invalid_options)
 		return
 	var packet := {
@@ -264,6 +266,12 @@ func set_options(draft: Dictionary) -> void:
 		"mods": int(draft.mods), "swap": draft.swap, "level": int(draft.get("level", 1)),
 	}
 	packet.event = event_id
+	var start_rules := Protocol.StartRules.for_setup(draft, draft.get("start_rules", {}))
+	if supports_start_rules:
+		packet.start_rules = start_rules
+	elif start_rules:
+		error_received.emit(Protocol.StartRules.UNSUPPORTED)
+		return
 	if draft.get("knockout", false):
 		packet.knockout = true
 	if draft.get("playlist", []):
@@ -383,6 +391,9 @@ func use_preset(source: Dictionary) -> void:
 	var packet := Social.sanitize(source)
 	if packet.is_empty():
 		error_received.emit(Protocol.ERROR_MESSAGES.invalid_options)
+		return
+	if packet.has("start_rules") and not supports_start_rules:
+		error_received.emit(Protocol.StartRules.UNSUPPORTED)
 		return
 	packet.type = "preset"
 	packet.revision = revision
@@ -725,10 +736,12 @@ func _receive(message: Variant) -> void:
 				"bots": int(message.bots), "rounds": int(message.rounds),
 				"mods": int(message.mods), "swap": message.swap, "event": message.get("event", ""), "level": int(message.get("level", 1)),
 			}
+			supports_start_rules = message.has("start_rules")
 			if message.get("knockout", false):
 				options.knockout = true
 			if message.has("playlist"):
 				options.playlist = message.playlist
+			Protocol.StartRules.copy_into(options, message.get("start_rules", {}))
 			cup = {
 				"bracket": message.get("bracket", {}),
 				"playlist": message.get("playlist", []),
@@ -978,6 +991,7 @@ func _reset() -> void:
 	bots.clear()
 	spectating = false
 	options = Rules.DEFAULT.merged({"level": 1})
+	supports_start_rules = false
 	cup = {"round": 1, "rounds": 1, "standings": [], "played": []}
 	_next_call_ms = 0
 	capacity = 0

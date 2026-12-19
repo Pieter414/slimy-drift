@@ -7,13 +7,14 @@ const UI := preload("res://client/ui/widgets.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Events := preload("res://client/driving/events.gd")
 const Protocol := preload("res://client/network/lobby_protocol.gd")
+const GridTimers := preload("res://client/ui/grid_timers.gd")
 const DESCRIPTIONS := [
 	"Even less grip on every bend.",
 	"Float farther over gaps and cliffs.",
 	"Triple the force of hard impacts.",
 	"Shrink the cars and their hitboxes.",
 	"Draw a new car at the starting grid.",
-	"Every 30s the last car is out.",
+	"Last car out at each interval.",
 	"Drive backward on a rebuilt course.",
 	"Rain, snow, fog and gusts of wind.",
 	"Coast to slow down. No handbrake.",
@@ -51,8 +52,9 @@ const DESCRIPTIONS := [
 ]
 const LEVELS := ["Chill", "Quick", "Wild"]
 const Guide := preload("res://client/ui/field_guide.gd")
-const PAGES := ["Classic", "Risk", "Chaos", "Road", "Crew", "Damage"]
-const DAMAGE_PAGE := 5
+const PAGES := ["Classic", "Risk", "Chaos", "Road", "Crew", "Grid & timers", "Damage"]
+const GRID_PAGE := 5
+const DAMAGE_PAGE := 6
 const DAMAGE_INFO := [
 	"Flying parts and battered bodywork. The car keeps its full performance.",
 	"Hard hits can puncture a tire, bend the steering or send you rolling. Watch the engine heat.",
@@ -68,6 +70,8 @@ var hint := ""
 var _human_cars := 2
 var _seats := 2
 var _offline_bots := 0
+var _roster := []
+var _grid := GridTimers.new()
 var _event_id := ""
 var _unavailable := 0
 var _draft := {}
@@ -132,10 +136,11 @@ func _ready() -> void:
 	for i in Rules.TITLES.size():
 		_add_card(i)
 	_add_damage(content)
+	content.add_child(_grid)
+	_grid.changed.connect(_refresh)
 	var bottom := UI.row(10)
 	_random = UI.symbol(UI.button("Randomize", _shuffle, "", 54), "bolt", UI.PAPER)
 	_random.name = "Randomize"
-	_random.tooltip_text = "Try a mix of two to four modifiers. Review before applying."
 	_clear = UI.button("Clear modifiers", _clear_mods, "Quiet", 54)
 	_cancel = UI.button("Cancel", back, "Quiet", 54)
 	_apply = UI.symbol(UI.button("Apply rules", _save, "Primary", 54), "check")
@@ -204,6 +209,9 @@ func _header_option(header: HBoxContainer, picker: HBoxContainer, label: String,
 
 
 func _guide() -> void:
+	if _page == GRID_PAGE:
+		Guide.open(self, "grid_timers")
+		return
 	if _page == DAMAGE_PAGE:
 		Guide.open(self, "damage")
 		return
@@ -313,12 +321,13 @@ func _add_card(index: int) -> void:
 	_cards.append(toggle)
 
 
-func set_grid(human_cars: int, seats: int, offline_bots := 0) -> void:
-	if _human_cars == human_cars and _seats == seats and _offline_bots == offline_bots:
+func set_grid(human_cars: int, seats: int, offline_bots := 0, roster := []) -> void:
+	if _human_cars == human_cars and _seats == seats and _offline_bots == offline_bots and _roster == roster:
 		return
 	_human_cars = human_cars
 	_seats = seats
 	_offline_bots = offline_bots
+	_roster = roster
 	if visible and not _draft.is_empty():
 		_refresh()
 
@@ -327,11 +336,13 @@ func _one_car() -> bool:
 	return _human_cars + (int(_draft.bots) if _online else _offline_bots) < 2
 
 
-func open(options: Dictionary, shared: bool, can_edit := true, online := false) -> void:
+func open(options: Dictionary, shared: bool, can_edit := true, online := false, supports_grid := true) -> void:
 	_online = online
 	_crew_online = online and shared and not guided
 	editable = can_edit
 	_draft = Rules.DEFAULT.merged(options, true)
+	_grid.supported = supports_grid
+	_grid.open(_draft, editable)
 	_event_id = _draft.get("event", "")
 	_unavailable = blocked | Events.blocked(_event_id, shared and not guided)
 	for id in _draft.get("playlist", []):
@@ -342,6 +353,8 @@ func open(options: Dictionary, shared: bool, can_edit := true, online := false) 
 		if not _crew_online:
 			_draft.mods &= ~Rules.BLIND_DRIVER
 	_page = 0
+	if _grid.settings and not _draft.mods:
+		_page = GRID_PAGE
 	while _page < DAMAGE_PAGE and _draft.mods != 0 and not (_draft.mods & _mask(_page)):
 		_page += 1
 	_initial_rounds = _draft.rounds
@@ -366,6 +379,8 @@ func open(options: Dictionary, shared: bool, can_edit := true, online := false) 
 
 
 func _mask(page: int) -> int:
+	if page == GRID_PAGE:
+		return 0
 	if page == DAMAGE_PAGE:
 		return Rules.DAMAGE_MASK
 	var bits := 0
@@ -377,8 +392,20 @@ func _mask(page: int) -> int:
 func _refresh() -> void:
 	var level := Rules.damage_level(_draft.mods)
 	_damage.visible = _page == DAMAGE_PAGE
-	_rules.visible = not _damage.visible
+	_grid.visible = _page == GRID_PAGE
+	_rules.visible = _page < GRID_PAGE
+	if _grid.visible:
+		_grid.refresh(_draft, _human_cars, _draft.bots if _online else _offline_bots, _roster, _online)
+	var typing := _grid.visible and not _grid.editing.is_empty()
+	var active_grid := Protocol.StartRules.for_setup(_draft, _grid.settings)
+	_apply.disabled = typing
+	_random.text = "Shuffle once" if _grid.visible else "Randomize"
+	_random.disabled = _grid.visible and not _grid.can_shuffle()
+	_random.tooltip_text = "Shuffle and keep this order." if _grid.visible else "Try a mix of two to four modifiers."
+	_clear.text = "Reset grid & timers" if _grid.visible else "Clear modifiers"
+	_clear.disabled = (typing or active_grid.is_empty()) if _grid.visible else _draft.mods == 0
 	var active_count := Rules.names(_draft.mods & Rules.MODIFIER_MASK).size()
+	active_count += Protocol.StartRules.summary(active_grid).size()
 	_summary.text = "%d active   ·   %s" % [active_count, Rules.DAMAGE_LEVELS[level]]
 	if not editable:
 		_summary.text = "Preview only"
@@ -405,12 +432,15 @@ func _refresh() -> void:
 		tab.accessibility_name = "%s modifiers, %d enabled" % [PAGES[index], selected]
 		if index == DAMAGE_PAGE:
 			tab.accessibility_name = "Damage, " + Rules.DAMAGE_LEVELS[level]
+		if index == GRID_PAGE:
+			tab.text = PAGES[index] + ("  •" if active_grid else "")
+			tab.accessibility_name = PAGES[index]
 		tab.accessibility_description = "Current page" if _page == index else ""
 	_mode.get_node("Value").text = "Single race" if _draft.rounds == 1 else "GP · %d races" % _draft.rounds
 	_counts.get_node("Value").text = str(_draft.bots) if _draft.bots else "Off"
 	_level.get_node("Value").text = LEVELS[_draft.get("level", 1)]
 	for name_in_row in ["Next", "Previous"]:
-		_mode.get_node(name_in_row).disabled = not editable
+		_mode.get_node(name_in_row).disabled = not editable or typing
 		_counts.get_node(name_in_row).disabled = not editable
 		_level.get_node(name_in_row).disabled = not editable or not _draft.bots
 	_swap.text = "Hot Swap  ·  " + ("On" if _draft.swap else "Off")
@@ -461,8 +491,7 @@ func _refresh() -> void:
 		notes.append("Toggle a card to change the race. Use its help button to preview the effect.")
 	if not editable and _page == 0:
 		notes = PackedStringArray(["The host sets the rules. Use the help buttons to preview each one."])
-	_hint.text = "  ".join(notes)
-	_clear.disabled = _draft.mods == 0
+	_hint.text = _grid.hint() if _grid.visible else "  ".join(notes)
 	for i in _cards.size():
 		var button := _cards[i]
 		var flag := Rules.flag(i)
@@ -500,6 +529,8 @@ func _refresh() -> void:
 
 
 func _show_page(index: int) -> void:
+	if not _grid.editing.is_empty():
+		_grid.close_pad()
 	_page = index
 	_refresh()
 
@@ -509,6 +540,8 @@ func _rounds(direction: int) -> void:
 	_draft.rounds = cycles[posmod(cycles.find(_draft.rounds) + direction, cycles.size())]
 	if _event_id == "journey" and _draft.rounds == 1:
 		_draft.rounds = 3 if direction > 0 else 10
+	if _draft.rounds == 1 and _grid.settings.get("order") == "reverse":
+		_grid.settings.erase("order")
 	_refresh()
 
 
@@ -547,11 +580,17 @@ func _toggle_swap() -> void:
 
 
 func _clear_mods() -> void:
+	if _page == GRID_PAGE:
+		_grid.reset()
+		return
 	_draft.mods = (_draft.mods & Rules.DAMAGE_MASK) if _event_id == "journey" else 0
 	_refresh()
 
 
 func _shuffle() -> void:
+	if _page == GRID_PAGE:
+		_grid.shuffle_once()
+		return
 	# Show the draw to the host before sending it. The same draft works offline.
 	var skip := Rules.RIVAL_MODS if _one_car() else 0
 	if _seats % 3 != 0:
@@ -575,12 +614,16 @@ func _shuffle() -> void:
 
 
 func _save() -> void:
-	if editable:
+	if editable and _grid.editing.is_empty():
+		Protocol.StartRules.copy_into(_draft, _grid.settings)
 		hide()
 		saved.emit(_draft.duplicate())
 
 
 func back() -> void:
+	if not _grid.editing.is_empty():
+		_grid.close_pad()
+		return
 	hide()
 	canceled.emit()
 
@@ -596,7 +639,7 @@ func gamepad_default() -> Control:
 
 func gamepad_cycle(direction: int) -> void:
 	var focus := get_viewport().gui_get_focus_owner()
-	if editable and focus not in _tabs and _page != DAMAGE_PAGE:
+	if editable and focus not in _tabs and _page < GRID_PAGE:
 		var selected := _cards.find(focus)
 		if selected == -1:
 			selected = _page * PER_PAGE - direction

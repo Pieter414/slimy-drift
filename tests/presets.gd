@@ -4,6 +4,7 @@ const Presets := preload("res://client/game/race_presets.gd")
 const Preview := preload("res://client/ui/presets/preset_preview.gd")
 const Archive := preload("res://client/game/archive.gd")
 const Race := preload("res://client/driving/local_race.gd")
+const Quick := preload("res://client/game/quick_race.gd")
 const Rules := Presets.Rules
 const SOLO := {"scope": "solo", "mode": "classic", "seats": 1, "circuits": []}
 const LOCAL := {"scope": "local", "mode": "classic", "seats": 4, "circuits": [], "handheld": false}
@@ -40,6 +41,7 @@ func _run() -> void:
 	_starter_roundtrips()
 	_bad_data()
 	_grid()
+	_start_rules()
 	_storage()
 	root.size = Vector2i(1152, 720)
 	_menu = load("res://client/ui/menu.tscn").instantiate()
@@ -49,6 +51,7 @@ func _run() -> void:
 	await _library()
 	await _couch()
 	await _room_course()
+	await _edit_start()
 	_menu.queue_free()
 	await process_frame
 	print("Race presets, share codes, backups, Solo and Local play: %d failures" % _errors)
@@ -164,6 +167,139 @@ func _storage() -> void:
 	library.stars.append("missing")
 	_check(Presets.sanitize(library).is_empty(), "invalid stars")
 	_profile.race_presets = {}
+
+
+func _start_rules() -> void:
+	var settings := {"order": "custom", "slots": "9876543210", "limit": 1800, "duration": 30,
+		"grace": -1, "countdown": 5}
+	var options: Dictionary = _starters.sunday.merged({"start_rules": settings, "rounds": 3, "playlist": ["", "seek", "crown"]}, true)
+	var decoded := Presets.import_code(Presets.export_code("Grid", options))
+	_check(decoded.get("options") == options, "custom race through share code")
+	_check(Preview.details(options).contains("30 sec") and Preview.details(options).contains("30:00"), "per-leg timers")
+	_check(Preview.resolve(options, ROOM.merged({"supports_start_rules": false})).block != "", "older room blocked")
+	_check(Preview.shuffle(options, "tide").start_rules == settings, "route shuffle preserves the grid")
+	_check(Quick.options(Quick.capture(options, [])).get("start_rules") == settings, "Quick Race keeps timers")
+	var library := {}
+	_check(Presets.put(library, "Grid", options), "save grid")
+	_profile.race_presets = library
+	var backup := Archive.read(_profile, Archive.pack(Archive.collect(_profile)))
+	_check(backup.get("race_presets") == library, "custom rules in backup")
+	_profile.race_presets = {}
+	for bad in [null, [], true, {"order": "unknown"}, {"order": "custom"}, {"order": "custom", "slots": "0"},
+			{"order": "custom", "slots": "121"}, {"order": "custom", "slots": "02"}, {"order": "custom", "slots": "01234567890"},
+			{"order": "random", "slots": "01"}, {"slots": [0, 1]}, {"driver": "secret"}, {"limit": 1801}, {"limit": "30"},
+			{"duration": 29}, {"grace": -2}, {"grace": 121}, {"interval": 4}, {"interval": 120.1}, {"countdown": 2},
+			{"countdown": true}, {"countdown": null}]:
+		_check(Presets.checked(_starters.sunday.merged({"start_rules": bad})).is_empty(), "invalid grid: " + str(bad))
+	var defaults := {"limit": 0, "duration": 0, "interval": 0, "countdown": 0, "grace": 0, "order": "", "slots": ""}
+	_check(Presets.checked(_starters.sunday.merged({"start_rules": defaults})) == _starters.sunday, "legacy defaults")
+	_check(Presets.checked(_starters.sunday.merged({"start_rules": {"countdown": 3}})) == _starters.sunday,
+		"default lights still allow records")
+	var stale := {"order": "reverse", "duration": 40, "interval": 11}
+	_check(Presets.checked(_starters.sunday.merged({"start_rules": stale})) == _starters.sunday,
+		"single circuit drops hidden GP, timed event and elimination rules")
+	var knockout: Dictionary = _starters.sunday.merged({"mods": Rules.DEATH, "start_rules": {"interval": 11}}, true)
+	_check(Presets.import_code(Presets.export_code("Knockout", knockout)).options == knockout, "keep effective interval")
+
+
+func _edit_start() -> void:
+	_menu._solo()
+	_menu._show_presets()
+	_menu.presets.select("sunday")
+	_menu.presets._use()
+	var before: Dictionary = _menu.race_config().duplicate(true)
+	_menu._edit_rules()
+	var picker: Control = _menu.picker
+	picker._tabs[picker.GRID_PAGE].pressed.emit()
+	var grid: Control = picker._grid
+	_check(grid._fields.limit.visible and not grid._fields.duration.visible and not grid._fields.interval.visible,
+		"show relevant clocks only")
+	grid._positions[0].pressed.emit()
+	grid._positions[3].pressed.emit()
+	grid._fields.limit.get_node("Value").pressed.emit()
+	grid._enter("2")
+	grid._enter("9")
+	_check(grid._use.disabled and picker._apply.disabled, "incomplete time cannot be applied")
+	grid._enter("Del")
+	for digit in "34":
+		var key := InputEventKey.new()
+		key.pressed = true
+		key.unicode = digit.unicode_at(0)
+		key.keycode = key.unicode
+		root.push_input(key, true)
+	_check(root.gui_get_focus_owner() == grid._use, "keyboard entry focuses Set time")
+	grid._use.pressed.emit()
+	grid._fields.grace.get_node("Previous").pressed.emit()
+	grid._fields.countdown.get_node("Next").pressed.emit()
+	var settings := {"order": "custom", "slots": "3120", "limit": 234, "grace": -1, "countdown": 5}
+	_check(grid.settings == settings and _menu.race_config() == before, "grid editor isolates draft")
+	_check(picker._summary.text.begins_with("4 active"), "count grid, limit, grace and lights once each")
+	picker._apply.pressed.emit()
+	_check(_menu.race_config().get("start_rules") == settings, "apply exact seconds and swap")
+	_menu._edit_rules()
+	picker._random.pressed.emit()
+	_check(grid.settings.slots != settings.slots and grid.settings.limit == 234, "shuffle once leaves timers")
+	picker.back()
+	_check(_menu.race_config().start_rules == settings, "cancel preserves prior grid")
+	_menu._drill_request = {"from": 2, "to": 3}
+	_check(not _menu.race_config().has("start_rules"), "practice ignores custom start")
+	_menu._drill_request = {}
+	_menu._show_presets()
+	var ui: Control = _menu.presets
+	ui._save_current()
+	ui._dialog._entry.text = "Grid test"
+	ui._dialog.submit()
+	_check(_profile.race_presets.items[0].options.start_rules == settings, "save current setup")
+	ui.back()
+	_menu._edit_rules()
+	picker._clear.pressed.emit()
+	picker._apply.pressed.emit()
+	_check(Preview.snapshot(_menu.race_config(), "classic") == Preview.snapshot(before, "classic"), "reset grid and timers")
+	_menu._save_rules({"rounds": 3, "bots": 3, "mods": 0, "swap": false, "start_rules": {"limit": 60}})
+	for event in ["arena", ""]:
+		_menu._plan_cup()
+		_menu.planner.playlist.fill(event)
+		_menu.planner.applied.emit([])
+		_check(not _menu.race_config().has("start_rules"), "replanning never revives a discarded race limit")
+	_menu._solo(true)
+	_menu._show_presets()
+	_menu.presets._switch(1, Presets.key("Grid test"))
+	_menu.presets._use()
+	_check(_menu.race_config().get("start_rules") == settings, "use solo grid in local play")
+	_menu._edit_rules()
+	picker._show_page(picker.GRID_PAGE)
+	_check(grid._positions[3].text.begins_with("#4") and grid._positions[3].text.contains("P1 + P2"),
+		"shared car has one starting position distinct from player numbers")
+	picker.back()
+	picker.set_grid(1, 1)
+	var mixed := {"event": "", "bots": 9, "rounds": 3, "playlist": ["", "tandem", ""],
+		"mods": 0, "swap": false, "start_rules": settings}
+	picker.open(mixed, false, false, true)
+	_check(grid._fields.duration.visible and grid._fields.limit.visible and grid._positions[0].disabled
+		and grid._fields.duration.get_node("Next").disabled and not picker._apply.visible, "read-only mixed GP")
+	picker.back()
+	picker.open(mixed, false, true, true)
+	for window in [Vector2i(844, 390), Vector2i(1440, 900)]:
+		root.size = window
+		for i in 4:
+			await process_frame
+		_check(picker.get_global_rect().encloses(grid.get_global_rect())
+			and picker.get_global_rect().encloses(picker._apply.get_global_rect()), "fit all ten cars and apply")
+	grid._fields.duration.get_node("Value").pressed.emit()
+	_check(picker._mode.get_node("Previous").disabled, "cannot hide timer during entry")
+	picker.back()
+	_check(picker.visible and grid.editing == "" and grid.settings == settings, "back discards keypad only")
+	grid._fields.grace.get_node("Value").pressed.emit()
+	grid._enter("3")
+	grid._enter("4")
+	grid._use.pressed.emit()
+	grid._fields.grace.get_node("Previous").pressed.emit()
+	_check(grid.settings.grace == 30, "previous common time from exact seconds")
+	grid._mode.get_node("Previous").pressed.emit()
+	_check(grid.settings.order == "reverse" and not grid.settings.has("slots"), "GP reverse replaces custom order")
+	picker._mode.get_node("Previous").pressed.emit()
+	_check(not grid.settings.has("order") and not grid._fields.duration.visible, "single race clears GP reversal")
+	picker.back()
 
 
 func _controller() -> void:

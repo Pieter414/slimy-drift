@@ -232,9 +232,10 @@ complete code and the recording checksum stay in the replay.
 ## SDR4 format
 
 All multibyte integers are little-endian. The body is uncompressed with a
-hard 16 MiB file limit, 1–10 cars and 1–5 laps. A race lasts up to 360 seconds
-per lap. Playable files contain 2–18,002 rows. A complete 30-minute race with ten cars
-fits in the limit.
+hard 16 MiB file limit, 1–10 cars and 1–5 laps. SDR4 accepts up to 30 minutes
+for any lap count, including [custom clocks](presets.md#grid-and-timers).
+Older formats retain the 360-second-per-lap bound. Playable files contain
+2–18,002 rows. A complete 30-minute race with ten cars fits in the limit.
 
 | Header offset | Bytes | Meaning |
 | --- | ---: | --- |
@@ -256,7 +257,7 @@ the driver name as
 UTF-32LE without a byte order mark and the ASCII model ID. Names may
 combine up to three crew members and are capped at 64 characters. The
 roster stores starting models. **Musical Cars** derives the current
-model from starting order and lap. Weather and course obstacles use
+model from roster order and lap. Weather and course obstacles use
 elapsed race time, so seeking does not rerun the driving simulation.
 
 Each row begins with elapsed milliseconds since green as a 32-bit

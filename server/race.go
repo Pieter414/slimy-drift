@@ -1,6 +1,9 @@
 package main
 
-import "math"
+import (
+	"cmp"
+	"math"
+)
 
 const (
 	gateCount     = 8
@@ -89,6 +92,7 @@ type AwardStats struct {
 }
 
 type race struct {
+	startRules                 StartRules
 	director                   *directorState
 	court                      *incident
 	event                      string
@@ -127,7 +131,7 @@ type racer struct {
 	spec                                          *carSpec
 	paint                                         int
 	bot                                           *pilot
-	slot, blastTick                               int
+	slot, startPlace, blastTick                   int
 	impacts                                       [maxPlayers + maxBots + 1]int
 	distanceM                                     float64
 	raceTicks                                     int
@@ -154,11 +158,11 @@ func (d *racer) model() *carSpec {
 }
 
 func (r *race) addCar(s *seat, position int) *racer {
-	d := &racer{seat: s, spec: s.car, paint: s.paint, worst: position}
+	d := &racer{seat: s, spec: s.car, paint: s.paint, startPlace: position, worst: position}
 	d.slot = len(r.order)
 	r.order = append(r.order, d)
 	if len(r.draw) != 0 {
-		d.spec = cars[r.draw[(position-1)%len(r.draw)]]
+		d.spec = cars[r.draw[d.slot%len(r.draw)]]
 		d.paint = d.spec.Paint
 	}
 	if s.id <= maxPlayers {
@@ -168,7 +172,7 @@ func (r *race) addCar(s *seat, position int) *racer {
 	d.scoreByMeter = r.event == crown || r.event == bounty || r.event == kiri
 	d.twin = r.event == double
 	d.relay = r.event == relay
-	r.placeGrid(d, position)
+	r.placeGrid(d)
 	d.mass = d.spec.Mass
 	if r.mods&fuelStops != 0 {
 		d.Fuel = 100
@@ -235,7 +239,7 @@ func (room *room) start() string {
 		return why
 	}
 	r := &race{track: room.course(false), laps: room.laps, phase: "intro", adaptive: room.adaptive,
-		mods: room.options.Mods, swap: room.options.Swap && !guided(room.mode), grid: grid, deadlineMS: lapTimeMS * room.laps}
+		mods: room.options.Mods, swap: room.options.Swap && !guided(room.mode), grid: grid, startRules: room.options.StartRules}
 	if r.mods&reverseCircuit != 0 {
 		r.track = room.course(true)
 		if r.track == nil {
@@ -262,17 +266,15 @@ func (room *room) start() string {
 	if r.mods&randomGarage != 0 {
 		r.draw = randomGrid()
 	}
-	position := 0
+	positions := room.gridPositions(grid)
 	for _, s := range room.seats {
 		if s != nil && s.id == s.team {
-			position++
-			r.addCar(s, position)
+			r.addCar(s, positions[s.id])
 		}
 	}
 	for i, bot := range r.grid {
-		position++
-		d := r.addCar(&seat{id: bot.ID, name: bot.Name, car: cars[bot.Car], paint: bot.Paint}, position)
-		d.bot = newPilot(position, room.options.Level)
+		d := r.addCar(&seat{id: bot.ID, name: bot.Name, car: cars[bot.Car], paint: bot.Paint}, positions[bot.ID])
+		d.bot = newPilot(d.slot+1, room.options.Level)
 		d.bot.setGrid(i, len(r.grid))
 		r.grid[i].Car, r.grid[i].Paint = d.spec.ID, d.paint
 	}
@@ -302,6 +304,12 @@ func (room *room) start() string {
 
 func (r *race) timeMS() int {
 	return (r.tick - greenTick) * 1000 / 60
+}
+
+func (r *race) startGrace() {
+	if grace := cmp.Or(r.startRules.Grace, 30); grace > 0 {
+		r.deadlineMS = min(r.deadlineMS, r.timeMS()+grace*1000)
+	}
 }
 
 func (r *race) reset(d *racer) {
@@ -452,7 +460,7 @@ func (r *race) step() {
 		if d.fall == 0 && r.cross(d, near) && !r.chaser(d) {
 			d.finish(max(1, int(math.Round(d.finishTick*(1000.0/60.0)))))
 			if r.event != chained && r.event != boss && r.event != journey {
-				r.deadlineMS = min(r.deadlineMS, elapsed+30000)
+				r.startGrace()
 			}
 		} else if elapsed >= r.deadlineMS && !r.contestDeadline() {
 			if r.mods&suddenDeath != 0 {
@@ -466,7 +474,7 @@ func (r *race) step() {
 	if r.eventStep() {
 		allDone = true
 	}
-	if r.mods&suddenDeath != 0 && (r.tick-greenTick)%(30*60) == 0 {
+	if r.mods&suddenDeath != 0 && (r.tick-greenTick)%(cmp.Or(r.startRules.Interval, 30)*60) == 0 {
 		allDone = r.eliminate() || allDone
 	}
 	for _, d := range r.cars {
@@ -479,8 +487,7 @@ func (r *race) step() {
 	}
 }
 
-// The last driver drops out every 30 seconds, until only the winner
-// remains. A clean finish line crossing always ends elimination first.
+// A clean finish line crossing always ends elimination first.
 func (r *race) eliminate() bool {
 	var first, last *racer
 	active, total := 0, 0
@@ -628,6 +635,14 @@ func (d *racer) aheadOf(other *racer) bool {
 	}
 	if d.progress != other.progress {
 		return d.progress > other.progress
+	}
+	if d.finishMS == 0 && other.finishMS == 0 && (d.gates == 0 || other.gates == 0) {
+		if d.gates != other.gates {
+			return d.gates > other.gates
+		}
+		if d.startPlace != other.startPlace {
+			return d.startPlace < other.startPlace
+		}
 	}
 	return d.seat.id < other.seat.id
 }

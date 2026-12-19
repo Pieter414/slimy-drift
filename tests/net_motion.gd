@@ -403,20 +403,30 @@ func _crossing_rival(latency: int, sideways: bool) -> void:
 
 
 func _countdown() -> void:
-	var link := Link.new()
 	var local := _car(3)
 	var remote := _car(6)
-	link.snapshot = _packet(-63, local, remote)
-	link.snapshot.phase = "countdown"
-	var race := Race.new(link)
-	for i in 7:
-		race.step(Vector2.DOWN, false)
-	var before := int(race.frame.time_ms)
-	var late := _packet(-60, local, remote)
-	late.phase = "countdown"
-	link.deliver(late)
-	_check(race.frame.time_ms >= before and link.sequence == 0, "Repeated a countdown beat")
-	link.free()
+	for seconds in [1, 3, 5]:
+		var link := Link.new()
+		link.options.start_rules = {"countdown": seconds}
+		var first: int = -seconds * 60
+		link.snapshot = _packet(first - 3, local, remote)
+		link.snapshot.phase = "intro" if first <= -180 else "countdown"
+		var race := Race.new(link)
+		_check(race.frame.phase == "intro", "flyover until custom countdown")
+		var start := _packet(first, local, remote)
+		start.phase = "intro" if first < -180 else "countdown"
+		link.deliver(start)
+		_check(race.frame.phase == "countdown" and race.frame.time_ms == -seconds * 1000, "first visible beat")
+		for i in 7:
+			race.step(Vector2.DOWN, false)
+		var before := int(race.frame.time_ms)
+		var late := _packet(first + 3, local, remote)
+		late.phase = start.phase
+		link.deliver(late)
+		_check(race.frame.time_ms >= before and link.sequence == 0, "Repeated a countdown beat")
+		link.deliver(_packet(0, local, remote))
+		_check(race.frame.phase == "racing" and race.frame.time_ms == 0, "same authoritative start")
+		link.free()
 
 
 func _impact_reversal(latency: int, flags: int) -> void:

@@ -99,7 +99,7 @@ func (r *race) chainResults() {
 			for _, d := range members {
 				d.finishMS, d.chainTick = last.finishMS, last.finishTick
 			}
-			r.deadlineMS = min(r.deadlineMS, r.timeMS()+30000)
+			r.startGrace()
 		} else if failed {
 			for _, d := range members {
 				if d.finishMS >= 0 {

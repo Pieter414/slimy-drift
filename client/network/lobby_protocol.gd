@@ -4,6 +4,7 @@ const Events := preload("res://client/driving/events.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Disasters := preload("res://client/game/disasters.gd")
 const Rules := preload("res://client/game/rules.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Style := preload("res://client/game/driver_style.gd")
 const VERSION := 8
@@ -88,6 +89,7 @@ static func valid_options(options: Dictionary) -> bool:
 	var event: Variant = options.get("event", "")
 	return (
 		_whole(options.get("rounds"), 1, 10) and int(options.rounds) in ROUNDS
+		and StartRules.valid(options.get("start_rules", {}))
 		and valid_schedule(options.get("schedule", []), int(options.rounds))
 		and _whole(options.get("bots"), 0, MAX_BOTS)
 		and _whole(options.get("level", 1), 0, 2)

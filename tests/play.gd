@@ -5,6 +5,7 @@ const Data := preload("res://client/game/catalog.gd")
 const Pilot := preload("res://client/driving/pilot.gd")
 const Ghost := preload("res://client/driving/ghost.gd")
 const Crew := preload("res://client/game/crew.gd")
+const Tape := preload("res://client/replay/tape.gd")
 
 var _errors := 0
 var _game: Node
@@ -179,6 +180,7 @@ func _run() -> void:
 		"finish shot never extends the race or recording")
 	_check(race._results and race._record and race._driver.finish_ms > 0, "finish")
 	_check(race.get_node("%Panel").visible and not race.get_node("%HUD").visible, "scoreboard")
+	var recording: Tape = race._tape
 	race.get_node("%Panel").retry.emit()
 	while _game._opening:
 		await process_frame
@@ -195,11 +197,37 @@ func _run() -> void:
 	_check(_game._lobby.visible, "invite form")
 	_game._back()
 	_check(not _game._lobby and menu.visible, "main menu")
+	await _studio_clocks(menu, recording)
 	_replay()
 	await process_frame
 	if _errors == 0:
 		print("Scene and playback tests passed")
 	quit(1 if _errors else 0)
+
+
+func _studio_clocks(menu: Control, recording: Tape) -> void:
+	var custom := {"countdown": 5, "limit": 30}
+	menu._options.start_rules = custom
+	menu._studio()
+	for mode in ["Replays", "Workshop"]:
+		menu.find_child(mode, true, false).pressed.emit()
+		if mode == "Replays":
+			_game._library.challenge.emit(recording, 1)
+		else:
+			_game._workshop._test_drive()
+		while _game._opening:
+			await process_frame
+		var race: Node = _game._race
+		race.set_physics_process(false)
+		race._skip_intro()
+		_check(race._sim.frame.time_ms == -3000, "default countdown in " + mode)
+		for i in race._sim.COUNTDOWN - race._sim.frame.tick:
+			race._sim.step(Vector2.ZERO, false)
+		_check(race._sim.frame.remaining_ms == 360000, "default race limit in " + mode)
+		race.quit_race.emit()
+		_game._back()
+		await process_frame
+	_check(menu.race_config().get("start_rules") == custom, "Studio leaves Solo settings intact")
 
 
 func _wipeout(race: Node) -> void:

@@ -33,7 +33,7 @@ static func capture(config: Dictionary, custom: Array) -> Dictionary:
 
 static func options(source: Dictionary) -> Dictionary:
 	var settings := Rules.DEFAULT.duplicate()
-	for key in ["event", "mods", "rounds", "schedule", "playlist", "knockout"]:
+	for key in ["event", "mods", "rounds", "schedule", "playlist", "knockout", "start_rules"]:
 		if source.has(key):
 			settings[key] = source[key]
 	return settings.duplicate(true)

@@ -114,6 +114,8 @@ can share the wheel when the controls switch every 15 seconds.
 | [![The starter library and Jakarta Rush Hour’s route, rules and difficulty](docs/media/presets-v010.jpg)](docs/media/presets-v010.jpg) | [![Two tiny cars leaving the ramp on Orbital Mistake](docs/media/weekend-v010.jpg)](docs/media/weekend-v010.jpg) |
 
 Keep the route, swap in your favorite track or shuffle the whole cup.
+In **Race rules → [Grid & timers](docs/presets.md#grid-and-timers)**,
+swap two cars, put the last winner at the back or set a race clock.
 Apply the setup, make your changes, then **Save setup**. Keep up to
 **24 custom races**, star your favorites and [share a code](docs/presets.md#share-a-race).
 Your friend can preview every rule before saving. Only the host can

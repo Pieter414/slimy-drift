@@ -90,7 +90,7 @@ var _hits := 0
 var _gate := 0
 var _air := false
 var _fall := false
-var _count := 4
+var _count := -1
 var _wrong_time := 0.0
 var _next_horn_ms := 0
 var _objective := {}
@@ -287,7 +287,7 @@ func _mark_gate() -> void:
 func _eligible() -> bool:
 	return (
 		not online and not couch and not challenge and _story.is_empty() and _sim.mods == 0
-		and _sim.event == "" and not series.config.get("drill", false)
+		and _sim.event == "" and not series.config.get("drill", false) and not series.config.get("start_rules", {})
 	)
 
 
@@ -785,7 +785,7 @@ func _visuals(dt: float) -> void:
 	$Fleet.draw_links(_sim.frame)
 	circuit.props.step(dt)
 	if _sim.frame.phase == "intro":
-		_flight.travel(_sim.frame.time_ms)
+		_flight.travel(_sim.frame.time_ms, _sim.frame.get("countdown", 3))
 		return
 	if _flight.visible:
 		_flight.finish($Chase)
@@ -1141,6 +1141,6 @@ func _mode_label(cup: Dictionary) -> String:
 		return "Split screen"
 	if couch:
 		return "Shared car"
-	if _sim.mods:
+	if _sim.mods or series.config.get("start_rules", {}):
 		return "Custom race"
 	return "Time trial" if _roster.size() == 1 else "Solo"

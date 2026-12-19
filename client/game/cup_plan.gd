@@ -3,6 +3,7 @@ extends RefCounted
 ## race but can never take a place in a duel from a qualifying driver.
 const Events := preload("res://client/driving/events.gd")
 const Crew := preload("res://client/game/crew.gd")
+const StartRules := preload("res://client/game/start_rules.gd")
 
 
 static func available(event: String, mode: String, shared_screen: bool, knockout: bool) -> bool:
@@ -34,6 +35,8 @@ static func normalize(options: Dictionary) -> void:
 		options.erase("playlist")
 	if options.rounds <= 1 or options.get("event", "") in ["teams", "journey"]:
 		options.erase("knockout")
+	if options.has("start_rules"):
+		StartRules.copy_into(options, options.start_rules)
 
 
 ## The grid may change between rounds. A completed event no longer blocks

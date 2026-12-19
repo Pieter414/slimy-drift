@@ -1,6 +1,9 @@
 package main
 
-import "math"
+import (
+	"cmp"
+	"math"
+)
 
 // Event IDs are stable on the wire and in SDR3. The empty event is the
 // original first-across circuit. Event meters and winners belong to the
@@ -97,23 +100,25 @@ func (r *race) prepareEvent() bool {
 			return false
 		}
 	}
+	duration := r.startRules.Duration
 	switch r.event {
 	case seek:
 		r.mods |= tinyTrouble
-		r.deadlineMS = 110000
-	case arena:
-		r.deadlineMS = 90000
-	case crown, bounty:
-		r.deadlineMS = 90000
+		r.deadlineMS = cmp.Or(duration, 110) * 1000
+	case arena, crown, bounty:
+		r.deadlineMS = cmp.Or(duration, 90) * 1000
 	case tandem:
-		r.deadlineMS = min(r.deadlineMS, 150000)
+		r.deadlineMS = cmp.Or(duration, 150) * 1000
 	case infection:
-		r.deadlineMS = min(r.deadlineMS, 120000)
+		r.deadlineMS = cmp.Or(duration, 120) * 1000
+	default:
+		r.deadlineMS = cmp.Or(r.startRules.Limit*1000, lapTimeMS*r.laps)
 	}
 	return true
 }
 
-func (r *race) placeGrid(d *racer, position int) {
+func (r *race) placeGrid(d *racer) {
+	position := d.startPlace
 	d.Opposite = r.event == wrongWay && position%2 == 0
 	index := position
 	if r.event == wrongWay {
@@ -128,7 +133,7 @@ func (r *race) placeGrid(d *racer, position int) {
 	case teams, cops:
 		d.Job = 1 + d.slot%2
 	case seek, infection, potato:
-		if position == 1 {
+		if d.slot == 0 {
 			d.Job = 1
 			if r.event == potato {
 				d.Until = greenTick + 18*60
@@ -147,10 +152,10 @@ func (r *race) placeGrid(d *racer, position int) {
 		d.spec = cars["angkot"]
 	case convoy:
 		d.Meter = 100
-		if position == 1 {
+		if d.slot == 0 {
 			d.Job, d.spec = 1, cars["oleng"]
 		} else {
-			d.Job = 2 + (position-2)%2
+			d.Job = 2 + (d.slot-1)%2
 		}
 	case haunted:
 		d.haunt = &lapHistory{}
@@ -158,7 +163,7 @@ func (r *race) placeGrid(d *racer, position int) {
 		d.Job, d.Meter, d.Until = 10, 100, 100
 	}
 	if r.platform() {
-		angle := float64(d.slot) * math.Pi / 5
+		angle := float64(position-1) * math.Pi / 5
 		d.pos = vec{math.Sin(angle) * 17, math.Cos(angle) * 17}
 		d.yaw, d.y = angle, r.deck()
 	}

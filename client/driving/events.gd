@@ -25,22 +25,22 @@ const HELP := [
 	"Alternate grid places race in opposite directions on the same road. Follow your rings to the finish.",
 	"A collision passes the potato. When the 18-second fuse burns out, the holder drops out. Finish first or survive alone.",
 	"Get a getaway car across the line or arrest every getaway driver. Hard hits and low-speed pins fill the arrest meter.",
-	"Shove rivals off a shrinking disc. Be the last car left, or the closest to the center after 90 seconds.",
-	"Infected cars spread slime on impact. Stay clean for two minutes or get a clean car across the finish.",
+	"Shove rivals off a shrinking disc. Be the last car left, or the closest to the center when time runs out.",
+	"Infected cars spread slime on impact. Stay clean until time runs out or get a clean car across the finish.",
 	"Deliver your cargo first. Crashes and recoveries cost cargo health. A broken load stops the car for a replacement.",
-	"Drift together within 16 m to score. Lead on points when someone finishes or the 150-second clock runs out.",
+	"Drift together within 16 m to score. Lead on points when someone finishes or time runs out.",
 	"One teammate drives at a time. Pass all six controls every two rings. Get your team across the line first.",
 	"Stay ahead of the lava. The chase starts after 16 seconds. Cross the line first or be the last survivor.",
-	"Hide behind giant drums for a 20-second head start. The seeker then gets 90 seconds to tag every hider.",
+	"Hide behind giant drums for a 20-second head start. The seeker must tag every hider before time runs out.",
 	"Mint against Cherry. Each finisher earns points for the team. The highest combined score wins.",
 	"Elastic links join pairs or a final trio. Race the whole chain to the finish. Your last car sets the team's time.",
 	"Run an angkot route. Pick up at rings 1 and 5. Drop off at 3 and 7. Finish with the most paid fares.",
 	"Past laps return as solid ghosts. Race at least two laps and dodge earlier versions of everyone on the road.",
 	"Honk to hide a trap at the next numbered ring on your side of the road. Avoid the traps next lap and finish first.",
 	"The captain steers the front and recovers. The partner steers the rear and drifts. Both drivers get gas and brake.",
-	"Take the crown and keep moving. The longest moving reign wins after 90 seconds or the first finish.",
+	"Take the crown and keep moving. The longest moving reign wins at the first finish or when time runs out.",
 	"Deliver the truck's cargo before time runs out. Raiders win if they destroy the load or stop the delivery.",
-	"Hit your marked target off the road within four seconds of contact. Lead on claims at 90 seconds or the first finish.",
+	"Hit your marked target off the road within four seconds of contact. Lead on claims at the first finish or when time runs out.",
 	"Outrun a giant slime, dinosaur or train. Bring everyone home before your team runs out of shared lives.",
 	"Race a Grand Prix with Arcade or Hardcore damage. Heat, tire wear and damage follow you to the next circuit."
 ]
@@ -167,15 +167,19 @@ static func chaser(event: String, s: Dictionary) -> bool:
 	return (event == "cops" and s.job == 2) or (event == "infection" and s.job == 1) or (event == "convoy" and s.job != 1)
 
 
-static func spawn(track: Dictionary, event: String, position: int, count: int) -> Dictionary:
-	var index := position
-	var opposite := event == "wrong_way" and position % 2 == 0
+static func spawn(track: Dictionary, event: String, position: int, count: int, start_place := 0) -> Dictionary:
+	# Roster position owns the event role. Only the physical start can move.
+	if not start_place:
+		start_place = position
+	var index := start_place
+	var opposite := event == "wrong_way" and start_place % 2 == 0
 	if event == "wrong_way":
-		index -= (position + 1) % 2
+		index -= (start_place + 1) % 2
 	var course := Data.two_way(track.id, not track.reverse) if opposite else track
 	var s := Drive.grid(course.path, index, course)
 	s.id = position
-	s.place = position
+	s.place = start_place
+	s._start_place = start_place
 	s.job = 0
 	s.meter = 0
 	s.until = 0
@@ -209,7 +213,7 @@ static func spawn(track: Dictionary, event: String, position: int, count: int) -
 	if event in RoadEvents.SCORE:
 		s._score_by_meter = true
 	if platform(event):
-		var angle := (position - 1) * PI / 5
+		var angle := (start_place - 1) * PI / 5
 		s.x = sin(angle) * 17.
 		s.z = cos(angle) * 17.
 		s.yaw = angle

@@ -7,6 +7,7 @@ const Crew := Presets.Crew
 const Plan := Presets.Plan
 const Rules := Presets.Rules
 const Events := Presets.Events
+const StartRules := preload("res://client/game/start_rules.gd")
 
 
 static func snapshot(config: Dictionary, mode: String) -> Dictionary:
@@ -70,6 +71,8 @@ static func resolve(source: Dictionary, context: Dictionary) -> Dictionary:
 	var mode: String = options.mode
 	if room and not context.host:
 		result.block = "Only the host can change the race. You can still save or share it."
+	elif room and options.has("start_rules") and not context.get("supports_start_rules", true):
+		result.block = StartRules.UNSUPPORTED
 	elif local and context.handheld:
 		result.block = "Local play needs a desktop."
 	elif room and context.split and mode != "classic":
@@ -124,6 +127,7 @@ static func resolve(source: Dictionary, context: Dictionary) -> Dictionary:
 
 static func rules(options: Dictionary) -> String:
 	var titles := Rules.names(options.mods)
+	titles.append_array(StartRules.summary(options.get("start_rules", {})))
 	if options.swap:
 		titles.append("Hot Swap")
 	return "  ·  ".join(titles) if titles else "Classic rules  ·  Cosmetic damage"
@@ -133,20 +137,21 @@ static func duration(options: Dictionary) -> String:
 	var seconds := 0.
 	for i in options.rounds:
 		var event: String = options.playlist[i] if options.get("playlist", []) else options.event
+		var limit := StartRules.seconds(options.get("start_rules", {}), event, options.laps)
 		if event in Events.DURATIONS:
-			seconds += Events.DURATIONS[event]
+			seconds += limit
 		else:
 			# Approximate the moving time at 54 km/h. Unplanned GP rounds
 			# use the opening circuit as a baseline until the next draw.
 			var track: String = options.schedule[i] if options.schedule else options.track
-			seconds += Data.route(track).distance * options.laps / 15.
+			seconds += minf(limit, Data.route(track).distance * options.laps / 15.)
 	return "~%d min" % maxi(1, roundi(seconds / 60.))
 
 
 static func summary(options: Dictionary) -> String:
 	var series := "%d lap%s" % [options.laps, "s" if options.laps > 1 else ""]
 	if Events.platform(options.event):
-		series = "%d sec" % Events.DURATIONS[options.event]
+		series = "%d sec" % StartRules.seconds(options.get("start_rules", {}), options.event, options.laps)
 	if options.rounds > 1:
 		series = "%s × %d" % ["Knockout" if options.get("knockout", false) else "GP", options.rounds]
 	var rivals := "%d %s bot%s" % [options.bots, Presets.LEVELS[options.level], "" if options.bots == 1 else "s"]
@@ -161,6 +166,12 @@ static func details(options: Dictionary, explain := false) -> String:
 	elif options.adaptive and (Plan.includes_event(options, "arena") or Plan.includes_event(options, "seek")):
 		assist = "On with rivals outside arenas"
 	var lines := PackedStringArray([summary(options), "Adaptive  " + assist, rules(options), ""])
+	var settings: Dictionary = options.get("start_rules", {})
+	if settings.get("order") == "custom":
+		var slots := PackedStringArray()
+		for slot in settings.slots:
+			slots.append(str(int(slot) + 1))
+		lines.append("Roster order from pole: " + ", ".join(slots))
 	var events := PackedStringArray()
 	for i in options.rounds:
 		var event: String = options.playlist[i] if options.get("playlist", []) else options.event
@@ -170,7 +181,9 @@ static func details(options: Dictionary, explain := false) -> String:
 		var name := str(Data.route(track).name) if options.schedule or i == 0 else "Next draw"
 		var length := "%d lap%s" % [options.laps, "s" if options.laps > 1 else ""]
 		if event in Events.DURATIONS:
-			length = "%d sec" % Events.DURATIONS[event]
+			length = "%d sec" % StartRules.seconds(settings, event, options.laps)
+		elif settings.has("limit"):
+			length += " in " + StartRules.clock(settings.limit)
 		lines.append("%02d   %s  ·  %s  ·  %s" % [i + 1, name, Events.title(event), length])
 	if explain:
 		# Reuse the field guide explanations. A mixed GP can change the
