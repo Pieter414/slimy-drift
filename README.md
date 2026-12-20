@@ -1,3 +1,7 @@
+> **Experimental branch: [Stage 2 Bot Lab](docs/bot-lab.md).** Open **Home → Bot Lab**
+> to race or watch the bots offline. The built-in teacher is untrained.
+> Import a selected learned driver to race Speed Demon.
+
 <h1 align="center">
   <a href="#watch-the-trailer">
     <img src="docs/media/road-trip-v010.jpg" width="100%" alt="Slimmy Drift · The World’s Worst Road Trip · Watch the trailer">
