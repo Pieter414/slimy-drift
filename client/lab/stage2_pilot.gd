@@ -7,9 +7,11 @@ const Start := preload("res://client/game/start_rules.gd")
 var policy: Policy
 var handbrake := false
 var degraded := false
+var speed_bias := 0.0
+var line_offset := 0.0
+var direct_axes := Vector2.ZERO
 var _held := PackedFloat32Array()
 var _best := 0.0
-var _biased := false
 
 
 func _init(lane: int, track: Dictionary, limits: PackedFloat32Array, driver: Policy) -> void:
@@ -101,24 +103,26 @@ func input_for(
 		return super.input_for(s, car, dt, traffic, laps)
 	if policy.mode == "direct":
 		handbrake = _held[2] > 0.0
-		return Vector2(_held[0], _held[1])
+		direct_axes = Vector2(_held[0], _held[1])
+		return direct_axes
 	var allowed := _corner_open(s)
-	var speed := _held[0] if allowed else 0.0
+	speed_bias = .08 * _held[0] if allowed else 0.0
 	var line := _held[1] if allowed and policy.mode == "line" else 0.0
 	var home := _home_lane
 	if line != 0.0:
 		var room := maxf(0.0, _track.half_width - Drive.RADIUS - absf(home))
-		_home_lane += minf(.75, room) * line
-	elif _biased:
+		line_offset = minf(.75, room) * line
+		_home_lane += line_offset
+	elif line_offset != 0.0:
+		line_offset = 0.0
 		_lane = home
-	_biased = line != 0.0
 	var i: int = s.near.segment
 	var j := (i + 1) % _limits.size()
 	var a := _limits[i]
 	var b := _limits[j]
-	if speed != 0.0:
-		_limits[i] = minf(18.0, a * (1.0 + .08 * speed))
-		_limits[j] = minf(18.0, b * (1.0 + .08 * speed))
+	if speed_bias != 0.0:
+		_limits[i] = minf(18.0, a * (1.0 + speed_bias))
+		_limits[j] = minf(18.0, b * (1.0 + speed_bias))
 	var axes := super.input_for(s, car, dt, traffic, laps)
 	_limits[i] = a
 	_limits[j] = b

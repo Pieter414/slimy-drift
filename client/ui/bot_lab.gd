@@ -211,10 +211,18 @@ func refresh() -> void:
 	_start.text = "Watch race" if watch else "Start race"
 	UI.symbol(_start, "play" if watch else "flag")
 	_tip.add_theme_color_override("font_color", UI.SUBTLE)
-	_tip.text = "Arrows switch drivers   ·   Tab toggles auto camera   ·   Space toggles speed" if watch else "Factory car specs   ·   No catch-up boost"
+	_tip.text = _watch_hint() if watch else "Factory car specs   ·   No catch-up boost"
 	if draft.mode == Heat.Mode.PRO:
 		_tip.text = "You vs. the original Quick Pro. The Stage 2 driver sits out."
 	_tip.tooltip_text = _tip.text
+
+
+func _watch_hint() -> String:
+	if Profile.has_touch_controls():
+		return "Tap arrows to follow a car   ·   Auto switches cars   ·   Fast finish speeds up"
+	if not Input.get_connected_joypads().is_empty():
+		return "LB / RB switch drivers   ·   Y toggles auto camera   ·   A toggles speed"
+	return "Arrows switch drivers   ·   Tab toggles auto camera   ·   Space toggles speed"
 
 
 func _mark(button: Button, active: bool) -> void:

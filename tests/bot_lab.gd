@@ -6,6 +6,7 @@ const Archive := preload("res://client/game/archive.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Drive := preload("res://client/driving/drive_model.gd")
 const Library := preload("res://client/replay/library.gd")
+const LabSectors := preload("res://client/ui/lab_sectors.gd")
 const Packs := preload("res://tests/stage2_policy.gd")
 const Presets := preload("res://client/game/race_presets.gd")
 const Guide := preload("res://client/ui/field_guide.gd")
@@ -96,6 +97,12 @@ func _run() -> void:
 func _settings() -> void:
 	var draft: Heat.Draft = _lab.draft
 	_check(draft.mode == Heat.Mode.WATCH and draft.pace and "Untrained" in _lab._info.text, "honest demo")
+	var touch: int = _profile.touch
+	_profile.touch = 1
+	_lab.refresh()
+	_check("Fast finish" in _lab._tip.text and "Tab" not in _lab._tip.text, "touch spectators get tap controls")
+	_profile.touch = touch
+	_lab.refresh()
 	var help := _lab.find_child("LabGuide", true, false)
 	help.grab_focus()
 	help.pressed.emit()
@@ -224,6 +231,7 @@ func _watch() -> void:
 		and sim.human_count == 0 and sim.cars.size() == 2, "observer without a seat or room actions")
 	_check(race._watch.visible and not race.get_node("%Controls")._enabled
 		and race.get_node("%HUD").spectating and race._watch._fast.visible, "offline spectator toolbar")
+	_check(race._watch._result.text == "Stock plan", "guarded start uses the base pilot")
 	race._recover()
 	race._honk()
 	_check(sim.cars[0].recoveries == 0 and sim.cars[0].honks == 0 and sim.cars[0].tune == 0, "no driver input")
@@ -233,6 +241,8 @@ func _watch() -> void:
 	await _capture("watch")
 	_key(race, KEY_RIGHT)
 	_check(race._view.id == 2 and race._watch._name.text == "Pro" and not race._broadcast.enabled, "manual camera")
+	race._physics_process(sim.STEP)
+	_check(race._watch._result.text == "Original Quick Pro", "readout follows the manual camera")
 	_key(race, KEY_TAB)
 	_check(race._broadcast.enabled, "auto camera")
 	race._watch._previous.pressed.emit()
@@ -273,6 +283,47 @@ func _watch() -> void:
 	race.get_node("%Panel").leave.emit()
 	await process_frame
 	_check(_lab.visible and _lab._start.has_focus() and not _game._race, "pause to setup")
+
+
+func _readout(bar: Control) -> void:
+	var draft := Heat.Draft.new()
+	_check(draft.policy.read(Packs.actor("ppo-line")) == OK, "readout fixture")
+	var pilot := ExhibitionRace.new(Heat.new(draft)).challenger
+	pilot.speed_bias = -.08
+	pilot.line_offset = .75
+	bar.lab_driver(pilot)
+	_check(bar._result.text == "Target -8.0%  Line +0.75 m", "tactical request units and signs")
+	await _fits_readout(bar._result)
+	await _capture("target")
+	_check(draft.policy.read(Packs.actor("direct")) == OK, "direct readout fixture")
+	pilot.direct_axes = Vector2(-1., -1.)
+	pilot.handbrake = true
+	bar.lab_driver(pilot)
+	_check(bar._result.text == "L 100%  Brake 100%  Drift", "direct readout and handbrake")
+	await _fits_readout(bar._result)
+	pilot.direct_axes.x = 1.
+	bar.lab_driver(pilot)
+	_check(bar._result.text.begins_with("R 100%"), "right steering")
+	await _fits_readout(bar._result)
+	pilot.direct_axes.x = 0.
+	bar.lab_driver(pilot)
+	_check(bar._result.text.begins_with("Center"), "straight steering")
+	await _fits_readout(bar._result)
+	pilot.direct_axes = Vector2(0., .5)
+	pilot.handbrake = false
+	bar.lab_driver(pilot)
+	_check("Gas 50%" in bar._result.text and not "Drift" in bar._result.text, "release handbrake")
+	pilot.degraded = true
+	bar.lab_driver(pilot)
+	_check(bar._result.text == "Stock fallback", "failed action clears direct readout")
+
+
+func _fits_readout(label: Label) -> void:
+	await process_frame
+	var font := label.get_theme_font("font")
+	var width := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+	_check(label.size.x >= width, "readout fits: %s vs %s" % [label.size.x, width])
+	_check(font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x <= 168., "narrow readout: " + label.text)
 
 
 func _finish_frame(race: Node, second := false) -> void:
@@ -325,6 +376,7 @@ func _paired() -> void:
 	var driver: Heat.Policy = race._sim.challenger.policy
 	_check(race._watch._name.text == "Speed Demon", "selected opponent on camera")
 	await _capture("selected")
+	await _readout(race._watch)
 	_complete(race)
 	var panel := race.get_node("%Panel")
 	var swap := panel.find_child("SwapLanes", true, false)
@@ -340,6 +392,9 @@ func _paired() -> void:
 	var paired := panel.find_child("BothLanes", true, false)
 	_check(paired and not panel.find_child("SwapLanes", true, false), "second finish shows combined times")
 	_check(panel.find_child("Headline", true, false).text == "Second race complete!", "distinct second heat")
+	_check(panel.find_child("Winner", true, false).title == "RACE 2 WINNER", "podium names the second heat")
+	_check(panel.find_child("Headline", true, false).get_parent().get_child(-1).text
+		== "Both lanes   ·   Speed Demon by 0.700 s", "heading gives the aggregate result")
 	var values := []
 	for cell in paired.get_children():
 		values.append(cell.text)
@@ -374,12 +429,14 @@ func _compare_totals() -> void:
 	for tie in [false, true]:
 		if tie:
 			rows[1].previous_ms += 1000
-		var table := preload("res://client/ui/lab_sectors.gd").new(rows)
+		var table := LabSectors.new(rows)
 		var times := table.get_node("BothLanes")
 		if tie:
+			_check(LabSectors.combined_result(rows).ends_with("Tie"), "a tie has no overall winner")
 			_check(times.get_child(9).text == "Tie" and times.get_child(14).text == "Tie"
 				and times.get_child(13).tooltip_text.is_empty(), "identical totals do not award a lead")
 		else:
+			_check(LabSectors.combined_result(rows).ends_with("Speed Demon by 1.000 s"), "second race runner-up wins overall")
 			_check(times.get_child(9).text == "+1.000" and "Speed Demon" in times.get_child(13).tooltip_text,
 				"second heat winner can lose on combined time")
 		table.free()
@@ -494,6 +551,7 @@ func _human_finish(race: Node) -> void:
 		race._physics_process(sim.STEP)
 	_check(race._watch.visible and race._view.id == 2 and race._watch._name.text == "Pro"
 		and not race.get_node("%Controls")._enabled, "watch Pro after finishing")
+	_check("You" in race._watch._result.text, "a finisher keeps their own result while watching")
 	_key(race, KEY_SPACE)
 	_check(sim.fast_finish and sim.frame.remaining_ms > 200000, "fast finish without shortening the deadline")
 	sim.frame.tick = sim._frame_limit - 1

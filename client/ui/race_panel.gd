@@ -15,6 +15,7 @@ const VictoryStage := preload("res://client/ui/victory_stage.gd")
 const Preview := preload("res://client/ui/highlight_preview.gd")
 const Court := preload("res://client/ui/crash_court.gd")
 const Board := preload("res://client/ui/finish_board.gd")
+const LabSectors := preload("res://client/ui/lab_sectors.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Data := preload("res://client/game/catalog.gd")
 const Pages := preload("res://client/ui/podium_pages.gd")
@@ -212,7 +213,7 @@ func results(
 	var board := Board.new()
 	board.display(rows)
 	if extras.has("lab"):
-		board.add_child(preload("res://client/ui/lab_sectors.gd").new(rows))
+		board.add_child(LabSectors.new(rows))
 	overview.add_child(UI.expand(board))
 	_show_winner(overview, finishers, extras, record)
 	_add_page("Standings", overview)
@@ -314,6 +315,8 @@ func _show_winner(overview: HBoxContainer, finishers: Array, extras: Dictionary,
 	winner.compact = true
 	winner.celebrating = not finishers.is_empty() and finishers.front().mine
 	winner.title = "PERSONAL BEST" if record and winner.celebrating else "FIRST PLACE"
+	if extras.has("previous_ms"):
+		winner.title = "RACE 2 WINNER"
 	winner.rows = finishers.slice(0, 1)
 	winner.custom_minimum_size.y = 242
 	winner.size_flags_vertical = SIZE_EXPAND_FILL
@@ -339,7 +342,9 @@ func _results_header(title: String, me: Dictionary, rows: Array[Dictionary], neu
 	var summary := ""
 	if neutral:
 		summary = "No finishers"
-		if not rows.is_empty() and rows.front().time_ms > 0:
+		if not rows.is_empty() and rows.front().has("previous_ms"):
+			summary = LabSectors.combined_result(rows)
+		elif not rows.is_empty() and rows.front().time_ms > 0:
 			summary = "Winner   ·   " + rows.front().name
 	else:
 		var bumps := "1 bump" if me.hits == 1 else "%d bumps" % me.hits

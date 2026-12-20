@@ -165,6 +165,7 @@ func _controls() -> void:
 	for i in 6:
 		race.step(Vector2.ZERO, false)
 		_check(race._inputs[0].is_equal_approx(Vector2(.4, .7)) and race.cars[0].handbrake, "held direct action")
+		_check(race.challenger.direct_axes == race._inputs[0], "spectators see the held steering and throttle")
 		probe.output = PackedFloat32Array([-.5, -.1, 0.])
 	_check(probe.calls == 1, "one inference per six simulation ticks")
 	race.step(Vector2.ONE, true)
@@ -199,6 +200,7 @@ func _tactics() -> void:
 	var stock := pro.input_for(s, Data.cars.grt, Race.STEP, [s])
 	var tuned := pilot.input_for(s, Data.cars.grt, Race.STEP, [s])
 	_check(tuned.y > stock.y and pilot._lane > pro._lane, "eligible speed and line bias")
+	_check(pilot.speed_bias == .08 and pilot.line_offset == .75, "report the bounded request before steering")
 	_check(pilot._limits == original and limits == original and pilot._home_lane == pro._home_lane, "restore plan")
 	for field in ["protect", "air", "stun", "fall", "_gates", "recoveries"]:
 		var state := s.duplicate()
@@ -206,6 +208,7 @@ func _tactics() -> void:
 		var command := pilot.input_for(state, Data.cars.grt, Race.STEP, [state])
 		var expected := pro.input_for(state, Data.cars.grt, Race.STEP, [state])
 		_check(command == expected and pilot._lane == pro._lane, "stock controls during " + field)
+		_check(pilot.speed_bias == 0.0 and pilot.line_offset == 0.0, "no stale request during " + field)
 	s.recoveries = 1
 	_check(not pilot._corner_open(s), "retry approach remains protected after protection expires")
 	pilot = Stage2Pilot.new(1, track, limits, policy)

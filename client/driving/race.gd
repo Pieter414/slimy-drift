@@ -804,6 +804,8 @@ func _visuals(dt: float) -> void:
 	$Fleet.advance_finish(_sim.frame, _sim.laps, dt)
 	if _finished:
 		_switch_target()
+	if _id == 0 and _sim is ExhibitionRace and _watch.visible and _sim.frame.phase == "racing":
+		_watch.lab_driver(_sim.challenger if _view.id == series.bot_id else null)
 	if _actions:
 		_actions.sync(_sim.frame, _watch, _view.id, %HUD.display_name(_view.id))
 	var visual_tick := int(_sim.frame.get("render_tick", _sim.frame.tick))

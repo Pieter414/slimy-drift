@@ -7,6 +7,7 @@ signal direction_toggled
 
 const UI := preload("res://client/ui/widgets.gd")
 const Data := preload("res://client/game/catalog.gd")
+const Stage2Pilot := preload("res://client/lab/stage2_pilot.gd")
 var _row: HBoxContainer
 var _middle: VBoxContainer
 var _name: Label
@@ -18,6 +19,7 @@ var _fast: Button
 var _director: Button
 var directing := true
 var _fast_finish := false
+var _bot_only := false
 
 
 func _ready() -> void:
@@ -73,6 +75,7 @@ func _arrow(symbol: String, direction: int) -> Button:
 
 
 func follow(me: Dictionary, target: String, count: int, online: bool, fast: bool) -> void:
+	_bot_only = not online and me.get("id", 1) == 0
 	var result := "You  #%d   ·   %s" % [me.place, Data.format_time(me.finish_ms)]
 	if me.get("id", 1) == 0:
 		result = "Spectator"
@@ -94,6 +97,28 @@ func follow(me: Dictionary, target: String, count: int, online: bool, fast: bool
 	_fit()
 
 
+## In a bot-only heat the spectator has no personal result. Show the current
+## request after the pilot's safety checks, before the speed cap and steering.
+func lab_driver(pilot: Stage2Pilot) -> void:
+	if not pilot:
+		_result.text = "Original Quick Pro"
+	elif pilot.degraded:
+		_result.text = "Stock fallback"
+	elif pilot.policy.mode == "direct":
+		var axes := pilot.direct_axes
+		var steering := roundi(axes.x * 100.)
+		var turn := "Center" if not steering else "%s %d%%" % ["L" if steering < 0 else "R", absi(steering)]
+		var pedal := "Gas" if axes.y >= 0 else "Brake"
+		_result.text = "%s  %s %.0f%%%s" % [turn, pedal, absf(axes.y) * 100., "  Drift" if pilot.handbrake else ""]
+	elif pilot.speed_bias == 0.0 and pilot.line_offset == 0.0:
+		_result.text = "Stock plan"
+	else:
+		var target := "Target %+.1f%%" % (pilot.speed_bias * 100.)
+		if pilot.policy.mode == "line":
+			target += "  Line %+.2f m" % pilot.line_offset
+		_result.text = target
+
+
 func _fit() -> void:
 	if not visible:
 		return
@@ -108,6 +133,8 @@ func _fit() -> void:
 	_next.custom_minimum_size.x = _previous.custom_minimum_size.x
 	_director.custom_minimum_size.x = 84 if narrow else 98
 	_middle.custom_minimum_size.x = 168 if narrow else (230 if compact else 302)
+	if _bot_only:
+		_result.add_theme_font_size_override("font_size", 12 if narrow else 15)
 	_tracking.add_theme_font_size_override("font_size", 14 if narrow else 16)
 	_name.custom_minimum_size.x = minf(96. if narrow else (145. if compact else 216.),
 		_name.get_theme_font("font").get_string_size(_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x + 2.)

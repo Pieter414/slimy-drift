@@ -55,17 +55,29 @@ func _elapsed(times: PackedInt32Array, gate: int) -> int:
 	return times[gate] - (times[gate - 1] if gate else 0)
 
 
+static func _total(row: Dictionary) -> int:
+	return row.previous_ms + row.time_ms
+
+
+static func combined_result(rows: Array[Dictionary]) -> String:
+	var gap := _total(rows[0]) - _total(rows[1])
+	if not gap:
+		return "Both lanes   ·   Tie"
+	var faster := rows[0] if gap < 0 else rows[1]
+	return "Both lanes   ·   %s by %.3f s" % [faster.name, absi(gap) * .001]
+
+
 func _both_lanes(rows: Array[Dictionary]) -> void:
 	var times := Table.new("BothLanes", 5)
 	add_child(times)
 	times.cell("Both lanes", true, true)
 	for title in ["Left lane", "Right lane", "Total", "Total gap"]:
 		times.cell(title, false, true)
-	var first: int = rows[0].previous_ms + rows[0].time_ms
-	var second: int = rows[1].previous_ms + rows[1].time_ms
+	var first := _total(rows[0])
+	var second := _total(rows[1])
 	var best := mini(first, second)
 	for row in rows:
-		var total: int = row.previous_ms + row.time_ms
+		var total := _total(row)
 		times.cell(row.name, true)
 		for lane in [1, 2]:
 			times.cell(Heat.Data.format_time(row.time_ms if row.start_place == lane else row.previous_ms))
