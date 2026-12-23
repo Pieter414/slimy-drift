@@ -105,6 +105,7 @@ func _start(track: Dictionary, prepared: PackedScene) -> Dictionary:
 func _finish(track: Dictionary, quality: int) -> void:
 	_test_hazards = track.has("theme")
 	set_meta(&"timeline", int(track.get("timeline", 0)))
+	_view.environment_id = track.get("theme", track.id)
 	_view.set_quality(quality)
 	_motion = CourseMotion.new(_view)
 	add_child(_view)
@@ -196,6 +197,7 @@ static func _generation_steps(track: Dictionary, view: View) -> Array[Callable]:
 	view.name = "Scenery"
 	view.layout_hash = _layout_hash(track)
 	var scene := Scenery.new(view, Path.new(track))
+	view.environment_id = scene.path.id
 	var atmosphere := Atmosphere.new()
 	var terrain := Terrain.new()
 	return [

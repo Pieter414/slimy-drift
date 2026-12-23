@@ -538,10 +538,14 @@ func _switch_target(direction := 0) -> void:
 
 
 func _quality() -> void:
+	Profile.Pipeline.camera($Chase, Profile)
+	if _flight._lens:
+		# Both lenses draw into the same viewport, never simultaneously.
+		_flight._lens.compositor = $Chase.compositor
 	if Profile.rumble == 0:
 		_rumble.stop()
 	circuit.set_quality(Profile.quality, Profile.render_level(Profile.shadows),
-		Profile.render_level(Profile.reflections), Profile.particle_level())
+		Profile.reflection_level(), Profile.particle_level())
 	$Mirror.configure()
 
 

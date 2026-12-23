@@ -4,6 +4,7 @@ extends RefCounted
 
 const Fragments := preload("res://client/world/fragments.gd")
 const Pattern := preload("res://client/world/fracture_mesh.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const CELL := 8.0
 const DURATION := 1.75
 const POOL_SIZE := 8
@@ -45,6 +46,7 @@ func _init(batches: Array[MultiMesh], world: Node3D = null) -> void:
 			# @MeshInstance3D name can already belong to a baked decoration.
 			emitter.name = "CrashFragments%d" % i
 			world.add_child(emitter)
+			SurfaceFinish.added(world, emitter)
 			_pool.append(emitter)
 	for batch: MultiMesh in sources:
 		var bounds := batch.mesh.get_aabb()

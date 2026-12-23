@@ -3,6 +3,7 @@ extends Node3D
 const Events := preload("res://client/driving/events.gd")
 const Rules := preload("res://client/game/rules.gd")
 const RoadStage := preload("res://client/world/road_stage.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const INK := Color("372458")
 const HONEY := Color("ffdb45")
 var _disc: Node3D
@@ -62,6 +63,7 @@ func create(event: String, track: Dictionary) -> void:
 			hot.position.z = (i / 13) * 1.15
 			hot.rotation.z = sin(i) * .15
 		_lava.hide()
+	SurfaceFinish.watch(self)
 
 
 func _item(parent: Node3D, shape: Mesh, tint: Color) -> MeshInstance3D:
@@ -75,6 +77,7 @@ func _item(parent: Node3D, shape: Mesh, tint: Color) -> MeshInstance3D:
 	item.material_override = _paints[tint]
 	item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(item)
+	SurfaceFinish.added(self, item)
 	return item
 
 

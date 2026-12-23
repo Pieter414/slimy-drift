@@ -1,7 +1,10 @@
 shader_type spatial;
-render_mode unshaded;
+render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://client/vehicles/finish_fade.gdshaderinc"
+#include "res://client/render/detail.gdshaderinc"
 
+global uniform bool realistic_rendering;
+uniform sampler2D grain_map : repeat_enable, filter_linear_mipmap;
 uniform vec4 jelly : source_color;
 uniform vec4 base : source_color;
 uniform vec2 sway;
@@ -17,9 +20,18 @@ uniform vec4 reaction;
 
 varying float height;
 varying vec3 light_normal;
+varying vec2 finish_uv;
 
 void vertex() {
+	finish_uv = detail_uv(VERTEX, NORMAL) * 1.74;
 	float part = UV.x;
+	if (realistic_rendering && part < 1.5) {
+		// Soften the highlight over the crown without smoothing away the
+		// lobes, the face or the silhouette of the low-poly model.
+		vec3 radial = vec3(VERTEX.x - .043 * smoothstep(.29, .72, VERTEX.y),
+				VERTEX.y - .26, VERTEX.z * 1.29);
+		NORMAL = normalize(mix(NORMAL, normalize(radial), .57 * smoothstep(.11, .24, VERTEX.y)));
+	}
 	if (part > 1.5 && part < 2.5) {
 		VERTEX.y = 0.358 + (VERTEX.y - 0.358) * eyes;
 		float side = sign(VERTEX.x);
@@ -60,22 +72,46 @@ void vertex() {
 	// Preserve apparent volume and keep the contact patch planted.
 	VERTEX.xz = VERTEX.xz * inversesqrt(stretch) + sway * bend;
 	VERTEX.y *= stretch;
-	NORMAL.y -= dot(NORMAL.xz, sway) * 3.0 * root * root;
+	if (realistic_rendering) {
+		// Transform the highlight with the inverse stretch of the gel.
+		NORMAL.xz *= sqrt(stretch) / (1. - .48 * peel);
+		NORMAL.y = (NORMAL.y - dot(NORMAL.xz, sway) * 3. * root * root / .692) / stretch;
+	} else {
+		NORMAL.y -= dot(NORMAL.xz, sway) * 3.0 * root * root;
+	}
 	light_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
 void fragment() {
-	if (finish_fade(FRAGCOORD.xy)) {
-		discard;
-	}
 	float part = UV.x;
-	if (part < 1.5 || (part > 4.5 && part < 6.5)) {
-		vec3 sun = normalize(vec3(0.38, 0.92, -0.42));
-		float light = clamp(dot(light_normal, sun), 0.0, 1.0);
-		float rim = pow(1.0 - max(0.0, dot(NORMAL, VIEW)), 3.0);
-		vec3 color = mix(base.rgb, jelly.rgb, smoothstep(0.02, 0.76, height));
-		ALBEDO = color * (0.91 + 0.095 * light) + 0.11 * light + rim * vec3(0.09, 0.14, 0.1);
+	bool skin = part < 1.5 || (part > 4.5 && part < 6.5);
+	vec3 color = skin ? mix(base.rgb, jelly.rgb, smoothstep(0.02, 0.76, height))
+			: (OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2)));
+	if (realistic_rendering) {
+		// A soft, backlit gel with a glossy skin. Eyes and mouth are matte
+		// so the small expression remains clear under a moving reflection.
+		bool face = part > 1.5 && part < 4.5;
+		vec4 grain = texture(grain_map, finish_uv);
+		AO = mix(1., grain.a, skin ? .015 : .069);
+		NORMAL = detail_normal(NORMAL, VERTEX, finish_uv, grain.rg, skin ? .015 : .069);
+		ROUGHNESS = (skin ? .298 : .618) + (grain.b - .5) * .10;
+		ALBEDO = color * (OUTPUT_IS_SRGB ? .87 : .97);
+		SPECULAR = face ? .07 : .5;
+		BACKLIGHT = skin ? color * .084 : vec3(0.);
+		bool sparkle = part > 6.5 && part < 8.5;
+		EMISSION = color * (sparkle ? .63 : skin ? .13 : .082);
 	} else {
-		ALBEDO = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
+		// Default keeps the original unlit palette, even in a tunnel.
+		if (skin) {
+			vec3 sun = normalize(vec3(0.38, 0.92, -0.42));
+			float light = clamp(dot(light_normal, sun), 0.0, 1.0);
+			float rim = pow(1.0 - max(0.0, dot(NORMAL, VIEW)), 3.0);
+			color = color * (0.91 + 0.095 * light) + 0.11 * light + rim * vec3(0.09, 0.14, 0.1);
+		}
+		ALBEDO = vec3(0.);
+		SPECULAR = 0.;
+		ROUGHNESS = 1.;
+		EMISSION = color;
 	}
+	if (finish_fade(FRAGCOORD.xy)) discard;
 }

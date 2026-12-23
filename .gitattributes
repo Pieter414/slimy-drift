@@ -6,6 +6,7 @@
 *.jpg binary
 *.gif binary
 *.webp binary
+*.hdr binary
 *.ogg binary
 *.wav binary
 *.glb binary

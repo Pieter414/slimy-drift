@@ -5,6 +5,7 @@ signal changed
 const Data := preload("res://client/game/catalog.gd")
 const Career := preload("res://client/game/career.gd")
 const Scaler := preload("res://client/game/resolution_scaler.gd")
+const Pipeline := preload("res://client/render/pipeline.gd")
 const Crew := preload("res://client/game/crew.gd")
 const Endpoint := preload("res://client/network/server_endpoint.gd")
 const TouchLayout := preload("res://client/driving/touch_layout.gd")
@@ -56,6 +57,11 @@ var certified := ""
 var laps := 3
 var rivals := 3
 var difficulty := 1
+var graphics_style := 0
+var advanced_renderer := true
+var bloom := true
+var temporal_aa := true
+var motion_blur := true
 var quality := 1
 var shadows := 0
 var reflections := 0
@@ -106,11 +112,13 @@ var _saved := ConfigFile.new()
 var _timer: Timer
 var _applying := false
 var _shadow_quality := -1
+var _saved_renderer := -1
 var _scaler := Scaler.new()
 var _sample_time := 0
 
 # Bounds also describe the on-disk settings schema. Unknown entries survive upgrades.
 const LIMITS := {
+	"graphics_style": [0, 1],
 	"garage_scene": [0, 3], "hud_preset": [0, 2],
 	"license_title": [0, 7], "license_color": [0, 4], "paint": [0, 8], "laps": [1, 5], "rivals": [0, Crew.MAX_CARS - 1], "difficulty": [0, 2],
 	"shadows": [0, 3], "reflections": [0, 3], "particles": [0, 3], "mirror_quality": [0, 3],
@@ -121,6 +129,7 @@ const LIMITS := {
 	"voice_mode": [0, 2], "voice_level": [0, 100], "master": [0, 100], "music": [0, 100], "sfx": [0, 100], "engine": [0, 100],
 }
 const TOGGLES := [
+	"advanced_renderer", "bloom", "temporal_aa", "motion_blur",
 	"vsync", "fullscreen", "show_fps", "effects", "shake", "show_ghost", "mirror", "adaptive",
 	"diagnostics", "reduced_motion", "share_license", "tutorial_seen", "auto_resolution", "check_updates",
 ]
@@ -207,8 +216,21 @@ func _ready() -> void:
 	apply_graphics()
 
 
+func realistic() -> bool:
+	return graphics_style == 1
+
+
 func render_level(option: int) -> int:
 	return quality if option == 0 else option - 1
+
+
+func reflection_level(tier := -1) -> int:
+	if reflections:
+		return reflections - 1
+	var level := quality if tier < 0 else tier
+	# Even on the phone preset the sky supplies the clear coat and glass.
+	# Explicit Off still suppresses specular reflections everywhere.
+	return maxi(1, level) if realistic() else level
 
 
 func particle_level() -> int:
@@ -219,13 +241,14 @@ func apply_graphics() -> void:
 	if _applying:
 		return
 	_applying = true
+	RenderingServer.global_shader_parameter_set(&"realistic_rendering", realistic())
 	Engine.max_fps = FPS_LIMITS[frame_limit]
 	var viewport := get_viewport()
 	_scaler.reset(RESOLUTIONS[resolution], FPS_LIMITS[frame_limit], handheld)
 	_sample_time = 0
 	_apply_scale()
 	set_process(auto_resolution and DisplayServer.get_name() != "headless")
-	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
+	Pipeline.viewport(viewport, self)
 	var lighting := render_level(shadows)
 	if _shadow_quality != lighting:
 		_shadow_quality = lighting
@@ -407,6 +430,13 @@ func save() -> bool:
 		last_save_ok = false
 		push_warning("Could not save driver settings")
 		return false
+	var enhanced := realistic() and advanced_renderer
+	if _saved_renderer != int(enhanced):
+		if Pipeline.save_renderer(enhanced) != OK:
+			last_save_ok = false
+			push_warning("Could not save the desktop renderer choice")
+			return false
+		_saved_renderer = int(enhanced)
 	return true
 
 

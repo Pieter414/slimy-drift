@@ -22,7 +22,7 @@ PRESETS = ("Web", "Windows", "Linux", "macOS", "Android", "iOS")
 # tests in one checkout with the same per-group server isolation as CI.
 CLIENT = (
     "network", "net_motion", "crew", "balance", "vehicles", "audio", "garage",
-    "updates", "archive", "weather", "split_screen", "tape", "studio", "replay_library", "results",
+    "updates", "archive", "weather", "graphics", "split_screen", "tape", "studio", "replay_library", "results",
     "touch", "touch_editor", "gamepad", "play", "presentation", "race_features", "festival", "chaos", "workshop",
     "events", "mechanics", "training", "performance", "field_guide", "disasters", "crash_props", "tournament", "friendship",
     "glow_up", "dashboard", "galleries", "paddock_ui", "finish", "legal",
@@ -213,6 +213,9 @@ def check_package(preset):
     required.extend(f"client/audio/trip{i}.ogg.import" for i in range(1, 9))
     required.extend(["client/audio/menu.ogg.import", "client/ui/art/car_cards.webp.import",
                      "client/ui/art/callouts.svg.import", "client/ui/fonts/SlimmySigns.ttf.import"])
+    required.extend(f"client/ui/art/{style}.webp.import" for style in ("default", "realistic", "realistic_compatibility"))
+    required.extend(f"client/render/sky/{kind}.hdr.import" for kind in ("day", "moon", "lava", "city", "space", "studio"))
+    required.extend(f"client/render/maps/{kind}.png.import" for kind in ("grain", "asphalt"))
     required.extend(icon.relative_to(ROOT).as_posix() + ".import"
                     for icon in (ROOT / "client/ui/art/symbols").glob("*.svg"))
     required.extend(f"client/vehicles/baked/{car['id']}.res" for car in cars)

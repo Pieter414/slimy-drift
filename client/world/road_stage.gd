@@ -4,6 +4,7 @@ extends Node3D
 const Props := preload("res://client/world/road_props.gd")
 const Road := preload("res://client/driving/road_events.gd")
 const Boss := preload("res://client/world/pursuer.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const COLORS := [Props.MINT, Props.ROSE, Props.HONEY, Props.PLUM, Color("57c4ff")]
 const MAX_LINKS := 40
 var _track: Dictionary
@@ -27,6 +28,8 @@ func _part(shape: Mesh, label: String, layer := 1) -> MeshInstance3D:
 	part.layers = layer
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(part)
+	if label != "PastLap":
+		SurfaceFinish.added(self, part)
 	return part
 
 
@@ -74,6 +77,7 @@ func build(event: String, track: Dictionary, kind: String) -> void:
 				paint.rim_enabled = true
 				paint.rim = .9
 				_echo_paints.append(paint)
+	SurfaceFinish.watch(self)
 
 
 func sync(frame: Dictionary, fleet: Node3D) -> void:

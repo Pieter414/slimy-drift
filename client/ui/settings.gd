@@ -18,6 +18,8 @@ const TouchLayout := preload("res://client/driving/touch_layout.gd")
 const ReleaseCheck := preload("res://client/game/release_check.gd")
 const Rail := preload("res://client/ui/settings_rail.gd")
 const DashPreview := preload("res://client/ui/hud_preview.gd")
+const GraphicsStyle := preload("res://client/ui/graphics_style.gd")
+const Pipeline := preload("res://client/render/pipeline.gd")
 const TABS := Rail.TABS
 var _built := false
 var _offsets := {}
@@ -168,6 +170,23 @@ func _first_field() -> Control:
 
 
 func _graphics() -> void:
+	_section("Visual style")
+	var cards := GraphicsStyle.new()
+	cards.selected.connect(_choose_style)
+	var styles := UI.row()
+	styles.add_child(cards)
+	_describe(styles, "Visual style", "graphics_style", "Default")
+	styles.get_node("Info_graphics_style").size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var status := UI.row()
+	status.name = "Renderer"
+	var note := UI.label("", 17, false, UI.SUBTLE)
+	note.name = "Status"
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_child(UI.expand(note))
+	var restart := UI.button("Save & restart", _restart_renderer, "Primary", 48)
+	restart.name = "Restart"
+	status.add_child(restart)
+	%Controls.add_child(status)
 	_section("Display")
 	_choice("Quality", "quality", ["Low", "Balanced", "High"])
 	_choice("3D resolution", "resolution", ["65%", "80%", "100%"])
@@ -182,8 +201,76 @@ func _graphics() -> void:
 	_choice("Reflections", "reflections", ["Auto", "Off", "Low", "High"])
 	_choice("Particles", "particles", ["Auto", "Off", "Low", "High"])
 	_toggle("Tire effects", "effects")
+	_toggle("Bloom", "bloom")
+	if Pipeline.desktop():
+		_toggle("Advanced effects", "advanced_renderer")
+		_toggle("Temporal AA", "temporal_aa")
+		_toggle("Motion blur", "motion_blur")
+	_graphics_status()
 	if _feed and _feed.available():
 		_update_controls()
+
+
+func _choose_style(index: int) -> void:
+	if index != Profile.graphics_style:
+		_apply("graphics_style", index)
+	_graphics_status()
+
+
+func _graphics_status() -> void:
+	var cards := %Controls.find_child("graphics_style", true, false) as GraphicsStyle
+	var can_use_advanced := Pipeline.desktop() and Profile.advanced_renderer
+	cards.show_choice(Profile.graphics_style, can_use_advanced and not Pipeline.fallback())
+	var real := Profile.realistic()
+	var advanced := real and can_use_advanced
+	var message := "Bright colors and crisp shapes. The original look runs on the widest range of devices."
+	var pending := false
+	if advanced and Pipeline.fallback():
+		message = "This device is using Compatibility. Realistic lighting and materials are on. Advanced effects are unavailable."
+	elif advanced and not Pipeline.forward():
+		pending = true
+		message = "Realistic lighting is on. Restart for advanced reflections, contact shadows, temporal AA and motion blur."
+	elif not advanced and Pipeline.forward():
+		pending = true
+		message = "Restart to return to the lighter Compatibility renderer."
+	elif real:
+		message = "HDR skies, detailed surfaces and softer highlights. "
+		if advanced:
+			message += "Forward+ is active. High reflections also show nearby objects."
+		else:
+			message += "Compatibility uses sky reflections. Balanced and High also smooth edges."
+	if advanced and Profile.reduced_motion:
+		message += " Reduced motion keeps blur off."
+	var status := %Controls.get_node("Renderer")
+	status.get_node("Status").text = message
+	status.get_node("Restart").visible = pending and _can_restart()
+	%Controls.find_child("bloom", true, false).get_parent().visible = real
+	if Pipeline.desktop():
+		%Controls.find_child("advanced_renderer", true, false).get_parent().visible = real
+		for property in ["temporal_aa", "motion_blur"]:
+			var button := %Controls.find_child(property, true, false) as Button
+			button.get_parent().visible = advanced and not Pipeline.fallback()
+			button.disabled = property == "motion_blur" and Profile.reduced_motion
+			if button.disabled:
+				_toggle_look(button, false)
+
+
+func _can_restart() -> bool:
+	# Never tear down a race, a loading screen or a connected room.
+	return allow_restore and GameSession.state == "idle" and Profile.persistent and Pipeline.desktop()
+
+
+func _restart_renderer() -> void:
+	if not _can_restart():
+		return
+	if not Profile.save():
+		%Note.text = "Could not save graphics settings. The game will stay open."
+		return
+	var args := PackedStringArray()
+	if OS.has_feature("editor"):
+		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
+	OS.set_restart_on_exit(true, args)
+	get_tree().quit()
 
 
 func _driving() -> void:
@@ -504,7 +591,7 @@ func _mobile_help() -> void:
 
 func _apply(property: String, value: Variant) -> void:
 	Profile.set(property, value)
-	if property in ["quality", "resolution", "auto_resolution", "frame_limit", "vsync", "fullscreen", "shadows", "palette"]:
+	if property in ["graphics_style", "advanced_renderer", "temporal_aa", "quality", "resolution", "auto_resolution", "frame_limit", "vsync", "fullscreen", "shadows", "palette"]:
 		Profile.apply_graphics()
 	Profile.update()
 
@@ -560,6 +647,8 @@ func _toggle_look(button: Button, active: bool) -> void:
 func _toggle_value(property: String) -> void:
 	_apply(property, not Profile.get(property))
 	_toggle_look(%Controls.find_child(property, true, false), Profile.get(property))
+	if property == "advanced_renderer":
+		_graphics_status()
 
 
 func _choice(caption: String, property: String, choices: Array) -> void:

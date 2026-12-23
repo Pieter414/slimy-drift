@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+global uniform bool realistic_rendering;
 
 // Ash and ballistic cinders share one instanced mesh. Animated offsets
 // live in world space, independent of each piece's tiny scale.
@@ -16,6 +17,9 @@ void vertex() {
 	VERTEX += inverse(mat3(MODEL_MATRIX)) * motion;
 	COLOR.rgb = ash ? mix(vec3(.68, .21, .25), vec3(.20, .12, .26), phase)
 	                : mix(vec3(1., .92, .12), vec3(1., .12, .01), phase);
+	if (realistic_rendering && !OUTPUT_IS_SRGB) {
+		COLOR.rgb = COLOR.rgb * COLOR.rgb * (ash ? 1. : 1.95);
+	}
 }
 
 void fragment() {

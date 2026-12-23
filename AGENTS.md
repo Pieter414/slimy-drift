@@ -125,6 +125,12 @@ floppy slime co-drivers original. There are no guardrails.
   geometry. Keep procedural fallback working. Match Workshop validation, geometry
   and rounding in `server/blueprint.go` and `client/game/blueprint.gd`.
   Test custom tracks and moving hazards forward and in reverse.
+- `client/render/` owns [the two graphics styles](docs/rendering.md).
+  Keep Default on Compatibility and use Forward+ only by desktop opt-in.
+  Never change simulation state or visibility distances to achieve a look.
+  Keep sky, weather and material overrides local to each view. Verify
+  `tests/graphics.gd`, then compare real frames on both renderers.
+  Test night, snow, lava, the mirror, split screens and Reduced motion.
 - `client/vehicles/` builds meshes. Re-bake stock cars after changes to the
   models. Preserve archive compatibility and keep custom styles procedural.
   Regenerate garage thumbnails after changes to the car order or meshes.

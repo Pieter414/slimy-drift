@@ -29,6 +29,7 @@ const RoadLight := preload("res://client/vehicles/road_light.gd")
 const CrashPanels := preload("res://client/vehicles/crash_panels.gd")
 const PAINT := preload("res://client/vehicles/car_paint.gdshader")
 const SHADOW := preload("res://client/vehicles/contact_shadow.gdshader")
+const GRAIN := preload("res://client/render/maps/grain.png")
 const LEFT_RIGHT := Vector4(-1, 1, -1, 1)
 const FRONT_BACK := Vector4(1, 1, -1, -1)
 const PIVOT := Vector3(0, 0.43, 0)
@@ -206,6 +207,7 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 
 	_paint = ShaderMaterial.new()
 	_paint.shader = PAINT
+	_paint.set_shader_parameter("grain_map", GRAIN)
 	_paint.set_shader_parameter("paint", paint)
 	_paint.set_shader_parameter("prop_pose", Projection.IDENTITY)
 	_paint.set_shader_parameter("pivot", _spec.pivot)
@@ -304,6 +306,7 @@ func setup(model_id: String, paint: Color, preview: bool = false, style := 0) ->
 	_jelly.name = "CoDriver"
 	_body.add_child(_jelly)
 	_jelly.setup(_spec, preview, style)
+	_jelly.material_override.set_shader_parameter("grain_map", GRAIN)
 	_tag_height = _spec.mount.y + _jelly.mesh.get_aabb().end.y + .10
 	_add_shadow()
 	set_effects(_effects_enabled)
@@ -343,6 +346,7 @@ func _visible_wheels() -> void:
 	if _lost > 0 and _wheel_index(_lost) < count:
 		count -= 1
 	_wheels.visible_instance_count = count
+	_shadow_contacts()
 
 
 ## Match the four physics corners to the wheel layout of this model.
@@ -412,10 +416,28 @@ func _add_shadow() -> void:
 	_shadow.mesh = plane
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADOW
+	mat.set_shader_parameter("belly", Vector4(_spec.track, _spec.floor_y, _spec.nose, _spec.tail))
 	_shadow.material_override = mat
+	_shadow_contacts()
 	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shadow.position.y = 0.019
 	_assembly.add_child(_shadow)
+
+
+## Contact patches share the one shadow draw. Only model and wheel-count
+## changes need a new upload. Wheel centres and radii include the plough's
+## taller rear pair and the five unevenly spaced chair casters.
+func _shadow_contacts() -> void:
+	var contacts := PackedVector3Array()
+	var removed := _wheel_index(_lost) if _lost else -1
+	for i in _spec.wheel_count - int(_missing_wheel):
+		if i != removed:
+			var wheel := _spec.wheel(i)
+			contacts.append(Vector3(wheel.x, wheel.z, wheel.y))
+	var material := _shadow.material_override as ShaderMaterial
+	material.set_shader_parameter("contact_count", contacts.size())
+	contacts.resize(5)
+	material.set_shader_parameter("contacts", contacts)
 
 
 ## Per-corner ground offsets in local metres, ordered FL, FR, RL, RR.

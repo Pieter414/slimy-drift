@@ -2,6 +2,11 @@ extends Node3D
 ## Serialized handles keep quality changes and cloud motion identical for
 ## prebuilt scenes and circuits made locally from source.
 
+signal lighting_changed
+const Lighting := preload("res://client/render/lighting.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
+var environment_id := ""
+var _lighting: Lighting
 @export var layout_hash: int
 @export var light: DirectionalLight3D
 @export var clouds: Node3D
@@ -25,8 +30,11 @@ func has_runtime_handles() -> bool:
 
 
 func set_quality(level: int, shadows := -1, reflections := -1, particles := -1) -> void:
+	# Circuit is preloaded by SceneTree tools before autoload names exist.
+	var profile := (Engine.get_main_loop() as SceneTree).root.get_node("Profile")
+	var realistic: bool = profile.realistic()
 	var lighting := level if shadows < 0 else shadows
-	_reflections = level if reflections < 0 else reflections
+	_reflections = reflections if reflections >= 0 else (profile.reflection_level(level) if realistic else level)
 	light.shadow_enabled = lighting >= 1
 	# Give nearby wheels and spoilers their own high-density shadow cascade.
 	# The other splits cover the road ahead, blending as the camera moves.
@@ -52,6 +60,7 @@ func set_quality(level: int, shadows := -1, reflections := -1, particles := -1) 
 		_surface.material_override = _road
 		var environment: WorldEnvironment = get_node("Sky")
 		_sky = environment.environment.sky.sky_material
+		_lighting = Lighting.new(environment.environment, light)
 		for key in ["SnowFlurries", "SakuraPetals", "Eruption"]:
 			_ambient = get_node_or_null(key)
 			if _ambient:
@@ -62,13 +71,17 @@ func set_quality(level: int, shadows := -1, reflections := -1, particles := -1) 
 		_ambient.visible = density > 0
 		var batch := _ambient.multimesh
 		batch.visible_instance_count = ceili(batch.instance_count * [0., .4, .72, 1.][density])
-	_road_settings(_road, density)
+	if _lighting.apply($Sky, light, environment_id, profile, level, lighting, _reflections):
+		lighting_changed.emit()
+	SurfaceFinish.apply(self, realistic, _reflections)
+	_road_settings(_road, density, realistic)
 	if _surface.material_override != _road:
 		# The optional weather layer owns another local copy during a race.
-		_road_settings(_surface.material_override, density)
+		_road_settings(_surface.material_override, density, realistic)
 
 
-func _road_settings(material: ShaderMaterial, particles: int) -> void:
+func _road_settings(material: ShaderMaterial, particles: int, realistic: bool) -> void:
+	SurfaceFinish.road(material, realistic)
 	apply_reflections(material)
 	material.set_shader_parameter("particle_level", particles)
 

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded;
 uniform float clock;
+global uniform bool realistic_rendering;
 
 // Keep each block together on its ballistic path by deriving the phase
 // from its box center. The normalised phase repeats in a third of a second.
@@ -13,5 +14,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	ALBEDO = realistic_rendering && !OUTPUT_IS_SRGB ? pow(COLOR.rgb, vec3(2.2)) : COLOR.rgb;
 }

@@ -64,6 +64,9 @@ func _ready() -> void:
 	screen.size_flags_vertical = SIZE_EXPAND_FILL
 	stack.add_child(screen)
 	_viewport.own_world_3d = true
+	if Profile.realistic():
+		Profile.Pipeline.viewport(_viewport, Profile)
+		Profile.Pipeline.camera(_camera, Profile)
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.audio_listener_enable_3d = false
 	_viewport.handle_input_locally = false
