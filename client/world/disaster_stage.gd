@@ -7,6 +7,7 @@ const Crossing := preload("res://client/driving/crossing.gd")
 const Path := preload("res://client/world/circuit_path.gd")
 const G := preload("res://client/world/geometry.gd")
 const Models := preload("res://client/world/hazard_models.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const INK := Color("252241")
 const GOLD := Color("ffce26")
 const RED := Color("ff375f")
@@ -70,6 +71,7 @@ func setup(track: Dictionary, mods: int, circuit: Node3D) -> void:
 			item.target.position.x = Crossing.direction(span.y) * 1.8
 			item.target.hide()
 		_spans.append(item)
+	SurfaceFinish.watch(self)
 	sync({"tick": 0})
 
 
@@ -176,6 +178,7 @@ func _move(item: Dictionary, key: String, elapsed: int, mods: int, open: bool) -
 			continue
 		if body.mesh != models[i]:
 			body.mesh = models[i]
+			SurfaceFinish.added(self, body)
 		body.position.x = side * Crossing.offset(age, i, mods)
 		body.rotation.y = PI if side < 0.0 else 0.0
 		body.position.y = 0.0

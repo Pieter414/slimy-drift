@@ -3,6 +3,11 @@ extends RefCounted
 ## are available offline even on hardware that cannot change that setting.
 const PAGES := {
 	"Graphics": {
+		"graphics_style": ["Visual style", "Compare the same corner in Default and Realistic.", "Default keeps the original colors and lighting. Realistic adds sky lighting, textured surfaces and reflections that fit the circuit. It costs more GPU time. Switch at any time without changing your race."],
+		"advanced_renderer": ["Advanced effects", "Use the Forward+ renderer on a supported desktop.", "Restart from the main menu for this change. High reflections add nearby objects. Shadows add contact shading. Turn this off to keep Realistic materials and sky lighting on the lighter Compatibility renderer. Web and mobile always use Compatibility."],
+		"bloom": ["Bloom", "Give bright lamps, lava and checkpoint rings a soft glow.", "Applies to Realistic scenes. Turn it off for sharper lights or to save GPU time. Menus and race instruments stay clear."],
+		"temporal_aa": ["Temporal AA", "Combine frames to smooth shimmering edges and highlights.", "Requires Realistic with Advanced effects. Turn it off if moving cars leave soft trails. Balanced and High then smooth edges with multisampling."],
+		"motion_blur": ["Motion blur", "Soften fast movement around your car.", "Requires Realistic with Advanced effects. The racing camera follows the motion of the road and other cars. Your instruments stay sharp. Reduced motion disables blur."],
 		"quality": ["Graphics", "Set the overall detail level.", "Low favors a steady frame rate. Balanced is a good starting point. High adds detail for faster devices. Shadows, reflections and particles can be set separately."],
 		"resolution": ["3D resolution", "Change the number of pixels drawn for the road and cars.", "Choose 65% for speed, 80% for a middle ground or 100% for the sharpest road. Menus and the race HUD stay at full resolution."],
 		"auto_resolution": ["Auto resolution", "Let the game reduce 3D detail during busy moments.", "Uses your resolution choice as a ceiling and can drop to 50%. The target is 60 frames per second, or 30 if you set a 30 FPS cap."],
@@ -10,7 +15,7 @@ const PAGES := {
 		"vsync": ["VSync", "Sync desktop frames with your display.", "Try On if the screen tears across the middle in turns. Off can reduce steering delay. VSync and your monitor can still limit an uncapped game."],
 		"fullscreen": ["Fullscreen", "Fill the desktop display.", "Turn this off for a movable window. Phones and browser builds use their own display controls."],
 		"shadows": ["Shadows", "Choose how much detail passing shadows have.", "Select Auto to follow Graphics. Off reduces work on a phone. High sharpens the shadows near your car at the cost of more GPU time."],
-		"reflections": ["Reflections", "Adjust reflected scenery on shiny surfaces.", "Auto follows Graphics. Choose a lower setting if shiny cars or wet roads slow things down. Mirror detail is a separate control."],
+		"reflections": ["Reflections", "Adjust reflected scenery on shiny surfaces.", "Auto follows Quality. Realistic keeps a small sky reflection even on Low. High adds nearby objects with Advanced effects on desktop. Pick Off to save GPU time. Mirror detail is a separate control."],
 		"particles": ["Particles", "Set the amount of spray, smoke and other small effects.", "Auto follows Graphics. Use Low or Off for less visual clutter or a cooler phone. Weather still affects every driver."],
 		"effects": ["Tire effects", "Show the marks and smoke left by sliding wheels.", "Use this to see where you start a slide. Turn it off if smoke hides nearby rivals. Grip stays the same."],
 		"check_updates": ["Check at launch", "Look for newer stable releases on GitHub.", "Update opens the official release page. Later checks again on the next launch. Skip ignores that release. You can still check manually and race offline."],
@@ -23,7 +28,7 @@ const PAGES := {
 		"diagnostics": ["Network details", "Show extra connection readings during an online race.", "Ping is a round trip. Jitter measures uneven arrivals. Age is time since the last update. Queue counts unconfirmed steps. Corr is the correction distance. Gaps count skipped updates. Read five seconds left to right. Yellow means uneven timing, red a gap or long pause."],
 	},
 	"Accessibility": {
-		"reduced_motion": ["Reduced motion", "Calm menu movement and the race camera.", "Turn this on for a steadier view during races. The car, checkpoints and controls keep working. Camera shake stays off while reduced motion is on."],
+		"reduced_motion": ["Reduced motion", "Calm menu movement and the race camera.", "Turn this on for a steadier view during races. The car, checkpoints and controls keep working. Camera shake and motion blur stay off while reduced motion is on."],
 		"shake": ["Camera shake", "Add a jolt to impacts and hard landings.", "Turn off if movement makes you uncomfortable or you need a steadier view. Controller and phone vibration have separate strength sliders."],
 		"palette": ["Color assist", "Change the colors used to tell important markers apart.", "Try Protan or Deutan for red and green, Tritan for blue and yellow, or Contrast for more separation. The standings still identify each driver by name."],
 	},

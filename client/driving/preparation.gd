@@ -47,13 +47,14 @@ func prepare(id: String, model: String, paint: int, backwards := false, style :=
 	await _circuit.build_loading(track, Profile.quality, prepared, progress.emit)
 	prepared = null
 	_circuit.set_quality(Profile.quality, Profile.render_level(Profile.shadows),
-		Profile.render_level(Profile.reflections), Profile.particle_level())
+		Profile.reflection_level(), Profile.particle_level())
 	var built := Time.get_ticks_msec()
 	var groups := _group_scenery()
 	var spawn_y: float = track.heights[0]
 	progress.emit("Painting the sky", 0.2)
 	await get_tree().process_frame
 	var camera := Camera3D.new()
+	Profile.Pipeline.camera(camera, Profile)
 	add_child(camera)
 	var sign_z := -1.0 if reverse else 1.0
 	camera.position = Vector3(0.0, spawn_y + 4.0, 12.0 * sign_z)

@@ -97,6 +97,10 @@ floppy slime co-drivers original. There are no guardrails.
 - Keep the modifier bit mask, lap handoffs and Grand Prix points in sync
   between the server and `client/game/rules.gd`. Test forward and reverse
   routes, including takeoff, landing, eliminations, and last-seat disconnects.
+- Match `client/game/start_rules.gd` and `server/start_rules.go`. Starting
+  positions move cars without changing seat ownership or event roles. Keep
+  the protocol 8 start clock fixed when changing the visible lights. Test
+  radio and voice with both short and long countdowns.
 - Match events, modifiers, vehicle effects and two-way routes on both sides.
   Review `server/events.go`, `server/options.go` and `client/driving/events.gd`
   together. Use race ticks for weather and hazards. Check lobbies, presets,
@@ -121,6 +125,12 @@ floppy slime co-drivers original. There are no guardrails.
   geometry. Keep procedural fallback working. Match Workshop validation, geometry
   and rounding in `server/blueprint.go` and `client/game/blueprint.gd`.
   Test custom tracks and moving hazards forward and in reverse.
+- `client/render/` owns [the two graphics styles](docs/rendering.md).
+  Keep Default on Compatibility and use Forward+ only by desktop opt-in.
+  Never change simulation state or visibility distances to achieve a look.
+  Keep sky, weather and material overrides local to each view. Verify
+  `tests/graphics.gd`, then compare real frames on both renderers.
+  Test night, snow, lava, the mirror, split screens and Reduced motion.
 - `client/vehicles/` builds meshes. Re-bake stock cars after changes to the
   models. Preserve archive compatibility and keep custom styles procedural.
   Regenerate garage thumbnails after changes to the car order or meshes.

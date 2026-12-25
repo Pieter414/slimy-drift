@@ -398,11 +398,17 @@ func _save_replay() -> void:
 	%Panel.set_save_status(Library.message(status), status == OK)
 
 
+## Protocol 8 opens the radio three seconds before green. With custom lights
+## either the room or the local flyover can still be in the intro.
+func grid_controls_ready() -> bool:
+	return _sim.frame.phase != "intro" and (not online or GameSession.phase in ["countdown", "racing", "practice"])
+
+
 func sync_input() -> void:
 	if watching_replay() or _results or _ending:
 		return
 	var on_grid: bool = _sim.frame.phase != "intro"
-	%Controls.enable(on_grid and not _paused and not _finished and not couch)
+	%Controls.enable(grid_controls_ready() and not _paused and not _finished and not couch)
 	%Tools.visible = on_grid and not _paused and not _split
 	%HUD.visible = on_grid and not _split and not _finish.active
 	if _split:
@@ -418,7 +424,7 @@ func _sync_radio() -> void:
 		return
 	var live := not _paused and not _finished and not _results
 	if online:
-		_radio.update_driver(_driver, _sim.frame, live)
+		_radio.update_driver(_driver, _sim.frame, live and grid_controls_ready())
 	else:
 		var pending := couch.labels(true) if _driver.swap_tick > 0 else []
 		_radio.update_local(_driver, _sim.frame, live, pending)
@@ -553,10 +559,14 @@ func _switch_target(direction := 0) -> void:
 
 
 func _quality() -> void:
+	Profile.Pipeline.camera($Chase, Profile)
+	if _flight._lens:
+		# Both lenses draw into the same viewport, never simultaneously.
+		_flight._lens.compositor = $Chase.compositor
 	if Profile.rumble == 0:
 		_rumble.stop()
 	circuit.set_quality(Profile.quality, Profile.render_level(Profile.shadows),
-		Profile.render_level(Profile.reflections), Profile.particle_level())
+		Profile.reflection_level(), Profile.particle_level())
 	$Mirror.configure()
 
 
@@ -593,6 +603,9 @@ func _sync_crew() -> void:
 			_pending_handoff = false
 	%Controls.set_actions(mask & ~Crew.RECOVER if Events.platform(_sim.event) else mask)
 	%HUD.actions = mask
+	# With five lights the camera is already on the grid when the room opens.
+	if _sim.frame.phase == "countdown" and is_node_ready() and is_physics_processing():
+		sync_input()
 
 
 func _recover() -> void:
@@ -601,7 +614,7 @@ func _recover() -> void:
 
 
 func _honk() -> void:
-	if _paused or _finished or _results or _sim.frame.phase == "intro":
+	if _paused or _finished or _results or not grid_controls_ready():
 		return
 	var now := Time.get_ticks_msec()
 	if now < _next_horn_ms:
@@ -733,7 +746,7 @@ func _local_inputs() -> void:
 				couch.masks[j] = Crew.ALL if j == leg else 0
 			%HUD.local_roles = ["P%d drives  ·  P%d next" % [leg + 1, (leg + 1) % couch.masks.size() + 1]]
 			%HUD.notify("P%d takes the wheel" % (leg + 1), 1.2, UI.MINT)
-	var live: bool = not _paused and %Controls._focused and _sim.frame.phase != "intro"
+	var live: bool = not _paused and %Controls._focused and grid_controls_ready()
 	var disabled := 0 if live else (1 << couch.devices.size()) - 1
 	if _hybrid:
 		disabled = _hybrid.blocked_seats(live)

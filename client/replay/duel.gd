@@ -19,7 +19,8 @@ func setup(source: Camera3D) -> void:
 		var port := SubViewport.new()
 		port.world_3d = source.get_world_3d()
 		port.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-		port.msaa_3d = source.get_viewport().msaa_3d
+		Profile.Pipeline.viewport(port, Profile)
+		Profile.Pipeline.camera(camera, Profile)
 		add_child(port)
 		_ports.append(port)
 		port.add_child(camera)

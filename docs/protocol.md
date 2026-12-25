@@ -3,9 +3,14 @@
 <a id="slimmy-drift-multiplayer-protocol-v7"></a>
 <a id="slimmy-drift-multiplayer-protocol-v6"></a>
 
-Slimmy Drift 0.8.0 through 0.10.1 use **protocol 8**. Use 0.9.1
+Slimmy Drift 0.8.0 through 0.11.0 use **protocol 8**. Use 0.9.1
 or newer for matching handbrake prediction and the optional `delete_profile`
 social operation. Earlier protocol versions receive `version_mismatch`.
+In 0.11.0, graphics preferences stay on the device. Drivers using Default
+and Realistic can share a room with the same weather and race clock.
+In 0.10.2, servers send [`start_rules`](#starting-grid-and-timers) in
+rooms and listings. Older clients can still race with a v0.10.2 server
+but display the default countdown and elimination interval.
 In 0.10.1, [Blind checkpoint swaps](#blind-crews-and-handoffs) are
 negotiated per car on Ready. Older peers keep the original fixed driver.
 In 0.10.0 a host can bring a Story challenge into a room through the existing
@@ -873,6 +878,9 @@ tick 540 with `time_ms = 0`. The first movement occurs on tick 541.
 Clients with `start_rules.countdown` show the lights starting at
 `time_ms = -1000 × countdown` and use the rest of the nine seconds for
 the flyover. Keep validating the wire phases against the same server ticks.
+Enable the horn, reactions, crew calls and proximity chat only once the
+flyover has ended and the server has entered countdown. With five lights
+this happens at three seconds to go, and with one light at one second.
 Send a fresh set of controls every three ticks while driving, even if unchanged.
 
 ```json

@@ -5,7 +5,7 @@
 ## Start playing
 
 **[Download Slimmy Drift](https://github.com/slimmy-drift/slimy-drift/releases/latest)**
-and open **Assets** for your platform. This guide covers **v0.10.1**.
+and open **Assets** for your platform. This guide covers **v0.11.0**.
 For an older download, open the guide at its release tag. Solo works
 offline on every platform. Local multiplayer needs a desktop. For
 online play, choose the same release and room server as your friends.
@@ -20,7 +20,7 @@ online play, choose the same release and room server as your friends.
 | iOS | Open your group's Web version in a browser or [export and sign a native build](builds.md#ios) on a Mac with Xcode. |
 
 **Upgrading Android from an official release since v0.8.0?** Install the
-official v0.10.1 APK over it. These builds use the same app ID and
+latest signed APK over it. These builds use the same app ID and
 [release key](builds.md#android), so Android can update in place and
 keep local progress. For an extra copy, open **Settings → Saves → Files**
 in v0.8.0 and export your profile. From v0.9.0 onward, look under
@@ -396,7 +396,7 @@ exits the room for the whole computer.
 
 ## Host a room
 
-Choose **Multiplayer** from home. The v0.10.1 clients use
+Choose **Multiplayer** from home. The v0.11.0 clients use
 [protocol 8](protocol.md). Everyone needs the same room server. Share
 its hostname with the six-character code. A code works only on the
 server that issued it. On native builds enter the hostname in the server
@@ -1239,6 +1239,15 @@ Choose **?** for an explanation.
 | **Account & saves** | From home, [move your profile](#move-your-save) or use [cloud saves and private time boards](#cloud-saves-and-friends). |
 | **Race HUD** | Preview [Minimal, Standard or Detailed](#read-the-dashboard), adjust the rear-view mirror, or turn on **Show FPS** and [Network details](#connection-and-recovery). |
 | **Accessibility** | Enable **Reduced motion** to limit menu animation, pause guide previews, steady the camera at speed and suppress impact shake. **Camera shake** works independently when reduced motion is off. Compare the color samples under **Color assist** with **Standard**, **Protan**, **Deutan**, **Tritan** and **Contrast**. |
+
+**Graphics → Visual style** shows the same car and corner in both styles.
+**Default** starts with the original lighting. Choose **Realistic** for
+reflections, textured surfaces, contact shading and an optional soft glow.
+On a supported desktop, keep **Advanced effects** on and choose **Save &
+restart** from the main menu to add temporal AA and motion blur. **Reduced
+motion** keeps blur off. You can change the look during a race. The restart
+button stays hidden during a race or a connected session.
+[See the graphics guide](rendering.md) for a comparison and device tips.
 
 **For smoother racing**, try **Graphics → Auto resolution**. It adjusts
 the 3D scene from 50% up to your **3D resolution** setting (65%, 80% or

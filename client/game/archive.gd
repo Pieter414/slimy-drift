@@ -13,7 +13,10 @@ const Presets := preload("res://client/game/race_presets.gd")
 const MAX_BYTES := 128 * 1024
 const PREVIOUS := "user://before-restore.sdsave"
 const SECTIONS := ["records", "adaptive_records", "rivals_records"]
-const LOCAL_ONLY := ["check_updates", "share_license", "voice_mode", "voice_level", "fullscreen"]
+const LOCAL_ONLY := [
+	"check_updates", "share_license", "voice_mode", "voice_level", "fullscreen",
+	"graphics_style", "advanced_renderer", "bloom", "temporal_aa", "motion_blur",
+]
 const HISTORY_VALUES := ["laps", "grid", "place", "time_ms", "drift", "hits", "recoveries"]
 
 

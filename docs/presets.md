@@ -82,8 +82,12 @@ Select **Apply rules**, then **Presets → Save setup** to reuse or share
 the result. **Reset grid & timers** restores the defaults without clearing
 modifiers. Custom starts and timers are excluded from personal bests and
 time-trial ghosts. Drills, Workshop test laps and replay challenges use
-their own clocks. Older servers need an update before a host can apply
-custom grids or timers.
+their own clocks.
+
+For online races, use a v0.10.2 or newer server to enable these controls.
+Update all players for matching countdowns and elimination timers. An
+older client can join but may show the default timings. The horn and radio
+become available after the flyover, at most three seconds before the start.
 
 ## Share a race
 

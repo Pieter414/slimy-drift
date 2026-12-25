@@ -8,6 +8,7 @@ const Airport := preload("res://client/world/airport.gd")
 const G := preload("res://client/world/geometry.gd")
 const Path := preload("res://client/world/circuit_path.gd")
 const Road := preload("res://client/driving/road_features.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const INK := Models.INK
 const GOLD := Models.GOLD
 const MINT := Color("#46ffca")
@@ -54,6 +55,7 @@ func build(track: Dictionary) -> void:
 			_light.transform = _anchor
 		elif track.id == "airport":
 			_jet = Airport.jet().attach(frame, "FinalApproach")
+	SurfaceFinish.watch(self)
 	tick(0, false)
 
 

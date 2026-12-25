@@ -1,4 +1,4 @@
-# Gameplay audit for 0.10.1
+# Gameplay audit for 0.10.2
 
 A driver should know what they can control, who can see their screen,
 and what will count toward a result. These are the cases to recheck
@@ -16,6 +16,7 @@ for instructions and the [protocol](protocol.md) for server rules.
 | [Challenge rooms](../tests/trip_online.gd) | Carry a ticket into a new private room. Joining an existing room and inheriting the host role must leave its settings alone. A room never earns trip stars. |
 | [Presets](../tests/presets.gd) | Import a code, preview settings and apply only on request. Reject malformed codes. Retain a Solo GP across a Local play race. Verify the current room course and the saved cup opener separately. |
 | [Room presets](../tests/lobby.gd) | Check host confirmation, guest browsing, crew regrouping, the ready reset and a shared series with two connected clients. |
+| [Grid and timers](../tests/start_rules.gd) | Swap crews without changing their roles, reverse the previous GP result, and compare cutoffs with the [server](../server/start_rules_test.go). Check [five-second crew calls](../tests/crew_play.gd) and [one-second split-screen voice](../tests/hybrid.gd) at the end of the flyover. |
 
 ## Handbrake and finish checks
 

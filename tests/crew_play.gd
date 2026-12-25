@@ -83,7 +83,7 @@ func _run() -> void:
 	_host.set_options(_host.options.merged({"event": "", "bots": 0}, true))
 	if not await _until("reset convoy preview", func(): return _host.options.event == "" and game._selected_car().car == "bison"):
 		return
-	_host.set_options(_host.options.merged({"mods": Rules.BLIND_DRIVER}, true))
+	_host.set_options(_host.options.merged({"mods": Rules.BLIND_DRIVER, "start_rules": {"countdown": 5}}, true))
 	if not await _until("blind setup", func(): return _host.options.mods == Rules.BLIND_DRIVER and _partner.options.mods == Rules.BLIND_DRIVER):
 		return
 	ready.pressed.emit()
@@ -102,8 +102,19 @@ func _run() -> void:
 	if not hud.shared or not hud.online or hud.actions != 44 or controls.actions != 44:
 		_fail("crew role HUD")
 		return
-	if not await _until("countdown", func(): return _host.phase == "countdown" and _partner.phase == "countdown"):
+	if not await _until("five lights", func(): return race._sim.frame.phase == "countdown" and not race._flight.visible):
 		return
+	# A long light sequence starts before protocol 8 accepts calls and horns.
+	race._honk()
+	if _host.phase != "intro" or race._radio.visible or controls._enabled or race._next_horn_ms:
+		_fail("controls opened before the room accepted input")
+		return
+	if not await _until("countdown", func(): return _host.phase == "countdown" and _partner.phase == "countdown" and race._radio.visible and controls._enabled):
+		return
+	race._radio._send(0)
+	if not await _until("first call on the grid", func(): return _calls == [[1, race._radio.WORDS[0]]]):
+		return
+	_calls.clear()
 	_partner.honk()
 	if not await _until("team horn and ping", func(): return _horns == [2] and hud.ping_ms >= 0):
 		return

@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="#watch-the-trailer"><b>Watch the trailer</b></a> ·
+  <a href="docs/rendering.md">Graphics</a> ·
   <a href="#story-mode">Story Mode</a> ·
   <a href="#race-presets">Race presets</a> ·
   <a href="#start-playing">Get the game</a> ·
@@ -32,6 +33,25 @@ co-drivers and no guardrails. Take the bus through Jakarta, dodge a herd
 of mammoths or meet an ambulance coming the other way on a mountain pass.
 
 **60 vehicles · 40 circuits · 80 routes · 22 events · 40 modifiers · 4 players on one desktop · 20 friends online**
+
+**[v0.11.0 · In a new light](docs/releases/v0.11.0.md)**
+
+See the Ferris wheel light up the water, spot the city in your windows
+and watch the rain change the road. Open **Settings → Graphics** and
+choose **Default** or **Realistic**. You can switch in the middle of a
+race and keep playing with friends on either style.
+
+| Default | Realistic on desktop |
+| :---: | :---: |
+| ![Nassin GRT on the original neon grid](docs/media/default-v011.webp) | ![The same grid with lit glass, a textured road and reflections in the water](docs/media/realistic-v011.webp) |
+
+[Compare the graphics options for your device](docs/rendering.md)
+
+**[v0.10.2 · Grid & timers](docs/releases/v0.10.2.md)**
+
+Give the bots the front row or send the winner to the back of the grid
+in the next race. Set the clock for your whole group, then save the
+[rules as a preset](#race-presets) for next time.
 
 **[v0.10.1 · Pass the blindfold](docs/releases/v0.10.1.md)**
 
@@ -117,10 +137,14 @@ can share the wheel when the controls switch every 15 seconds.
 | :---: | :---: |
 | [![The starter library and Jakarta Rush Hour’s route, rules and difficulty](docs/media/presets-v010.jpg)](docs/media/presets-v010.jpg) | [![Two tiny cars leaving the ramp on Orbital Mistake](docs/media/weekend-v010.jpg)](docs/media/weekend-v010.jpg) |
 
-Keep the route, swap in your favorite track or shuffle the whole cup.
-In **Race rules → [Grid & timers](docs/presets.md#grid-and-timers)**,
-swap two cars, put the last winner at the back or set a race clock.
-Apply the setup, make your changes, then **Save setup**. Keep up to
+**[Grid & timers](docs/presets.md#grid-and-timers)** lets you swap two
+cars, draw a fresh lineup every race or reverse the last finish in a Grand
+Prix. Try a three-minute race with just 15 seconds to finish once someone
+crosses the line.
+
+[![Grid and timer controls for a three-race Grand Prix with two crews and eight bots](docs/media/grid-v0102.png)](docs/presets.md#grid-and-timers)
+
+Choose **Apply rules**, then **Presets → Save setup**. Keep up to
 **24 custom races**, star your favorites and [share a code](docs/presets.md#share-a-race).
 Your friend can preview every rule before saving. Only the host can
 change a room’s setup.
@@ -207,23 +231,23 @@ extras and take a lap around **Tidepool Bay**.
 
 ## Start playing
 
-**[Download Slimmy Drift v0.10.1](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.10.1)**
+**[Download Slimmy Drift v0.11.0](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.11.0)**
 
 Pick your platform below. Story Mode and Solo work offline. Split screen and shared
 keyboards need a desktop. For online races, connect everyone to one
-[room server](#build-and-host). Update the server and everyone sharing
-your car to v0.10.1 for Blind checkpoint swaps.
+[room server](#build-and-host). Use v0.10.2 or later on the server and all
+players’ devices for matching starting lights and elimination timers.
 
 | Platform | Download | Getting started |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SlimmyDrift-v0.10.1-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
-| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SlimmyDrift-v0.10.1-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
-| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SlimmyDrift-v0.10.1-macos.zip) | This build is unsigned. |
-| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SlimmyDrift-v0.10.1-android.apk) | Install over any official APK from v0.8.0 onward. See below for older builds. |
-| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SlimmyDrift-v0.10.1-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
+| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
+| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
+| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-macos.zip) | This build is unsigned. |
+| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-android.apk) | Install over any official APK from v0.8.0 onward. See below for older builds. |
+| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
-[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
+[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
 
 > **Upgrading from an Android test build?** Before uninstalling, [export
 > your profile](docs/play.md#move-your-save) and [save your replays](docs/sharing.md)
@@ -850,9 +874,9 @@ go -C server run .
 ```
 
 Open two clients, choose **Multiplayer**, enter `localhost` and share the
-room code. The v0.10.1 server speaks [protocol 8](docs/protocol.md).
-Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SlimmyDrift-v0.10.1-server-linux-x86_64.tar.gz)
-or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.1/SlimmyDrift-v0.10.1-server-linux-arm64.tar.gz).
+room code. The v0.11.0 server speaks [protocol 8](docs/protocol.md).
+Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-server-linux-x86_64.tar.gz)
+or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-server-linux-arm64.tar.gz).
 For remote play, follow the [hosting guide](docs/deployment.md) using a
 matching server and secure WebSocket address.
 

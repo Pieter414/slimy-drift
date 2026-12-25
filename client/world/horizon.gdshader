@@ -8,6 +8,7 @@ uniform vec3 direction;
 uniform bool night;
 uniform bool aurora;
 uniform bool orbital;
+#include "res://client/render/skylight.gdshaderinc"
 
 float sparkle(vec2 id) {
 	vec3 p = fract(vec3(id.xyx) * vec3(.1031, .1030, .0973));
@@ -64,5 +65,5 @@ void sky() {
 			tone = mix(tone, glow, .29);
 		}
 	}
-	COLOR = tone;
+	COLOR = image_lighting ? radiance(EYEDIR, tone, AT_CUBEMAP_PASS) : tone;
 }
