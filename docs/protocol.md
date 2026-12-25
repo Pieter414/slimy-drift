@@ -3,9 +3,11 @@
 <a id="slimmy-drift-multiplayer-protocol-v7"></a>
 <a id="slimmy-drift-multiplayer-protocol-v6"></a>
 
-Slimmy Drift 0.8.0 through 0.10.2 use **protocol 8**. Use 0.9.1
+Slimmy Drift 0.8.0 through 0.11.0 use **protocol 8**. Use 0.9.1
 or newer for matching handbrake prediction and the optional `delete_profile`
 social operation. Earlier protocol versions receive `version_mismatch`.
+In 0.11.0, graphics preferences stay on the device. Drivers using Default
+and Realistic can share a room with the same weather and race clock.
 In 0.10.2, servers send [`start_rules`](#starting-grid-and-timers) in
 rooms and listings. Older clients can still race with a v0.10.2 server
 but display the default countdown and elimination interval.

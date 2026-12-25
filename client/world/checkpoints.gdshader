@@ -4,6 +4,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
 // All eight gates share a single mesh. UV.x is one revolution, UV.y spans
 // the beam and its glow. The next gate receives a moving gold tracer.
 uniform int next_gate = 1;
+global uniform bool realistic_rendering;
 varying flat float active_gate;
 varying float visibility;
 
@@ -27,5 +28,10 @@ void fragment() {
 	vec3 color = mix(outside, inside, core);
 	color = mix(color, vec3(1., 1., .95), core * (.47 + .53 * tracer) + ticks);
 	ALBEDO = color;
+	if (realistic_rendering && !OUTPUT_IS_SRGB) {
+		// Stay legible through the tone mapper. Only the travelling core
+		// of the next checkpoint reaches bloom intensity.
+		ALBEDO = color * color * (1. + .71 * active_gate * core * tracer);
+	}
 	ALPHA = max(max(rim, ticks), halo * .9) * visibility * mix(.77, 1., active_gate);
 }

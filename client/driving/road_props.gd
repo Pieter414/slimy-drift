@@ -2,6 +2,7 @@ extends Node3D
 ## Shared physical litter, repair pads and narrowing road paint. Every
 ## camera sees the same objects, with at most two live items per car.
 const Geometry := preload("res://client/world/geometry.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const RoadPath := preload("res://client/world/circuit_path.gd")
 const Surface := preload("res://client/driving/road_surface.gd")
 const Rules := preload("res://client/game/rules.gd")
@@ -46,6 +47,7 @@ func setup(mods: int, players: Array, track: Dictionary, circuit: Node3D, surfac
 			_debris[player.id] = _item("Debris%d" % player.id)
 		if mods & Rules.SLIME:
 			_trails[player.id] = _item("Slime%d" % player.id)
+	SurfaceFinish.watch(self)
 
 
 func _exit_tree() -> void:
@@ -96,6 +98,7 @@ func _sync_debris(item: MeshInstance3D, state: Dictionary) -> void:
 	var point := Vector3(source[1], source[2], source[3])
 	if not item.visible or item.position != point or item.mesh != _meshes[int(source[0])]:
 		item.mesh = _meshes[int(source[0])]
+		SurfaceFinish.added(self, item)
 		item.position = point
 		item.rotation.y = state.id * 1.715
 		item.show()
@@ -112,6 +115,7 @@ func _sync_trail(item: MeshInstance3D, state: Dictionary) -> void:
 	var point := Vector3(source[0], source[1], source[2])
 	if not item.visible or item.get_meta("start", Vector3.INF) != point:
 		item.mesh = _meshes[3]
+		SurfaceFinish.added(self, item)
 		var dir := Vector3(source[3], 0, source[4]).normalized()
 		var last := point + dir * 7.0
 		if _ground and _count > 0:

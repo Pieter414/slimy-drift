@@ -4,7 +4,10 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://client/vehicles/glass.gdshaderinc"
 #include "res://client/vehicles/panel_fold.gdshaderinc"
 #include "res://client/vehicles/finish_fade.gdshaderinc"
+#include "res://client/render/detail.gdshaderinc"
 
+global uniform bool realistic_rendering;
+uniform sampler2D grain_map : repeat_enable, filter_linear_mipmap;
 uniform vec4 paint : source_color = vec4(0.3, 0.6, 1.0, 1.0);
 uniform float braking : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 signals = vec3(0.0);
@@ -27,11 +30,37 @@ uniform int number = 0;
 uniform vec3 badge = vec3(0.0, 0.57, 0.45);
 varying vec2 glazing;
 varying vec4 panel;
+varying vec2 finish_uv;
+
+// Approximate the crown of a stamped bonnet and laminated glass with the
+// shading normal alone. The low-poly silhouette and door seams stay intact.
+vec3 panel_normal(vec3 p, vec3 n, float part, float joint) {
+	if (part > 2.5 && part < 3.5) {
+		bool side = abs(n.x) > .5;
+		vec3 across = side ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
+		float u = side ? p.z * .71 : p.x / window.x;
+		float v = (p.y - window.y) / window.z - .48;
+		vec3 rise = vec3(0., 1., 0.) - n * n.y;
+		vec3 curve = across * clamp(u, -1., 1.) * (side ? .22 : .55)
+				+ rise * clamp(v, -.52, .52) * .88 / max(length(rise), .17);
+		return normalize(n + curve);
+	}
+	if (part > 1.5 && part < 2.5 && joint >= 0. && joint < 6.5) {
+		vec3 bend = vec3(p.x / shell_size.x, p.y - .53, p.z / (p.z < 0. ? shell_size.y : shell_size.z));
+		bend.x *= 1. + .57 * smoothstep(.67, 1., abs(bend.x));
+		return normalize(n + .207 * (bend - n * dot(bend, n)));
+	}
+	return n;
+}
 
 void vertex() {
 	// Keep numbers and wraps anchored in the original sheet metal.
+	finish_uv = detail_uv(VERTEX, NORMAL) * 1.45;
 	glazing = vec2(abs(NORMAL.x) > 0.5 ? VERTEX.z : VERTEX.x, VERTEX.y);
 	panel = vec4(VERTEX, abs(NORMAL.x) > 0.70 ? sign(NORMAL.x) : 0.0);
+	if (realistic_rendering && reflection_quality > 0) {
+		NORMAL = panel_normal(VERTEX, NORMAL, UV.x, UV.y);
+	}
 	// Fold the struck corner towards the axle. Posed wheels use joint -1.
 	// A low crease and a buckled roof give each direction a distinct profile.
 	if (UV.y >= 0. && roof_drop > .0001) {
@@ -176,22 +205,24 @@ vec3 door_art(vec3 base, vec2 p) {
 
 // One surface handles pigment, lacquer, glass, lamps and machined metal.
 void fragment() {
-	if (finish_fade(FRAGCOORD.xy)) {
-		discard;
-	}
 	vec3 base = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
 	float edge = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0);
+	float grain_strength = .083;
 	ROUGHNESS = 0.77;
 	SPECULAR = 0.24;
 	if (UV.x > 6.5 && UV.x < 7.5) {
 		float luminance = dot(paint.rgb, vec3(0.3, 0.58, 0.12));
 		vec3 accent = luminance > 0.61 ? vec3(0.09, 0.135, 0.23) : vec3(0.907, 0.976, 1.0);
 		base *= accent;
-		ROUGHNESS = 0.45;
+		ROUGHNESS = realistic_rendering ? .34 : .45;
+		grain_strength = .042;
 	} else if (UV.x > 5.5 && UV.x < 8.5) {
-		METALLIC = 0.24;
+		// Metal rims and hinges need an environment to reflect. Fall
+		// back to a satin finish when reflections have been disabled.
+		METALLIC = realistic_rendering && reflection_quality > 0 ? .76 : .24;
 		SPECULAR = 0.48;
-		ROUGHNESS = 0.36;
+		ROUGHNESS = realistic_rendering ? .255 : .36;
+		grain_strength = .051;
 	} else if (UV.x > 8.5) {
 		ROUGHNESS = 0.68;
 	} else if (UV.x > 3.5) {
@@ -207,11 +238,18 @@ void fragment() {
 		}
 		base = mix(base, vec3(1., .51, .063), blink);
 		EMISSION = mix(EMISSION, vec3(1.44, .51, .011), blink);
+		if (realistic_rendering) {
+			ROUGHNESS = .21;
+			grain_strength = .025;
+			float power = UV.x > 4.5 ? max(signals.x, braking) : signals.x;
+			EMISSION *= 1. + .51 * max(blink, power);
+		}
 	} else if (UV.x > 2.5) {
-		// A sky reflection gives the windows depth without transparency sorting.
+		// The opaque glass proxy keeps the cockpit, labels and loose doors
+		// in the depth buffer. Only Default paints a sky into the glass.
 		base *= .59 + .316 * smoothstep(.77, 1.68, glazing.y);
-		EMISSION = base * (.244 + .249 * edge);
-		if (reflection_quality > 0) {
+		if (!realistic_rendering) EMISSION = base * (.244 + .249 * edge);
+		if (!realistic_rendering && reflection_quality > 0) {
 			vec3 reflected = reflect(-VIEW, NORMAL);
 			vec3 ray = mat3(INV_VIEW_MATRIX) * reflected;
 			float stripe = glazing.x - .55 * (glazing.y - 1.1) + .17 * reflected.x;
@@ -221,31 +259,78 @@ void fragment() {
 		}
 		ROUGHNESS = 0.24;
 		SPECULAR = 0.27;
+		float glass_film = 0.;
 		if (windshield.x + windshield.y > .01) {
 			vec2 pane = vec2(.5 - panel.x / (2. * window.x), (panel.y - window.y) / window.z);
 			if (panel.z < window.w && abs(panel.w) < .5) {
 				vec4 dirt = glass_marks(pane, .013);
 				base = mix(base, dirt.rgb, dirt.a);
 				EMISSION *= 1. - dirt.a;
+				glass_film = dirt.a;
 			} else {
 				float dust = scatter(floor(glazing * 16.));
 				base = mix(base, vec3(.419, .264, .152), windshield.y * dust * .61);
+				glass_film = windshield.y * dust * .61;
 			}
+		}
+		if (realistic_rendering) {
+			// A thin metallic solar film catches the HDR sky and the scene
+			// reflected in the glass. The upper sun strip has a deeper tint.
+			float height = (glazing.y - window.y) / window.z;
+			float solar = 1. - .51 * smoothstep(.63, .94, height);
+			if (reflection_quality > 0) {
+				vec3 tint = OUTPUT_IS_SRGB ? vec3(.35, .48, .61) : vec3(.27, .42, .58);
+				base = mix(tint * solar, base, glass_film);
+				METALLIC = .89 * (1. - glass_film);
+				CLEARCOAT = .79 * (1. - glass_film);
+				CLEARCOAT_ROUGHNESS = .071;
+			}
+			ROUGHNESS = .065 + .58 * glass_film;
+			grain_strength = .007 + .14 * glass_film;
 		}
 	} else if (UV.x > 1.5) {
 		base *= paint.rgb;
 		if (livery > 0) {
 			base = wrap_color(base, panel.xyz, abs(panel.w) > 0.5);
 		}
-		EMISSION = base * 0.09 + vec3(0.09, 0.14, 0.18) * edge;
-		if (reflection_quality > 0) {
+		if (!realistic_rendering) EMISSION = base * 0.09 + vec3(0.09, 0.14, 0.18) * edge;
+		if (!realistic_rendering && reflection_quality > 0) {
 			vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
 			float gloss = reflection_quality == 1 ? .037 : .068;
 			EMISSION += mirrored_sky(ray) * (gloss + .117 * edge);
 		}
 		ROUGHNESS = 0.38;
 		SPECULAR = 0.42;
+		if (realistic_rendering && UV.y < 6.5) {
+			// Weather wets the varnish over wraps and race numbers too.
+			float wet = windshield.x;
+			METALLIC = .34;
+			ROUGHNESS = .197 - .065 * wet;
+			CLEARCOAT = reflection_quality > 0 ? .83 + .17 * wet : 0.;
+			CLEARCOAT_ROUGHNESS = .147 - .055 * wet;
+			grain_strength = .037 - .021 * wet;
+		}
+	} else if (realistic_rendering && UV.y < -.5) {
+		// A negative joint tags wheels, even after one breaks loose.
+		ROUGHNESS = .825 - .31 * windshield.x;
+		grain_strength = .213;
 	}
+	if (realistic_rendering) {
+		// One packed, mip-filtered read for the entire car. Keep derivative
+		// calculations outside the per-part conditions above.
+		vec4 grain = texture(grain_map, finish_uv);
+		AO = mix(1., grain.a, grain_strength);
+		NORMAL = detail_normal(NORMAL, VERTEX, finish_uv, grain.rg, grain_strength);
+		ROUGHNESS = clamp(ROUGHNESS + (grain.b - .5) * min(.36, grain_strength * 4.), .06, 1.);
+		if (reflection_quality == 0) {
+			ROUGHNESS = max(.84, ROUGHNESS);
+			METALLIC = 0.;
+			SPECULAR = 0.;
+		} else {
+			SPECULAR = UV.x > 2.5 && UV.x < 3.5 ? .94 : .50;
+		}
+	}
+	if (finish_fade(FRAGCOORD.xy)) discard;
 	// Project over the small trim and sponsor stripes as well as the paint.
 	if ((number > 0 || sticker > 0) && abs(panel.x) > min(0.65, hinge.x - 0.095)) {
 		vec2 door = vec2((badge.x - panel.z) * sign(panel.x), panel.y - badge.y) / badge.z;
@@ -253,5 +338,5 @@ void fragment() {
 			base = door_art(base, door);
 		}
 	}
-	ALBEDO = base * 0.81;
+	ALBEDO = base * (realistic_rendering ? .94 : .81);
 }

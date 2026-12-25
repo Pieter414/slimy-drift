@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#watch-the-trailer"><b>Watch the trailer</b></a> ·
+  <a href="docs/rendering.md">Graphics</a> ·
   <a href="#story-mode">Story Mode</a> ·
   <a href="#race-presets">Race presets</a> ·
   <a href="#start-playing">Get the game</a> ·
@@ -28,6 +29,19 @@ co-drivers and no guardrails. Take the bus through Jakarta, dodge a herd
 of mammoths or meet an ambulance coming the other way on a mountain pass.
 
 **60 vehicles · 40 circuits · 80 routes · 22 events · 40 modifiers · 4 players on one desktop · 20 friends online**
+
+**[v0.11.0 · In a new light](docs/releases/v0.11.0.md)**
+
+See the Ferris wheel light up the water, spot the city in your windows
+and watch the rain change the road. Open **Settings → Graphics** and
+choose **Default** or **Realistic**. You can switch in the middle of a
+race and keep playing with friends on either style.
+
+| Default | Realistic on desktop |
+| :---: | :---: |
+| ![Nassin GRT on the original neon grid](docs/media/default-v011.webp) | ![The same grid with lit glass, a textured road and reflections in the water](docs/media/realistic-v011.webp) |
+
+[Compare the graphics options for your device](docs/rendering.md)
 
 **[v0.10.2 · Grid & timers](docs/releases/v0.10.2.md)**
 
@@ -213,23 +227,23 @@ extras and take a lap around **Tidepool Bay**.
 
 ## Start playing
 
-**[Download Slimmy Drift v0.10.2](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.10.2)**
+**[Download Slimmy Drift v0.11.0](https://github.com/slimmy-drift/slimy-drift/releases/tag/v0.11.0)**
 
 Pick your platform below. Story Mode and Solo work offline. Split screen and shared
 keyboards need a desktop. For online races, connect everyone to one
-[room server](#build-and-host). Use v0.10.2 on the server and all
+[room server](#build-and-host). Use v0.10.2 or later on the server and all
 players’ devices for matching starting lights and elimination timers.
 
 | Platform | Download | Getting started |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SlimmyDrift-v0.10.2-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
-| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SlimmyDrift-v0.10.2-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
-| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SlimmyDrift-v0.10.2-macos.zip) | This build is unsigned. |
-| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SlimmyDrift-v0.10.2-android.apk) | Install over any official APK from v0.8.0 onward. See below for older builds. |
-| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SlimmyDrift-v0.10.2-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
+| Windows | [x64 ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-windows-x86_64.zip) | Extract everything. Keep `SlimmyDrift.exe` and its `.pck` together. |
+| Linux | [x64 archive](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-linux-x86_64.tar.gz) | Extract and run `SlimmyDrift.x86_64`. |
+| macOS | [App ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-macos.zip) | This build is unsigned. |
+| Android | [Signed APK](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-android.apk) | Install over any official APK from v0.8.0 onward. See below for older builds. |
+| Web | [Web ZIP](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-web.zip) | [Serve the files](docs/play.md#browser-preview) over HTTP locally or HTTPS online. |
 | iOS | [Build guide](docs/builds.md#ios) | Export and sign on a Mac with Xcode. |
 
-[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
+[Verify the downloads](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SHA256SUMS.txt) · [Build from source](docs/builds.md#exports)
 
 > **Upgrading from an Android test build?** Before uninstalling, [export
 > your profile](docs/play.md#move-your-save) and [save your replays](docs/sharing.md)
@@ -856,9 +870,9 @@ go -C server run .
 ```
 
 Open two clients, choose **Multiplayer**, enter `localhost` and share the
-room code. The v0.10.2 server speaks [protocol 8](docs/protocol.md).
-Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SlimmyDrift-v0.10.2-server-linux-x86_64.tar.gz)
-or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.10.2/SlimmyDrift-v0.10.2-server-linux-arm64.tar.gz).
+room code. The v0.11.0 server speaks [protocol 8](docs/protocol.md).
+Download the Linux server for [x86-64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-server-linux-x86_64.tar.gz)
+or [ARM64](https://github.com/slimmy-drift/slimy-drift/releases/download/v0.11.0/SlimmyDrift-v0.11.0-server-linux-arm64.tar.gz).
 For remote play, follow the [hosting guide](docs/deployment.md) using a
 matching server and secure WebSocket address.
 

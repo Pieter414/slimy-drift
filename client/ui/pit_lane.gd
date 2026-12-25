@@ -3,6 +3,7 @@ extends Node3D
 ## Its props are in camera space (positive Z toward the viewer). No racing
 ## scene, physics, track bake, network or random gameplay state is involved.
 const MeshKit := preload("res://client/world/geometry.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const Data := preload("res://client/game/catalog.gd")
 const INK := Color("272048")
 const STRIPE := Color("fff5ce")
@@ -35,6 +36,7 @@ func dress(id: String) -> void:
 		return
 	_route = id
 	if _set:
+		SurfaceFinish.apply(self, false, 0)
 		_set.queue_free()
 		_clouds.queue_free()
 	var theme: String = Data.route(id).get("theme", id)
@@ -73,6 +75,8 @@ func dress(id: String) -> void:
 		_kit.sheet(spot - half, spot + half, spot + Vector3(-.25,.32,0), _palette[1].lerp(STRIPE, .45))
 	_clouds = _kit.attach(self, "Clouds", false, true)
 	_kit = null
+	var profile := (Engine.get_main_loop() as SceneTree).root.get_node("Profile")
+	SurfaceFinish.apply(self, profile.realistic(), profile.reflection_level())
 
 
 func drift(seconds: float) -> void:

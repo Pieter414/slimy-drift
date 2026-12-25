@@ -4,6 +4,8 @@ extends Control
 
 const DriveModel := preload("res://client/driving/drive_model.gd")
 const Rules := preload("res://client/game/rules.gd")
+const Lighting := preload("res://client/render/lighting.gd")
+const View := preload("res://client/world/track_view.gd")
 const STORM := preload("res://client/world/storm.gdshader")
 const VEIL := preload("res://client/world/cloud_cover.gdshader")
 const COUNTS := [0, 900, 1650, 2400]
@@ -40,6 +42,8 @@ var _timeline := 0
 var _blackout := false
 var _sky_at_start: Sky
 var _after_dark: Sky
+var _view: View
+var _before := CLEAR
 
 
 func setup(circuit: Node3D, mods := Rules.WEATHER) -> void:
@@ -56,30 +60,47 @@ func setup(circuit: Node3D, mods := Rules.WEATHER) -> void:
 		_road = _surface.get_active_material(0).duplicate()
 		_surface.material_override = _road
 	if _sky and _sun and _sky.environment:
-		_original = _sky.environment
-		_sun_color = _sun.light_color
-		_sun_energy = _sun.light_energy
-		_air = _original.duplicate(true)
-		_sky.environment = _air
-		_sky_at_start = _air.sky
-		if mods & (Rules.NIGHT | Rules.DIRECTOR) and _air.sky != null and _air.sky.sky_material is ShaderMaterial:
-			_after_dark = _air.sky.duplicate()
-			var sky_fx := _air.sky.sky_material.duplicate() as ShaderMaterial
-			sky_fx.set_shader_parameter("night", true)
-			sky_fx.set_shader_parameter("zenith", Color("161135"))
-			sky_fx.set_shader_parameter("horizon", Color("564272"))
-			sky_fx.set_shader_parameter("glow", Color("845780"))
-			sky_fx.set_shader_parameter("disc", Color("c5ebff"))
-			_after_dark.sky_material = sky_fx
+		_view = circuit.get_node("Scenery")
+		_view.lighting_changed.connect(_lighting)
+		_lighting()
 		if _clouds:
 			_original_cover = _clouds.material_override
 			_cover = ShaderMaterial.new()
 			_cover.shader = VEIL
 			_clouds.material_override = _cover
-		for phase in CLIMATE.size():
-			_states.append(_climate(phase))
 	_build_storm(circuit)
 	tick(-540, 0.)
+
+
+## A live style change swaps the base lighting. Reapply the exact same
+## blend and incident without moving the race clock or restarting particles.
+func _lighting() -> void:
+	_original = _sky.environment
+	_sun_color = _sun.light_color
+	_sun_energy = _sun.light_energy
+	_air = _original.duplicate()
+	_sky.environment = _air
+	if _sky_at_start != _air.sky:
+		_after_dark = null
+	_sky_at_start = _air.sky
+	if not _after_dark and _mods & (Rules.NIGHT | Rules.DIRECTOR) and _air.sky and _air.sky.sky_material is ShaderMaterial:
+		_after_dark = _air.sky.duplicate()
+		var sky_fx := _air.sky.sky_material.duplicate() as ShaderMaterial
+		sky_fx.set_shader_parameter("night", true)
+		sky_fx.set_shader_parameter("zenith", Color("161135"))
+		sky_fx.set_shader_parameter("horizon", Color("564272"))
+		sky_fx.set_shader_parameter("glow", Color("845780"))
+		sky_fx.set_shader_parameter("disc", Color("c5ebff"))
+		if sky_fx.get_shader_parameter("image_lighting"):
+			var kind := Lighting.probe(_view.environment_id, true)
+			sky_fx.set_shader_parameter("light_probe", load(Lighting.PANORAMAS % kind))
+		_after_dark.sky_material = sky_fx
+		Lighting.keep_until_draw(_after_dark)
+	_states.clear()
+	for phase in CLIMATE.size():
+		_states.append(_climate(phase))
+	if _last >= 0:
+		_update_air(_before, _last, _mix)
 
 
 func _climate(phase: int) -> Dictionary:
@@ -136,7 +157,8 @@ func tick(race_tick: int, _dt: float, incident := "") -> void:
 		blend = 1.0
 	var before := DriveModel.previous_weather(race_tick, _timeline)
 	var dark := bool(_mods & Rules.NIGHT) or incident == "night"
-	if phase != _last or not is_equal_approx(blend, _mix) or _blackout != dark:
+	if phase != _last or before != _before or not is_equal_approx(blend, _mix) or _blackout != dark:
+		_before = before
 		_blackout = dark
 		_last = phase
 		_mix = blend
@@ -183,6 +205,14 @@ func _update_air(before: int, phase: int, blend: float) -> void:
 		_air.fog_depth_end = 32.0
 		_air.fog_sky_affect = 0.97
 	_air.sky = _after_dark if _blackout and _after_dark else _sky_at_start
+	if _original.ambient_light_source == Environment.AMBIENT_SOURCE_SKY:
+		# A heavy overcast softens reflections without regenerating the
+		# radiance map on every frame. Leave race fog distances untouched.
+		var cover := _air.fog_sky_affect
+		_air.fog_aerial_perspective = _original.fog_aerial_perspective * (1. - cover)
+		_air.fog_sun_scatter = _original.fog_sun_scatter * (1. - cover)
+		_air.ambient_light_sky_contribution = _original.ambient_light_sky_contribution * (1. - .65 * cover)
+		_air.ambient_light_energy = _original.ambient_light_energy * (.68 if _blackout else 1.) * (1. - .18 * cover)
 	if _blackout:
 		_air.fog_light_color = _air.fog_light_color.lerp(Color("332955"), .87)
 	if _cover:
@@ -201,6 +231,9 @@ func _exit_tree() -> void:
 
 
 func _restore() -> void:
+	if is_instance_valid(_view):
+		_view.lighting_changed.disconnect(_lighting)
+		_view = null
 	if is_instance_valid(_sky) and _air and _sky.environment == _air:
 		_sky.environment = _original
 		if is_instance_valid(_sun):

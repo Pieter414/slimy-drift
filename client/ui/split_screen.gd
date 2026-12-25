@@ -130,7 +130,8 @@ func setup(
 
 func _quality() -> void:
 	for view in _views:
-		view.screen.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][Profile.quality]
+		Profile.Pipeline.viewport(view.screen, Profile)
+		Profile.Pipeline.camera(view.lens, Profile)
 
 
 func _layout() -> void:

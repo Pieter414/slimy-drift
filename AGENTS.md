@@ -72,6 +72,12 @@ Set `GODOT_BIN` to the console executable if `godot` is missing from `PATH`.
 
 ## Regenerate and package assets
 
+- `client/render/` owns [the two graphics styles](docs/rendering.md).
+  Keep Default on Compatibility and use Forward+ only by desktop opt-in.
+  Never change simulation state or visibility distances to achieve a look.
+  Keep sky, weather and material overrides local to each view. Verify
+  `tests/graphics.gd`, then compare real frames on both renderers.
+  Test night, snow, lava, the mirror, split screens and Reduced motion.
 - Edit circuit plans in `tools/generate_tracks.py`, then run
   `python3 tools/generate_tracks.py`. Commit both `server/data/tracks.json`
   and `server/data/reverse.json`. Rebuild both sides: Go embeds the catalogs

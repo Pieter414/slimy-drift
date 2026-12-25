@@ -5,6 +5,7 @@ const Surface := preload("res://client/driving/surface.gd")
 const Rules := preload("res://client/game/rules.gd")
 const Path := preload("res://client/world/circuit_path.gd")
 const G := preload("res://client/world/geometry.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
 const SKID := preload("res://client/vehicles/skid.gdshader")
 const SPRAY := preload("res://client/world/spray.gdshader")
 const CAPACITY := 220
@@ -56,6 +57,7 @@ func build(track: Dictionary, mods: int) -> void:
 			_water = part
 		_marks[kind] = _pool(part, kind)
 		_flecks[kind] = _spray_mesh(kind)
+	SurfaceFinish.watch(self)
 	tick(0, false)
 
 

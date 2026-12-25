@@ -6,6 +6,11 @@ const Style := preload("res://client/game/driver_style.gd")
 const Tyres := preload("res://client/vehicles/tyre_effects.gd")
 const PitLane := preload("res://client/ui/pit_lane.gd")
 const Room := preload("res://client/ui/garage_scene.gd")
+const Lighting := preload("res://client/render/lighting.gd")
+const SurfaceFinish := preload("res://client/world/surface_finish.gd")
+var _air := WorldEnvironment.new()
+var _base := Environment.new()
+var _lighting := []
 const EYE := Vector3(4.45, 3.42, -5.6)
 const PREVIEW_ANGLES := {0: .74, 1: .13, 2: 1.73, 6: 1.796, 7: 2.461, 8: .90}
 var _world: Node3D
@@ -45,14 +50,13 @@ func _ready() -> void:
 	# default pose for one frame when swapping outfits.
 	_world.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	window.add_child(_world)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0, 0, 0, 0)
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color("ffe9ff")
-	env.environment.ambient_light_energy = 0.56
-	_world.add_child(env)
+	_base.background_mode = Environment.BG_COLOR
+	_base.background_color = Color.TRANSPARENT
+	_base.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_base.ambient_light_color = Color("ffe9ff")
+	_base.ambient_light_energy = 0.56
+	_air.environment = _base
+	_world.add_child(_air)
 	_camera = Camera3D.new()
 	_camera.fov = 37
 	_camera.cull_mask = 1
@@ -166,10 +170,14 @@ func display(turn := false, car: Dictionary = {}) -> void:
 func scenery(id: int) -> void:
 	if id != _room:
 		_room = id
+		# The stage tint and the mesh behind the car change together. Restore
+		# their original materials before deriving a new local finish.
+		SurfaceFinish.apply(_plinth, false, 0)
 		var palette: Array = Room.PALETTES[id]
 		for i in palette.size():
 			_plinth.get_child(i).mesh.material.albedo_color = Color(palette[i])
 		_decor.mesh = Room.pieces(id) if id else null
+		SurfaceFinish.apply(_plinth, Profile.realistic(), Profile.reflection_level())
 	_decor.visible = id != 0 and _editing != 1
 
 
@@ -229,7 +237,17 @@ func _replace_car(car: Dictionary) -> void:
 
 
 func _reflections() -> void:
-	_car._paint.set_shader_parameter("reflection_quality", Profile.render_level(Profile.reflections))
+	var reflection := Profile.reflection_level()
+	_car._paint.set_shader_parameter("reflection_quality", reflection)
+	var settings := [Profile.graphics_style, Profile.advanced_renderer, Profile.quality, Profile.shadows, reflection]
+	if _lighting != settings:
+		_lighting = settings
+		_air.environment = Lighting.studio(_base, Profile)
+		var port := _world.get_viewport()
+		port.msaa_3d = Viewport.MSAA_2X if Profile.quality < 2 else Viewport.MSAA_4X
+		SurfaceFinish.apply(_plinth, Profile.realistic(), reflection)
+		if _street:
+			SurfaceFinish.apply(_street, Profile.realistic(), reflection)
 
 
 ## Keep the same viewing angle while browsing options. A close-up reveals

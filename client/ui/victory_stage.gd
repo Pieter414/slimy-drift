@@ -79,6 +79,7 @@ func _build() -> void:
 	_camera.environment.ambient_light_energy = .64
 	_camera.environment.background_mode = Environment.BG_COLOR
 	_camera.environment.background_color = Color.TRANSPARENT
+	_camera.environment = preload("res://client/render/lighting.gd").studio(_camera.environment, Profile)
 	world.add_child(_camera)
 	_camera.look_at(Vector3.ZERO)
 	for side in [-1, 1]:
@@ -101,6 +102,8 @@ func _build() -> void:
 		step.add_child(car)
 		_cars.append(car)
 		car.setup(row.car, Data.PAINTS[row.paint], true, row.style)
+		car._paint.set_shader_parameter("reflection_quality", Profile.reflection_level())
+		preload("res://client/world/surface_finish.gd").apply(step, Profile.realistic(), Profile.reflection_level())
 	_layout()
 	_pose(0.)
 	_visibility()

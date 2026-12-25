@@ -54,7 +54,9 @@ func _make_port(dimensions: Vector2i) -> SubViewport:
 	port.size = dimensions
 	port.world_3d = _source.get_world_3d()
 	port.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	port.msaa_3d = _source.get_viewport().msaa_3d
+	# A single still has no temporal history to resolve. Multisample it
+	# without jitter or motion blur, even when playback itself uses TAA.
+	port.msaa_3d = Viewport.MSAA_4X if _source.get_viewport().use_taa else _source.get_viewport().msaa_3d
 	add_child(port)
 	var lens := Camera3D.new()
 	lens.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF

@@ -166,7 +166,7 @@ Use the version in `project.godot` prefixed with `v` when packaging.
 
 ```sh
 python -m unittest discover -s tools -p 'test_*.py'
-python tools/release.py v0.10.2
+python tools/release.py v0.11.0
 ```
 
 The packager checks the exported game data, version, empty public server
@@ -185,7 +185,7 @@ release commit. Push an annotated `vX.Y.Z` tag on that commit. The tag must
 match the game version. The workflow rebuilds and verifies the packages.
 Only the final job has write permission and creates a GitHub Release. No
 server is deployed. Use matching packages for a fresh installation.
-Versions 0.8.0 through 0.10.2 use [protocol 8](protocol.md). Use v0.10.2
+Versions 0.8.0 through 0.11.0 use [protocol 8](protocol.md). Use v0.10.2 or later
 on the server and all clients for [Grid & timers](presets.md#grid-and-timers). Blind
 checkpoint handoffs require v0.10.1 on the server and all seats in that
 car. Older crews retain their starting driver. Story progression is local.
@@ -206,7 +206,8 @@ for explicitly labeled downloads.
 
 ### Android
 
-**v0.10.2 uses Android version code 14.** It installs over the official v0.10.1 (code 13),
+**v0.11.0 uses Android version code 15.** With the release key it updates
+the official v0.10.2 (code 14), v0.10.1 (code 13),
 v0.10.0 (code 12), v0.9.1 (code 11), v0.9.0 (code 10) and v0.8.0 (code 9) APKs with the
 same app ID and signing key.
 The release certificate has SHA-256 fingerprint
